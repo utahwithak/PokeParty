@@ -160,6 +160,9 @@ final class BattleCoachModel {
         seenOpponentMoves = [:]
         tempo = TempoTracker()
         incomingThrow = nil
+        lastThrowAt = [:]
+        pendingShield = [:]
+        shieldReading = [:]
         staleFaints = Set(lastFaintMessages)
         myActiveEstablished = false
         opponentActiveEstablished = false
@@ -296,8 +299,16 @@ final class BattleCoachModel {
             applyFaint(named: name, to: &updated, snapshot: snapshot, team: team, opponents: opponents, store: store)
         }
 
-        if let value = snapshot.myShields { updated.myShields = value }
-        if let value = snapshot.opponentShields { updated.opponentShields = value }
+        // Header snapshots only go out when the header changes, so the last reading is kept
+        // and re-checked on every snapshot: a throw seen a moment later can confirm it.
+        if let value = snapshot.myShields { shieldReading[true] = value }
+        if let value = snapshot.opponentShields { shieldReading[false] = value }
+        if let value = shieldReading[true] {
+            updated.myShields = vetted(shields: value, current: updated.myShields, mine: true)
+        }
+        if let value = shieldReading[false] {
+            updated.opponentShields = vetted(shields: value, current: updated.opponentShields, mine: false)
+        }
         if let value = snapshot.opponentAlive { updated.opponentAlive = value }
 
         // Which of your Pokémon is out: by name, then type icons.
@@ -341,6 +352,36 @@ final class BattleCoachModel {
         // A move seen thrown changes the opponent we simulate; refresh picks it up.
         updateSeenMoves()
         trackTempo(team: team, opponents: opponents, store: store)
+    }
+
+    // MARK: - Shield readings
+
+    /// When each side (true = yours) last threw a charged move, as seen on screen.
+    private var lastThrowAt: [Bool: TimeInterval] = [:]
+    /// A shield only breaks when the other side throws a charged move at it.
+    private static let throwWindow: TimeInterval = 10
+    /// With no throw seen, a lower reading has to last this long to be believed.
+    private static let uncorroboratedHold: TimeInterval = 6
+    /// A lower shield reading waiting to be believed, by side (true = yours).
+    private var pendingShield: [Bool: (value: Int, since: TimeInterval)] = [:]
+    /// The latest shield count read off the header, by side (true = yours).
+    private var shieldReading: [Bool: Int] = [:]
+
+    /// The colour reading is easily fooled by the header dimming or animating, so a
+    /// drop is only believed when the other side has just thrown a charged move (a
+    /// shield can't break otherwise), or after it has held for a good while. It falls
+    /// one shield at a time, and rises only at the start of a battle.
+    private func vetted(shields value: Int, current: Int, mine: Bool) -> Int {
+        if value > current { return atFullTeams ? value : current }
+        guard value < current else { pendingShield[mine] = nil; return current }
+
+        let now = clock
+        if pendingShield[mine]?.value != value { pendingShield[mine] = (value, now) }
+        let since = pendingShield[mine]?.since ?? now
+        let thrown = lastThrowAt[!mine].map { now - $0 < Self.throwWindow } ?? false
+        guard thrown || now - since >= Self.uncorroboratedHold else { return current }
+        pendingShield[mine] = nil
+        return current - 1
     }
 
     // MARK: - Switch timers
@@ -453,10 +494,12 @@ final class BattleCoachModel {
 
         for match in ChargedMoveMatcher.matchBanners(text, mine: mine, theirs: theirs) {
             guard let owner = match.mine else { continue }
+            lastThrowAt[owner] = clock
             history.observeCharged(moveId: match.moveId, mine: owner, inputs.observation, team: team, opponents: opponents)
             if !owner { alertIncoming(moveId: match.moveId, team: team, opponents: opponents, store: store) }
         }
         if text.contains(where: ChargedMoveMatcher.isThrowRating) {
+            lastThrowAt[true] = clock
             history.observeCharged(moveId: nil, mine: true, inputs.observation, team: team, opponents: opponents)
         }
     }

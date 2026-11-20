@@ -15,6 +15,12 @@ struct TeamMemberCard: View {
     /// When set, the card shows a swap button that calls it (the Team Builder
     /// opens its Pokémon picker; Battle HUD leaves it off).
     var onReplace: (() -> Void)? = nil
+    /// Reorder arrows and the remove button. Battle HUD hides them: the team is
+    /// fixed there, and the card carries a fainted pill instead.
+    var showsEditControls = true
+    /// Battle HUD: whether this Pokémon has fainted, and the toggle for it.
+    var isFainted = false
+    var onToggleFainted: (() -> Void)? = nil
 
     private var member: TeamMember? {
         model.members.indices.contains(index) ? model.members[index] : nil
@@ -30,16 +36,23 @@ struct TeamMemberCard: View {
         if let member, let species {
             VStack(alignment: .leading, spacing: 8) {
                 header(member: member, species: species)
-                TypeBadgeRow(types: species.displayTypes)
-                Divider()
-                movesetEditor(member: member, species: species)
-                if species.isShadow || species.isShadowEligible || member.shadow {
-                    shadowToggle(member: member)
+                // Dimmed when fainted, but only to ~60%: it still has to read at a glance.
+                Group {
+                    TypeBadgeRow(types: species.displayTypes)
+                    Divider()
+                    movesetEditor(member: member, species: species)
+                    if species.isShadow || species.isShadowEligible || member.shadow {
+                        shadowToggle(member: member)
+                    }
                 }
+                .opacity(isFainted ? 0.6 : 1)
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+            .background(isFainted ? Color.red.opacity(0.1) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(isFainted ? Color.red.opacity(0.5) : .clear, lineWidth: 1.5))
         }
     }
 
@@ -51,7 +64,7 @@ struct TeamMemberCard: View {
                     Text(slotLabel)
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
-                    reorderControls
+                    if showsEditControls { reorderControls }
                 }
                 HStack(spacing: 4) {
                     Text(species.speciesName)
@@ -61,6 +74,7 @@ struct TeamMemberCard: View {
                     if member.shadow { ShadowBadge() }
                 }
             }
+            .opacity(isFainted ? 0.6 : 1)
             Spacer()
             if let onReplace {
                 Button(action: onReplace) {
@@ -72,16 +86,20 @@ struct TeamMemberCard: View {
                 .accessibilityLabel("Replace Pokémon")
                 .help("Replace with another Pokémon")
             }
-            Button {
-                model.remove(at: index)
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .foregroundStyle(.secondary)
-                    .touchTarget()
+            if showsEditControls {
+                Button {
+                    model.remove(at: index)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .touchTarget()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove from team")
+                .help("Remove from team")
+            } else if let onToggleFainted {
+                FaintedPill(isFainted: isFainted, action: onToggleFainted)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove from team")
-            .help("Remove from team")
         }
     }
 

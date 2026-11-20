@@ -35,6 +35,9 @@ struct ContentView: View {
     #endif
     #if os(macOS) && BETA_SCAN
     @State private var autoAdvance = AutoAdvanceModel()
+    @State private var giftSender = GiftSenderModel()
+    @State private var autoTrader = AutoTraderModel()
+    @State private var battleRecorder = BattleRecorderModel()
     #endif
 
     /// Which column is showing when the split view collapses to a single
@@ -44,20 +47,15 @@ struct ContentView: View {
 
     private static let selectionDefaultsKey = "PokeParty.selectedTab"
 
+    /// The Battle HUD has no list column — its team picker lives in a panel in
+    /// the detail — so it gets the room back for the coach.
+    private var usesContentColumn: Bool {
+        if case .battleHUD = selection ?? .format(.great), entitlements.isUnlocked { return false }
+        return true
+    }
+
     var body: some View {
-        NavigationSplitView(preferredCompactColumn: $compactColumn) {
-            LeagueSidebar(store: store, hiddenCups: hiddenCups, selection: $selection)
-                .navigationSplitViewColumnWidth(min: 170, ideal: 200, max: 240)
-        } content: {
-            content
-                .navigationSplitViewColumnWidth(min: 280, ideal: 340)
-        } detail: {
-            detail
-                #if os(macOS)
-                .frame(minWidth: 584)
-                #endif
-        }
-        .navigationSplitViewStyle(.balanced)
+        splitView
         #if os(iOS)
         .appTheme(selectedTheme.available(unlocked: entitlements.isUnlocked))
         #endif
@@ -112,6 +110,39 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder
+    private var splitView: some View {
+        if usesContentColumn {
+            NavigationSplitView(preferredCompactColumn: $compactColumn) {
+                sidebar
+            } content: {
+                content
+                    .navigationSplitViewColumnWidth(min: 280, ideal: 340)
+            } detail: {
+                detail
+                    #if os(macOS)
+                    .frame(minWidth: 584)
+                    #endif
+            }
+            .navigationSplitViewStyle(.balanced)
+        } else {
+            NavigationSplitView(preferredCompactColumn: $compactColumn) {
+                sidebar
+            } detail: {
+                detail
+                    #if os(macOS)
+                    .frame(minWidth: 584)
+                    #endif
+            }
+            .navigationSplitViewStyle(.balanced)
+        }
+    }
+
+    private var sidebar: some View {
+        LeagueSidebar(store: store, hiddenCups: hiddenCups, selection: $selection)
+            .navigationSplitViewColumnWidth(min: 170, ideal: 200, max: 240)
+    }
+
     /// Imports shared `.pokeparty` files into the matching stores and reports
     /// what happened in one alert.
     private func importResults(_ urls: [URL]) {
@@ -157,11 +188,8 @@ struct ContentView: View {
                 PaywallView()
             }
         case .battleHUD:
-            if entitlements.isUnlocked {
-                BattleHUDTeamPane(store: store, model: teamBuilder, savedTeams: savedTeams)
-            } else {
-                PaywallView()
-            }
+            // Unlocked, the HUD has no list column (see `usesContentColumn`).
+            PaywallView()
         case .battleLog:
             if entitlements.isUnlocked {
                 BattleLogListPane(history: battleHistory, store: store, selectedId: $selectedLogBattleId,
@@ -201,6 +229,24 @@ struct ContentView: View {
         case .betaScan:
             if entitlements.isUnlocked {
                 BetaScanLiveView(store: store, model: scanModel, autoAdvance: autoAdvance)
+            } else {
+                PaywallView()
+            }
+        case .giftSender:
+            if entitlements.isUnlocked {
+                GiftSenderView(model: giftSender)
+            } else {
+                PaywallView()
+            }
+        case .autoTrader:
+            if entitlements.isUnlocked {
+                AutoTraderView(model: autoTrader, store: store)
+            } else {
+                PaywallView()
+            }
+        case .battleRecorder:
+            if entitlements.isUnlocked {
+                BattleRecorderView(model: battleRecorder)
             } else {
                 PaywallView()
             }
@@ -244,7 +290,11 @@ struct ContentView: View {
             }
         case .battleHUD:
             if entitlements.isUnlocked {
-                BattleHUDDetailView(store: store, model: teamBuilder, history: battleHistory)
+                BattleHUDDetailView(store: store, model: teamBuilder, savedTeams: savedTeams, history: battleHistory,
+                                    openTeamBuilder: {
+                                        selection = .teamBuilder
+                                        compactColumn = .content
+                                    })
             } else {
                 ContentUnavailableView("", systemImage: "speedometer")
             }
@@ -299,6 +349,15 @@ struct ContentView: View {
             } else {
                 ContentUnavailableView("", systemImage: "camera.viewfinder")
             }
+        case .giftSender:
+            ContentUnavailableView(
+                "Gift Sender",
+                systemImage: "gift",
+                description: Text("Sends a gift to every friend who can receive one, through iPhone Mirroring. Progress shows in the middle column."))
+        case .autoTrader:
+            AutoTraderChecksView(model: autoTrader)
+        case .battleRecorder:
+            BattleReplayView(model: battleRecorder)
         #endif
         }
     }

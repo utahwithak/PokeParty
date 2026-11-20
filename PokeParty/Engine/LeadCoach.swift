@@ -71,6 +71,8 @@ nonisolated enum LeadCoach {
         var end: End
         /// You held your charged moves for a stretch before anything else happened.
         var farmed: Bool
+        /// Who you swap to, when the line ends with you swapping out.
+        var swapTo: String? = nil
     }
 
     struct Plan: Sendable {
@@ -128,6 +130,7 @@ nonisolated enum LeadCoach {
         let switchNet = SwitchPolicyNet.bundled
         let farmNet = FarmPolicyNet.bundled
         let names = movesById.mapValues(\.name)
+        let teamNames = myTeam.map(\.speciesName)
 
         let lines: [Line?] = await withTaskGroup(of: (Int, Line?).self) { group in
             for (i, opponentTeam) in opponents.enumerated() {
@@ -144,7 +147,8 @@ nonisolated enum LeadCoach {
                     if let switchNet { battle.switchDecisionHook = { switchNet.decide($0) } }
                     battle.applyFarmNet(farmNet)
                     let log = battle.runRecorded()
-                    return (i, line(from: log, lead: lead, opponentLead: opponentLead) { names[$0] ?? $0 })
+                    return (i, line(from: log, lead: lead, opponentLead: opponentLead,
+                                    teamNames: teamNames) { names[$0] ?? $0 })
                 }
             }
             var collected = [Line?](repeating: nil, count: opponents.count)
@@ -153,9 +157,17 @@ nonisolated enum LeadCoach {
         }
         if Task.isCancelled { return nil }
 
-        guard let (chosen, share) = typicalLine(of: lines.compactMap { $0 }) else { return nil }
         let shieldLines = shieldLines(myTeam[lead], opponentRevealed[opponentLead])
         let verdict = shieldLines.first?.verdict ?? .close
+
+        // Bailing out before throwing anything contradicts a matchup you win, so
+        // those sims don't get to vote when the 1v1 says to stay in.
+        var sampled = lines.compactMap { $0 }
+        if verdict == .favored || verdict == .dominant {
+            let staying = sampled.filter { !($0.end == .swapOut && $0.mine.isEmpty) }
+            if !staying.isEmpty { sampled = staying }
+        }
+        guard let (chosen, share) = typicalLine(of: sampled) else { return nil }
         let me = myTeam[lead].speciesName, them = opponentRevealed[opponentLead].speciesName
 
         return Plan(
@@ -181,11 +193,17 @@ nonisolated enum LeadCoach {
 
     /// The opening stretch of a recorded battle: the segments in which the leads
     /// face each other, up to the first faint or swap.
-    static func line(from log: TeamBattleLog, lead: Int, opponentLead: Int, moveName: (String) -> String) -> Line? {
+    static func line(from log: TeamBattleLog, lead: Int, opponentLead: Int,
+                     teamNames: [String] = [], moveName: (String) -> String) -> Line? {
         guard let first = log.segments.first else { return nil }
-        // A swap on turn zero means the stretch is over before it starts.
-        if first.indexA != lead { return Line(mine: [], theirs: [], end: .swapOut, farmed: false) }
+        func name(_ index: Int) -> String? { teamNames.indices.contains(index) ? teamNames[index] : nil }
+        // A swap on turn zero means the stretch is over before it starts. If they
+        // swap, any swap of yours is a counter to a Pokémon you can't see yet, so
+        // it isn't advice — read it as "they swap" and coach the real one live.
         if first.indexB != opponentLead { return Line(mine: [], theirs: [], end: .theySwap, farmed: false) }
+        if first.indexA != lead {
+            return Line(mine: [], theirs: [], end: .swapOut, farmed: false, swapTo: name(first.indexA))
+        }
 
         var stretch: [TeamBattleLog.Segment] = []
         for segment in log.segments {
@@ -209,15 +227,16 @@ nonisolated enum LeadCoach {
             end = .loss
         } else if last.log.hpB <= 0 {
             end = .win
-        } else if let next, next.indexA != lead {
-            end = .swapOut
         } else if let next, next.indexB != opponentLead {
             end = .theySwap
+        } else if let next, next.indexA != lead {
+            end = .swapOut
         } else {
             end = .timeout
         }
         return Line(mine: Array(mine.prefix(maxThrows)), theirs: Array(theirs.prefix(maxThrows)),
-                    end: end, farmed: farmed)
+                    end: end, farmed: farmed,
+                    swapTo: end == .swapOut ? next.flatMap { name($0.indexA) } : nil)
     }
 
     /// The line to coach and how often its ending came up. First the most common
@@ -252,10 +271,11 @@ nonisolated enum LeadCoach {
     static func headline(for line: Line, verdict: Verdict) -> String {
         switch line.end {
         case .swapOut:
-            if line.mine.isEmpty { return "Swap out right away" }
+            let target = line.swapTo.map { " to \($0)" } ?? ""
+            if line.mine.isEmpty { return "Swap out\(target) right away" }
             var moves: [String] = []
             for thrown in line.mine where !moves.contains(thrown.move) { moves.append(thrown.move) }
-            return "Throw \(list(moves)) and swap out"
+            return "Throw \(list(moves)) and swap out\(target)"
         case .theySwap:
             return "They swap out — hold your energy"
         case .win, .loss, .timeout:
@@ -298,7 +318,9 @@ nonisolated enum LeadCoach {
         switch line.end {
         case .win: steps.append("That wins the matchup.")
         case .loss: steps.append("It still loses — get what you can, then swap rather than faint.")
-        case .swapOut: steps.append(line.mine.isEmpty ? "Swap out now." : "Then swap out.")
+        case .swapOut:
+            let target = line.swapTo.map { " to \($0)" } ?? ""
+            steps.append(line.mine.isEmpty ? "Swap out\(target) now." : "Then swap out\(target).")
         case .theySwap: steps.append("Expect them to swap to their back line.")
         case .timeout: steps.append("Neither side closes it out — keep farming.")
         }

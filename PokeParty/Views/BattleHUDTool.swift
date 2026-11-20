@@ -2,16 +2,16 @@
 //  BattleHUDTool.swift
 //  PokeParty
 //
-//  Battle HUD as a top-level tool. The middle column lists the team being
-//  checked (edited in Team Builder); the detail column hosts `OpponentCheckView`.
+//  Battle HUD as a top-level tool. A collapsible panel picks the team being
+//  checked (edited in Team Builder); the detail hosts `OpponentCheckView`.
 //
 
 import SwiftUI
 
-/// Middle column: every saved team across all leagues, active cups first,
-/// with a search box and a league filter. Picking one switches the league
+/// Collapsible panel at the top of the Battle HUD: every saved team across all
+/// leagues, active cups first, with a search box and a league filter. Picking one switches the league
 /// and loads the team, so the coach is ready for that league's battle.
-struct BattleHUDTeamPane: View {
+struct BattleHUDTeamPanel: View {
     let store: RankingsStore
     let model: TeamBuilderModel
     let savedTeams: SavedTeamsStore
@@ -19,6 +19,8 @@ struct BattleHUDTeamPane: View {
     @State private var searchText = ""
     /// `RankingFormat.id` to show, or nil for every league.
     @State private var leagueFilter: String?
+    /// Collapsed once a team is picked, to give the battle controls the room.
+    @AppStorage("battleHUDTeamPanelExpanded") private var isExpanded = true
     /// The team and league last picked here, restored on the next launch.
     @AppStorage("battleHUDLastTeamId") private var lastTeamId = ""
     @AppStorage("battleHUDLastFormatId") private var lastFormatId = ""
@@ -73,62 +75,118 @@ struct BattleHUDTeamPane: View {
         return options
     }
 
+    /// The loaded team's name and members, shown on the collapsed header.
+    private var loadedTeam: Team? {
+        savedTeams.teams.first { $0.matches(store.format) && $0.members == model.members }
+    }
+
+    /// Open whenever no team is loaded, so there's always something to pick.
+    private var showsList: Bool { isExpanded || model.members.isEmpty }
+
     var body: some View {
-        List {
-            if savedTeams.teams.isEmpty {
-                Section("Saved teams") {
-                    Text("Save a team from Team Builder and it will show up here.")
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .rotationEffect(.degrees(showsList ? 90 : 0))
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(loadedTeam?.name ?? "Team").font(.headline)
+                        if !showsList {
+                            Text(model.members.isEmpty
+                                 ? "Choose a team"
+                                 : model.members.map { store.name(forSpeciesId: $0.speciesId) }.joined(separator: " · "))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer()
+                    Text(showsList ? "Hide" : "Change")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-            } else if groups.isEmpty {
-                Section("Saved teams") {
-                    Text("No teams match.").foregroundStyle(.secondary)
-                }
+                .contentShape(Rectangle())
             }
-            let allGroups = groups
-            ForEach(allGroups.filter { $0.format != nil }) { group in
-                Section {
-                    ForEach(group.teams) { team in teamRow(team, in: group) }
-                } header: {
-                    HStack(spacing: 6) {
-                        if let format = group.format {
-                            Image(systemName: format.isCoreLeague ? "shield.lefthalf.filled" : "trophy.fill")
-                                .foregroundStyle(format.tint)
-                        }
-                        Text(group.title)
+            .buttonStyle(.plain)
+
+            if showsList {
+                HStack {
+                    TextField("Search teams or Pokémon", text: $searchText)
+                        .textFieldStyle(.roundedBorder)
+                    Picker("League", selection: $leagueFilter) {
+                        Text("All leagues").tag(String?.none)
+                        Divider()
+                        ForEach(filterOptions, id: \.id) { Text($0.title).tag(String?.some($0.id)) }
                     }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                    .fixedSize()
+                    .help("Show saved teams from one league")
                 }
-            }
-            // Cups no longer in rotation can't be coached, so they sit apart.
-            let past = allGroups.filter { $0.format == nil }
-            if !past.isEmpty {
-                Section("Past leagues") {
-                    ForEach(past) { group in
-                        Text(group.title.replacingOccurrences(of: " (ended)", with: ""))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.top, 4)
-                        ForEach(group.teams) { team in teamRow(team, in: group) }
-                    }
-                }
+                teamList
             }
         }
-        .searchable(text: $searchText, prompt: "Search teams or Pokémon")
-        .toolbar {
-            ToolbarItem {
-                Picker("League", selection: $leagueFilter) {
-                    Text("All leagues").tag(String?.none)
-                    Divider()
-                    ForEach(filterOptions, id: \.id) { Text($0.title).tag(String?.some($0.id)) }
-                }
-                .pickerStyle(.menu)
-                .help("Show saved teams from one league")
-            }
-        }
-        .navigationTitle("Battle HUD")
+        .padding(12)
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
         .onAppear(perform: restoreLastTeam)
         // Cup formats load after launch; a remembered cup team waits for them.
         .onChange(of: store.cupFormats.map(\.id)) { restoreLastTeam() }
+    }
+
+    /// Saved teams grouped by league, scrolling inside a capped height so the
+    /// panel never pushes the battle controls off a short window.
+    private var teamList: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 4) {
+                if savedTeams.teams.isEmpty {
+                    Text("Save a team from Team Builder and it will show up here.")
+                        .foregroundStyle(.secondary)
+                } else if groups.isEmpty {
+                    Text("No teams match.").foregroundStyle(.secondary)
+                }
+                let allGroups = groups
+                ForEach(allGroups.filter { $0.format != nil }) { group in
+                    groupHeader(group)
+                    ForEach(group.teams) { team in
+                        teamRow(team, in: group)
+                        Divider()
+                    }
+                }
+                // Cups no longer in rotation can't be coached, so they sit apart.
+                let past = allGroups.filter { $0.format == nil }
+                if !past.isEmpty {
+                    Text("Past leagues")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 8)
+                    ForEach(past) { group in
+                        Text(group.title.replacingOccurrences(of: " (ended)", with: ""))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        ForEach(group.teams) { team in
+                            teamRow(team, in: group)
+                            Divider()
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxHeight: 300)
+    }
+
+    private func groupHeader(_ group: LeagueGroup) -> some View {
+        HStack(spacing: 6) {
+            if let format = group.format {
+                Image(systemName: format.isCoreLeague ? "shield.lefthalf.filled" : "trophy.fill")
+                    .foregroundStyle(format.tint)
+            }
+            Text(group.title).font(.subheadline.weight(.semibold))
+        }
+        .padding(.top, 6)
     }
 
     /// Reopens the team last loaded here, in its league, the first time the HUD
@@ -187,6 +245,9 @@ struct BattleHUDTeamPane: View {
 struct BattleHUDDetailView: View {
     let store: RankingsStore
     let model: TeamBuilderModel
+    let savedTeams: SavedTeamsStore
+    /// Jumps to the Team Builder, for the no-team guide.
+    var openTeamBuilder: (() -> Void)?
     @State private var coach: BattleCoachModel
     @State private var opponents: [TeamMember] = []
     /// Listens for opponents sent from the iPhone while this screen is up.
@@ -197,9 +258,12 @@ struct BattleHUDDetailView: View {
     @State private var resetToken = UUID()
     /// A past game picked from the set tracker; nil follows the game in progress.
     @State private var selectedBattleId: UUID?
-    init(store: RankingsStore, model: TeamBuilderModel, history: BattleHistoryStore) {
+    init(store: RankingsStore, model: TeamBuilderModel, savedTeams: SavedTeamsStore, history: BattleHistoryStore,
+         openTeamBuilder: (() -> Void)? = nil) {
         self.store = store
         self.model = model
+        self.savedTeams = savedTeams
+        self.openTeamBuilder = openTeamBuilder
         _coach = State(initialValue: BattleCoachModel(history: history))
     }
 
@@ -245,7 +309,14 @@ struct BattleHUDDetailView: View {
                 let maxWidth = max(Self.coachBarWidthRange.lowerBound,
                                    min(Self.coachBarWidthRange.upperBound, availableWidth - Self.mainPanelMinWidth))
                 CoachBarDivider(width: coachBarWidth, range: Self.coachBarWidthRange.lowerBound...maxWidth)
-                ScrollView { coachContent.padding(16) }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        coachContent
+                        // Reference, not live coaching, so it sits last.
+                        BattleInsightsSection(coach: coach, store: store, team: model.members)
+                    }
+                    .padding(16)
+                }
                     .frame(width: coachBarWidth.wrappedValue)
                     .transition(.move(edge: .trailing))
             }
@@ -315,30 +386,90 @@ struct BattleHUDDetailView: View {
     private var mainPanel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                if !isWide && showCoachBar {
-                    coachContent
+                BattleHUDTeamPanel(store: store, model: model, savedTeams: savedTeams)
+                if model.members.isEmpty {
+                    noTeamGuide
+                } else {
+                    if !isWide && showCoachBar {
+                        coachContent
+                    }
+                    CoachConnectionRow(phoneLink: phoneLink, store: store)
+                    BattleHistorySection(coach: coach, store: store, team: model.members, selectedId: $selectedBattleId,
+                                         onNewGame: { newBattle() }, onNewSet: { newBattle(newSet: true) })
+                    CoachInputsPanel(coach: coach, team: model.members, store: store,
+                                     detecting: detectionSource != nil && coach.hasPhoneData,
+                                     source: detectionSource ?? "your iPhone")
+                    teamCards
+                    OpponentCheckView(
+                        store: store, model: model,
+                        onOpponentsChange: { opponents = $0 },
+                        observedFastMoves: coach.observedFastMoves,
+                        seenChargedMoves: coach.seenOpponentMoves,
+                        onActiveOpponent: { activeOpponentId = $0 },
+                        resetToken: resetToken,
+                        faintedOpponents: coach.inputs.opponentFainted,
+                        onToggleOpponentFainted: { index in
+                            if coach.inputs.opponentFainted.contains(index) {
+                                coach.inputs.opponentFainted.remove(index)
+                            } else {
+                                coach.inputs.opponentFainted.insert(index)
+                            }
+                        },
+                        phoneLink: phoneLink)
+                    // With the coach bar beside the panel the insights live there, under the coaching.
+                    if !(isWide && showCoachBar) {
+                        BattleInsightsSection(coach: coach, store: store, team: model.members)
+                    }
                 }
-                CoachConnectionRow(phoneLink: phoneLink, store: store)
-                BattleHistorySection(coach: coach, store: store, team: model.members, selectedId: $selectedBattleId,
-                                     onNewGame: { newBattle() }, onNewSet: { newBattle(newSet: true) })
-                CoachInputsPanel(coach: coach, team: model.members, opponents: opponents, store: store,
-                                 detecting: detectionSource != nil && coach.hasPhoneData,
-                                 source: detectionSource ?? "your iPhone")
-                teamCards
-                OpponentCheckView(
-                    store: store, model: model,
-                    onOpponentsChange: { opponents = $0 },
-                    observedFastMoves: coach.observedFastMoves,
-                    seenChargedMoves: coach.seenOpponentMoves,
-                    onActiveOpponent: { activeOpponentId = $0 },
-                    resetToken: resetToken,
-                    faintedOpponents: coach.inputs.opponentFainted,
-                    phoneLink: phoneLink)
-                BattleInsightsSection(coach: coach, store: store, team: model.members)
                 AttributionFooter()
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Shown instead of the battle controls until a team is loaded.
+    private var noTeamGuide: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label(savedTeams.teams.isEmpty ? "Build a team to start coaching" : "Pick a team to start coaching",
+                  systemImage: "person.3.fill")
+                .font(.headline)
+            Text("The coach compares your three Pokémon against each opponent, so it needs a team first.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if savedTeams.teams.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    guideStep(1, "Open Team Builder and choose the league you're playing.")
+                    guideStep(2, "Add three Pokémon and set their moves.")
+                    guideStep(3, "Save the team, then come back here and pick it.")
+                }
+                if let openTeamBuilder {
+                    Button(action: openTeamBuilder) {
+                        Label("Open Team Builder", systemImage: "person.3")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+            } else {
+                Text("Choose one of your saved teams in the panel above, or build a new one.")
+                    .font(.subheadline)
+                if let openTeamBuilder {
+                    Button("Open Team Builder", action: openTeamBuilder)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func guideStep(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(number)")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.white)
+                .frame(width: 20, height: 20)
+                .background(Color.accentColor, in: Circle())
+            Text(text).font(.subheadline)
         }
     }
 
@@ -387,11 +518,19 @@ struct BattleHUDDetailView: View {
         ForEach(0..<TeamBuilderModel.maxMembers, id: \.self) { index in
             if index < model.members.count {
                 let fainted = coach.inputs.fainted.contains(index)
-                TeamMemberCard(index: index, store: store, model: model)
-                    .opacity(fainted ? 0.4 : 1)
-                    .overlay(alignment: .topTrailing) {
-                        if fainted { FaintedBadge().padding(8) }
-                    }
+                let active = coach.inputs.myActive == index && !fainted
+                TeamMemberCard(
+                    index: index, store: store, model: model,
+                    showsEditControls: false, isFainted: fainted,
+                    onToggleFainted: {
+                        if fainted { coach.inputs.fainted.remove(index) } else { coach.inputs.fainted.insert(index) }
+                    })
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), lineWidth: 2))
+                    // Tapping the card makes it the Pokémon on the field.
+                    .contentShape(Rectangle())
+                    .onTapGesture { if !fainted { coach.inputs.myActive = index } }
             } else if padEmpty {
                 Color.clear.frame(maxWidth: .infinity)
             }

@@ -16,15 +16,47 @@
 import AppKit
 import SwiftUI
 
+// MARK: - Begin / End Scan
+
+/// Starts and stops the live capture. Scanning holds the mirroring window
+/// under capture (so it can't be closed or minimized), hence an explicit
+/// control rather than starting whenever the panel appears.
+struct ScanToggleButton: View {
+    let store: RankingsStore
+    let model: ScanModel
+
+    var body: some View {
+        Button {
+            if model.isScanning {
+                model.stopScanning()
+            } else {
+                model.startScanning(store: store)
+            }
+        } label: {
+            Label(model.isScanning ? "End Scan" : "Begin Scan",
+                  systemImage: model.isScanning ? "stop.circle.fill" : "play.circle.fill")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(model.isScanning ? .red : .accentColor)
+        .controlSize(.large)
+    }
+}
+
 // MARK: - Content column (live status)
 
 struct ScanLiveView: View {
     let store: RankingsStore
     @Bindable var model: ScanModel
+    /// Beta Scan renders its own Begin/End button above its controls.
+    var showsScanButton = true
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if showsScanButton {
+                    ScanToggleButton(store: store, model: model)
+                }
                 statusRow
                 liveContent
                 if !model.history.isEmpty {
@@ -36,7 +68,6 @@ struct ScanLiveView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Scan")
-        .onAppear { model.startScanning(store: store) }
         .onDisappear { model.stopScanning() }
     }
 
@@ -54,7 +85,11 @@ struct ScanLiveView: View {
     private var liveIndicator: some View {
         switch model.liveStatus {
         case .idle, .scanning:
-            ProgressView().controlSize(.small)
+            if model.isScanning {
+                ProgressView().controlSize(.small)
+            } else {
+                Text("Stopped").font(.caption2).foregroundStyle(.secondary)
+            }
         case .found:
             HStack(spacing: 4) {
                 Image(systemName: "circle.fill")
@@ -76,7 +111,9 @@ struct ScanLiveView: View {
     private var liveContent: some View {
         switch model.liveStatus {
         case .idle, .scanning:
-            Text("Open iPhone Mirroring and show a Pokémon's detail or appraisal screen…")
+            Text(model.isScanning
+                 ? "Open iPhone Mirroring and show a Pokémon's detail or appraisal screen…"
+                 : "Press Begin Scan to start reading from iPhone Mirroring. Scanning keeps the mirroring window locked, so end it before closing or minimizing that window.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.leading)

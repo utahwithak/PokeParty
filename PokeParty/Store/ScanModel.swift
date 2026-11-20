@@ -94,6 +94,16 @@ final class ScanModel {
 
     func clearHistory() { history.removeAll() }
 
+    /// Forgets the current and pending readings, so the next frames are read
+    /// as a new Pokémon. Lets one model scan Pokémon after Pokémon without
+    /// rebuilding its name table each time (the Auto Trader's appraisals).
+    func resetReading() {
+        liveStatus = .idle
+        pendingReading = nil
+        pendingStreak = 0
+        missStreak = 0
+    }
+
     #if os(macOS)
     var isScanning: Bool { liveTask != nil }
     #endif
@@ -197,6 +207,8 @@ final class ScanModel {
     func stopScanning() {
         liveTask?.cancel()
         liveTask = nil
+        // Keep a found reading on screen, but drop the "scanning" spinner state.
+        if case .scanning = liveStatus { liveStatus = .idle }
     }
 
     /// Consumes frames from `ScreenScanner`'s stream until cancelled or a

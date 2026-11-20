@@ -10,12 +10,13 @@
 //  icon-only buttons (the sort button and the round X).
 //
 //  The run, in order:
-//   1. On the Friends list, open the sort menu and make sure "Can receive a
-//      gift" is selected with the arrow pointing down. (The list's own sort
-//      button is icon-only, so the menu — where the option names are text
-//      and the direction arrow sits beside the selected one — is where the
-//      state is read; it costs one extra tap.)
-//   2. Fling the list to the top and open the first friend under ADD FRIEND.
+//   1. On the Friends list, pick a different sort (Recent) and then "Can
+//      receive a gift", and confirm its arrow points down. Re-sorting puts
+//      the list at the top, so no scrolling is needed. (The sort button is
+//      icon-only, so the menu — where the option names are text and the
+//      direction arrow sits beside the selected one — is where the state is
+//      read.)
+//   2. Open the first friend under ADD FRIEND.
 //   3. For each friend: if they sent us a gift, dismiss that screen with X
 //      (first draft — gifts aren't opened yet); tap SEND GIFT, pick the
 //      top-left gift, tap SEND, wait for the profile to come back, then
@@ -32,6 +33,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import ImageIO
 @preconcurrency import Vision
 
 // MARK: - Screen reading
@@ -52,17 +54,302 @@ nonisolated enum SortArrow: String, Sendable {
     case up, down
 }
 
-/// What `readArrow` measured: kept whole so the run log can show the raw
-/// numbers when the direction comes out wrong on some display.
-nonisolated struct ArrowReading: Sendable {
+/// One row of the sort menu as OCR found it.
+nonisolated struct SortMenuOption: Sendable {
+    /// The canonical label (one of `SortMenuReader.optionLabels`).
+    var label: String
+    /// Vertical center as a fraction of the frame height, top-left origin.
+    var midY: Double
+}
+
+/// Which option the sort menu has selected, and which way its arrow points.
+nonisolated struct SortMenuReading: Sendable {
+    var selectedLabel: String?
     var direction: SortArrow?
-    var brightPixels: Int
-    /// Vertical center of mass of the bright pixels relative to their
-    /// extent: positive = heavier toward the bottom (arrowhead down).
-    var bias: Double
+    /// Measurements behind the reading, for the run log.
+    var detail: String
+
+    var isResolved: Bool { selectedLabel != nil && direction != nil }
+}
+
+/// Reads the sort menu's state from pixels. Every row has an icon in the same
+/// column; only the selected row also has a direction arrow to the icon's
+/// right. So the selected row is the one whose rightmost glyph sits clearly
+/// further right than the others', which needs no assumption about where the
+/// menu is laid out. The arrow's direction comes from its shape: the head
+/// (a V) is much wider than the shaft, and sits at the bottom for ↓ and at
+/// the top for ↑.
+nonisolated enum SortMenuReader {
+    static let optionLabels = [
+        "RECENT", "AT A RAID", "ONLINE", "NAME", "NICKNAME",
+        "FRIENDSHIP LEVEL", "GIFT", "CAN RECEIVE A GIFT",
+    ]
+
+    private struct Glyph {
+        var x0: Int
+        var x1: Int
+        var y0: Int
+        var y1: Int
+        var ink: Int
+        var threshold: Double
+        var centerX: Double { Double(x0 + x1) / 2 }
+    }
+
+    static func read(image: CGImage, options: [SortMenuOption]) -> SortMenuReading {
+        guard options.count >= 3, let sampler = PixelSampler(image: image) else {
+            return SortMenuReading(selectedLabel: nil, direction: nil, detail: "found \(options.count) menu rows")
+        }
+        let glyphs: [(option: SortMenuOption, glyph: Glyph)] = options.compactMap { option in
+            rightmostGlyph(sampler, midY: option.midY).map { (option, $0) }
+        }
+        guard glyphs.count >= 3,
+              let arrowIndex = glyphs.indices.max(by: { glyphs[$0].glyph.centerX < glyphs[$1].glyph.centerX })
+        else {
+            return SortMenuReading(selectedLabel: nil, direction: nil, detail: "found icons on \(glyphs.count) rows")
+        }
+        let others = glyphs.indices.filter { $0 != arrowIndex }.map { glyphs[$0].glyph.centerX }.sorted()
+        let offset = glyphs[arrowIndex].glyph.centerX - others[others.count / 2]
+        guard offset > 0.03 * Double(sampler.width) else {
+            return SortMenuReading(selectedLabel: nil, direction: nil, detail: "no arrow right of the icon column")
+        }
+        let chosen = glyphs[arrowIndex]
+        let (direction, topSpan, bottomSpan) = direction(of: chosen.glyph, in: sampler)
+        return SortMenuReading(
+            selectedLabel: chosen.option.label, direction: direction,
+            detail: "arrow beside \(chosen.option.label): head widths top \(topSpan) px, bottom \(bottomSpan) px")
+    }
+
+    /// The rightmost cluster of light pixels on a menu row, to the right of the labels.
+    private static func rightmostGlyph(_ sampler: PixelSampler, midY: Double) -> Glyph? {
+        let width = sampler.width
+        let yLo = max(Int((midY - 0.022) * Double(sampler.height)), 0)
+        let yHi = min(Int((midY + 0.022) * Double(sampler.height)), sampler.height)
+        let xLo = Int(0.70 * Double(width))
+        guard yHi > yLo, xLo < width else { return nil }
+        let bandW = width - xLo
+        let bandH = yHi - yLo
+
+        var luma = [Double](repeating: 0, count: bandW * bandH)
+        for y in 0..<bandH {
+            for x in 0..<bandW {
+                if let c = sampler.color(x: xLo + x, y: yLo + y) {
+                    luma[y * bandW + x] = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+                }
+            }
+        }
+        // Glyphs are pale mint on a dark teal gradient whose brightness drifts
+        // across the screen, so measure "light" relative to this band's median.
+        let threshold = luma.sorted()[luma.count / 2] + 55
+
+        // Merge columns of ink into runs; a gap wider than this starts a new glyph.
+        let gap = max(Int(0.012 * Double(width)), 1)
+        var runs: [Glyph] = []
+        var lastInkColumn = Int.min / 2
+        for x in 0..<bandW {
+            var ink = 0
+            var yMin = Int.max
+            var yMax = Int.min
+            for y in 0..<bandH where luma[y * bandW + x] > threshold {
+                ink += 1
+                yMin = min(yMin, y)
+                yMax = max(yMax, y)
+            }
+            guard ink > 0 else { continue }
+            if runs.isEmpty || x - lastInkColumn > gap {
+                runs.append(Glyph(x0: xLo + x, x1: xLo + x, y0: yLo + yMin, y1: yLo + yMax, ink: ink, threshold: threshold))
+            } else {
+                runs[runs.count - 1].x1 = xLo + x
+                runs[runs.count - 1].y0 = min(runs[runs.count - 1].y0, yLo + yMin)
+                runs[runs.count - 1].y1 = max(runs[runs.count - 1].y1, yLo + yMax)
+                runs[runs.count - 1].ink += ink
+            }
+            lastInkColumn = x
+        }
+        // Tiny runs are noise, not glyphs.
+        return runs.last { $0.ink >= 15 }
+    }
+
+    /// The arrow's direction, plus the widest span of ink in the glyph's top and bottom thirds.
+    private static func direction(of glyph: Glyph, in sampler: PixelSampler) -> (SortArrow?, Int, Int) {
+        let height = glyph.y1 - glyph.y0 + 1
+        guard height >= 8 else { return (nil, 0, 0) }
+        func widestSpan(_ yRange: Range<Int>) -> Int {
+            var widest = 0
+            for y in yRange {
+                var minX = Int.max
+                var maxX = Int.min
+                for x in glyph.x0...glyph.x1 {
+                    guard let c = sampler.color(x: x, y: y),
+                          0.299 * c.r + 0.587 * c.g + 0.114 * c.b > glyph.threshold else { continue }
+                    minX = min(minX, x)
+                    maxX = max(maxX, x)
+                }
+                if maxX >= minX { widest = max(widest, maxX - minX + 1) }
+            }
+            return widest
+        }
+        let third = max(Int(Double(height) * 0.35), 1)
+        let top = widestSpan(glyph.y0..<(glyph.y0 + third))
+        let bottom = widestSpan((glyph.y1 + 1 - third)..<(glyph.y1 + 1))
+        guard top > 0, bottom > 0 else { return (nil, top, bottom) }
+        if Double(bottom) >= Double(top) * 1.3 { return (.down, top, bottom) }
+        if Double(top) >= Double(bottom) * 1.3 { return (.up, top, bottom) }
+        return (nil, top, bottom)
+    }
+}
+
+/// Whether a gift is pinned to the postcard book.
+nonisolated enum PinState: String, Sendable {
+    case pinned, unpinned
+}
+
+/// What the pin button's pixels showed, kept whole so the run log can print the
+/// numbers when the state comes out wrong.
+nonisolated struct PinReading: Sendable {
+    var state: PinState?
+    var yellowPercent: Double
+    var greenPercent: Double
+
+    var detail: String {
+        "yellow \(Int(yellowPercent.rounded()))%, green \(Int(greenPercent.rounded()))%"
+    }
+}
+
+/// Reads the round pin button beside OPEN / SEND by color. It's green when
+/// the gift isn't pinned. Pinned turns something in it yellow, and the yellow
+/// may be only the pin glyph rather than the whole circle, so even a small
+/// amount of yellow means pinned. (The unpinned button's pixels measured
+/// exactly zero yellow on real screenshots.) The unpinned glyph is white,
+/// which has low saturation and counts toward neither color.
+nonisolated enum PinButtonReader {
+    static func read(image: CGImage, centerX: Double, centerY: Double) -> PinReading {
+        guard let sampler = PixelSampler(image: image) else {
+            return PinReading(state: nil, yellowPercent: 0, greenPercent: 0)
+        }
+        let width = Double(sampler.width)
+        let height = Double(sampler.height)
+        // A patch that sits fully inside the circle (radius ≈ 5% of the width, 2% of the height).
+        let xRange = Int((centerX - 0.03) * width)...Int((centerX + 0.03) * width)
+        let yRange = Int((centerY - 0.012) * height)...Int((centerY + 0.012) * height)
+        var yellow = 0
+        var green = 0
+        var total = 0
+        for y in yRange {
+            for x in xRange {
+                guard let c = sampler.color(x: x, y: y) else { continue }
+                total += 1
+                let (hue, saturation, value) = hsv(c)
+                if value > 0.55, saturation > 0.35, (25...75).contains(hue) {
+                    yellow += 1
+                } else if saturation > 0.2, (95...185).contains(hue) {
+                    green += 1
+                }
+            }
+        }
+        guard total > 0 else { return PinReading(state: nil, yellowPercent: 0, greenPercent: 0) }
+        let yellowShare = Double(yellow) / Double(total)
+        let greenShare = Double(green) / Double(total)
+        let state: PinState?
+        if yellowShare >= 0.01 {
+            state = .pinned
+        } else if greenShare > 0.25 {
+            // Green and no yellow. (Anything else means the button isn't where expected.)
+            state = .unpinned
+        } else {
+            state = nil
+        }
+        return PinReading(state: state, yellowPercent: yellowShare * 100, greenPercent: greenShare * 100)
+    }
+
+    /// Hue in degrees, saturation and value in 0...1, from 0...255 channels.
+    static func hsv(_ c: PixelColor) -> (Double, Double, Double) {
+        let r = c.r / 255, g = c.g / 255, b = c.b / 255
+        let maxC = max(r, g, b), minC = min(r, g, b)
+        let delta = maxC - minC
+        guard maxC > 0, delta > 0 else { return (0, 0, maxC) }
+        var hue: Double
+        if maxC == r {
+            hue = 60 * ((g - b) / delta).truncatingRemainder(dividingBy: 6)
+        } else if maxC == g {
+            hue = 60 * ((b - r) / delta + 2)
+        } else {
+            hue = 60 * ((r - g) / delta + 4)
+        }
+        if hue < 0 { hue += 360 }
+        return (hue, delta / maxC, maxC)
+    }
+}
+
+/// Finds the pink "Your friend still has an unopened Gift from you." banner on a
+/// friend's profile by color. It's a transient pill that OCR can miss, and it's
+/// a wide band of solid pink about 60% of the screen across, which nothing else
+/// on a profile is, not an avatar, a team background, or the pink bow on gift
+/// screens. Counting full-width rows of pink separates it cleanly: about 2% of
+/// the frame's rows on a real banner screenshot, and none on every other screen tried.
+nonisolated enum UnopenedBannerReader {
+    static func isVisible(image: CGImage) -> Bool {
+        guard let sampler = PixelSampler(image: image) else { return false }
+        let width = Double(sampler.width)
+        let height = Double(sampler.height)
+        var bannerRows = 0
+        for y in Int(0.40 * height)..<Int(0.58 * height) {
+            var pink = 0
+            var total = 0
+            for x in Int(0.25 * width)..<Int(0.75 * width) {
+                guard let c = sampler.color(x: x, y: y) else { continue }
+                total += 1
+                let (hue, saturation, value) = PinButtonReader.hsv(c)
+                if (300...350).contains(hue), saturation > 0.28, value > 0.7 { pink += 1 }
+            }
+            // The banner's own text covers some of each row, so a row needn't be solid.
+            if total > 0, Double(pink) / Double(total) >= 0.55 { bannerRows += 1 }
+        }
+        return Double(bannerRows) >= 0.01 * height
+    }
+}
+
+/// Tells whether the green pill button (OPEN / SEND) is still on screen, by
+/// color alone, which is much faster than OCR. A patch just left of the
+/// button's label is solid green while the button shows (saturation about
+/// 0.26); the mint backgrounds behind it on other screens measure 0.13 or less.
+nonisolated enum PillButtonReader {
+    /// `centerX`/`centerY` is the button label's center. When the frame can't
+    /// be read this returns true, so the caller never acts on a guess.
+    static func isVisible(image: CGImage, centerX: Double, centerY: Double) -> Bool {
+        guard let sampler = PixelSampler(image: image) else { return true }
+        let width = Double(sampler.width)
+        let height = Double(sampler.height)
+        var green = 0
+        var total = 0
+        for y in Int((centerY - 0.008) * height)...Int((centerY + 0.008) * height) {
+            for x in Int((centerX - 0.25) * width)...Int((centerX - 0.10) * width) {
+                guard let c = sampler.color(x: x, y: y) else { continue }
+                total += 1
+                let (hue, saturation, _) = PinButtonReader.hsv(c)
+                if saturation > 0.2, (95...185).contains(hue) { green += 1 }
+            }
+        }
+        guard total > 0 else { return true }
+        return Double(green) / Double(total) > 0.6
+    }
 }
 
 extension ScreenScanner {
+    /// Whether the pink "unopened Gift" banner is showing on this frame.
+    func isUnopenedBannerVisible(in image: CGImage) -> Bool {
+        UnopenedBannerReader.isVisible(image: image)
+    }
+
+    /// Whether the pill button whose label is centered here is still showing.
+    func isPillButtonVisible(in image: CGImage, centerX: Double, centerY: Double) -> Bool {
+        PillButtonReader.isVisible(image: image, centerX: centerX, centerY: centerY)
+    }
+
+    /// Whether the pin button at the given spot reads as pinned or unpinned.
+    func readPinState(in image: CGImage, centerX: Double, centerY: Double) -> PinReading {
+        PinButtonReader.read(image: image, centerX: centerX, centerY: centerY)
+    }
+
     /// OCRs the whole frame and returns each line with its box converted
     /// from Vision's bottom-left-origin space to top-left-origin fractions.
     func readScreenText(in image: CGImage) async throws -> [OCRLine] {
@@ -74,43 +361,10 @@ extension ScreenScanner {
         }
     }
 
-    /// Looks for a light-on-dark arrow glyph inside `region` (fractions of
-    /// the frame, top-left origin). The arrowhead has more ink than the
-    /// shaft, so the bright pixels' center of mass sits toward the head:
-    /// below the middle for ↓, above for ↑. Returns no direction when there
-    /// isn't enough ink to be an arrow or the mass is too balanced to call.
-    func readArrow(in image: CGImage, region: CGRect) -> ArrowReading {
-        let pixelRect = CGRect(
-            x: region.minX * CGFloat(image.width), y: region.minY * CGFloat(image.height),
-            width: region.width * CGFloat(image.width), height: region.height * CGFloat(image.height)
-        ).integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        guard !pixelRect.isEmpty, let crop = image.cropping(to: pixelRect),
-              let sampler = PixelSampler(image: crop) else {
-            return ArrowReading(direction: nil, brightPixels: 0, bias: 0)
-        }
-        var count = 0
-        var sumY = 0
-        var minY = Int.max
-        var maxY = Int.min
-        for y in 0..<sampler.height {
-            for x in 0..<sampler.width {
-                guard let c = sampler.color(x: x, y: y) else { continue }
-                // The menu/button background is a mid teal (luma ≈ 110–130);
-                // the glyphs are pale mint (luma ≈ 200+).
-                let luma = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
-                guard luma > 175 else { continue }
-                count += 1
-                sumY += y
-                minY = min(minY, y)
-                maxY = max(maxY, y)
-            }
-        }
-        guard count >= 15, maxY > minY else { return ArrowReading(direction: nil, brightPixels: count, bias: 0) }
-        let mean = Double(sumY) / Double(count)
-        let mid = Double(minY + maxY) / 2
-        let bias = (mean - mid) / Double(maxY - minY)
-        let direction: SortArrow? = bias > 0.04 ? .down : (bias < -0.04 ? .up : nil)
-        return ArrowReading(direction: direction, brightPixels: count, bias: bias)
+    /// Reads which sort option is selected and its arrow direction. Runs on
+    /// this actor so the pixel scan stays off the main thread.
+    func readSortMenu(in image: CGImage, options: [SortMenuOption]) -> SortMenuReading {
+        SortMenuReader.read(image: image, options: options)
     }
 }
 
@@ -126,10 +380,15 @@ nonisolated struct ScreenRead: Sendable {
         case sendGift = "send-gift screen"
         case alreadySent = "already-sent message"
         case outOfGifts = "out-of-gifts message"
+        case openLimit = "daily open-limit message"
+        case unopenedGift = "unopened-gift message"
     }
 
     let image: CGImage
     let lines: [OCRLine]
+    /// Set when the pink "unopened Gift" banner was found by color. OCR can
+    /// miss that banner, so this is the more reliable signal.
+    var unopenedBannerSeen = false
 
     var texts: [String] { lines.map(\.text) }
 
@@ -137,6 +396,14 @@ nonisolated struct ScreenRead: Sendable {
     var summary: String {
         let shown = texts.prefix(8).joined(separator: " | ")
         return texts.count > 8 ? shown + " | …" : shown
+    }
+
+    /// The sort menu's option rows, matched to their canonical labels.
+    var sortOptions: [SortMenuOption] {
+        SortMenuReader.optionLabels.compactMap { label in
+            lines.first { $0.box.minX > 0.1 && $0.box.maxX < 0.8 && $0.normalized.hasPrefix(label) }
+                .map { SortMenuOption(label: label, midY: $0.box.midY) }
+        }
     }
 
     func contains(_ phrase: String) -> Bool { line(containing: phrase) != nil }
@@ -152,15 +419,39 @@ nonisolated struct ScreenRead: Sendable {
     /// Best-guess classification. Dialogs come first because they overlay
     /// whichever screen was underneath, whose text is still readable.
     var kind: Kind? {
+        // Before "already sent": an opening-limit message can say "already".
+        if isOpenLimitMessage { return .openLimit }
+        // A pink banner over a friend's profile ("Your friend still has an
+        // unopened Gift from you.") with SEND GIFT greyed out. It sits on top of
+        // an otherwise normal profile, so it has to be checked before .profile.
+        if unopenedBannerSeen || contains("UNOPENED") { return .unopenedGift }
         if contains("ALREADY") && contains("GIFT") { return .alreadySent }
         if isOutOfGiftsMessage { return .outOfGifts }
-        if contains("CAN RECEIVE A GIFT") || contains("FRIENDSHIP LEVEL") { return .sortMenu }
+        // "FRIENDSHIP LEVEL" is also a heading on every friend profile, so it
+        // can't identify the menu; "CAN RECEIVE A GIFT" and "NICKNAME" only
+        // appear there.
+        if contains("CAN RECEIVE A GIFT") || contains("NICKNAME") { return .sortMenu }
         if contains("WHICH GIFT") { return .giftPicker }
         if line(exactly: "SEND") != nil || contains("ADD STICKER") { return .sendGift }
         if line(exactly: "OPEN") != nil && contains("GREETINGS FROM") { return .giftReceived }
         if contains("SEND GIFT") && (contains("TRADE") || contains("BATTLE")) { return .profile }
         if contains("ADD FRIEND") || (contains("SEARCH") && contains("INVITE")) { return .friendsList }
         return nil
+    }
+
+    /// The message shown when the daily cap on opening gifts is hit. Its exact
+    /// wording isn't known, so this looks for a mention of gifts plus either
+    /// "limit"/"maximum", or a line about *opening* (not the OPEN button
+    /// itself) together with a per-day phrase. The run log prints the screen
+    /// text when this fires, so the wording can be tightened later.
+    private var isOpenLimitMessage: Bool {
+        guard contains("GIFT"), !contains("WHICH GIFT") else { return false }
+        // "Your Item Bag is full! … before opening the Gift." Opening is
+        // blocked until the bag has room, which acts like a limit.
+        if contains("ITEM BAG") && contains("FULL") { return true }
+        if contains("LIMIT") || contains("MAXIMUM") { return true }
+        let mentionsOpening = lines.contains { $0.normalized.contains("OPEN") && $0.normalized != "OPEN" }
+        return mentionsOpening && ["PER DAY", "EACH DAY", "A DAY", "TODAY"].contains { contains($0) }
     }
 
     /// The exact wording of the no-gifts message isn't pinned down, so this
@@ -180,8 +471,8 @@ enum GiftSenderError: LocalizedError {
     case screenRecordingDenied
     case notOnFriendsList(saw: String)
     case unexpectedScreen(expected: String, saw: String)
-    case couldNotReachTop
     case sortDirectionStuck
+    case sortMenuUnreadable(detail: String)
     case noFriendFound
     case buttonNotFound(String)
 
@@ -193,10 +484,10 @@ enum GiftSenderError: LocalizedError {
             "Open the Friends list in Pokémon GO first. On screen now: \(saw)"
         case .unexpectedScreen(let expected, let saw):
             "Expected the \(expected) but didn't see it. On screen: \(saw)"
-        case .couldNotReachTop:
-            "Couldn't scroll the Friends list to the top."
         case .sortDirectionStuck:
             "Couldn't get the sort to \"Can receive a gift\" with the arrow pointing down. Set it by hand and start again."
+        case .sortMenuUnreadable(let detail):
+            "Couldn't read which way the sort arrow points (\(detail)). A screenshot of the menu was saved for diagnosis."
         case .noFriendFound:
             "Couldn't find a friend's name under ADD FRIEND."
         case .buttonNotFound(let label):
@@ -227,6 +518,50 @@ final class GiftSenderModel {
     /// view can offer a shortcut into System Settings.
     private(set) var needsAccessibility = false
 
+    // MARK: Options
+
+    private enum DefaultsKey {
+        static let opensGifts = "giftSender.opensGifts"
+        static let pinsGifts = "giftSender.pinsGifts"
+        static let openLimitDay = "giftSender.openLimitDay"
+        static let skipsAnimations = "giftSender.skipsAnimations"
+    }
+
+    /// After tapping OPEN or SEND, tap the X the moment the button disappears.
+    /// The action still goes through, but the animation and reward screens are skipped.
+    var skipsAnimations: Bool {
+        didSet { UserDefaults.standard.set(skipsAnimations, forKey: DefaultsKey.skipsAnimations) }
+    }
+
+    /// Open gifts friends sent us (when we're about to send them one) instead of just closing the screen.
+    var opensGifts: Bool {
+        didSet { UserDefaults.standard.set(opensGifts, forKey: DefaultsKey.opensGifts) }
+    }
+    /// Pin and then unpin the gift on gift screens, checking the pin's color after each tap.
+    var pinsGifts: Bool {
+        didSet { UserDefaults.standard.set(pinsGifts, forKey: DefaultsKey.pinsGifts) }
+    }
+    /// The day the game said we'd hit the daily cap on opening gifts. Saved so
+    /// a restart later the same day doesn't try to open gifts again.
+    private(set) var openLimitDay: Date? {
+        didSet { UserDefaults.standard.set(openLimitDay, forKey: DefaultsKey.openLimitDay) }
+    }
+    var openLimitReached: Bool {
+        openLimitDay.map(Calendar.current.isDateInToday) ?? false
+    }
+
+    init() {
+        opensGifts = UserDefaults.standard.bool(forKey: DefaultsKey.opensGifts)
+        pinsGifts = UserDefaults.standard.bool(forKey: DefaultsKey.pinsGifts)
+        openLimitDay = UserDefaults.standard.object(forKey: DefaultsKey.openLimitDay) as? Date
+        skipsAnimations = UserDefaults.standard.bool(forKey: DefaultsKey.skipsAnimations)
+    }
+
+    /// Forgets the daily limit, e.g. if it was detected by mistake.
+    func clearOpenLimit() {
+        openLimitDay = nil
+    }
+
     struct LogEntry: Identifiable {
         let id = UUID()
         let date: Date
@@ -248,15 +583,18 @@ final class GiftSenderModel {
     private static let sortButton = CGPoint(x: 0.86, y: 0.94)
     /// The round X at the bottom center of the received-gift and profile screens.
     private static let closeButton = CGPoint(x: 0.5, y: 0.94)
+    /// The pin icon's x on the received-gift and send-gift screens, just right
+    /// of the OPEN / SEND button (its y is taken from that button's row).
+    private static let pinButtonX = 0.87
     /// Where the top-left gift card sits on the picker if its caption can't be read.
     private static let firstGiftFallback = CGPoint(x: 0.25, y: 0.32)
-    /// The sort menu's direction arrow sits just right of the option icons.
-    private static let arrowColumn = 0.915...0.975
 
     enum FriendOutcome {
         case sent
         case alreadySent
         case outOfGifts
+        /// The friend hasn't opened our last gift, so they can't receive another.
+        case unopenedGift
     }
 
     // MARK: Control
@@ -345,7 +683,6 @@ final class GiftSenderModel {
         }
 
         try await ensureSortMode()
-        try await scrollToTop()
         try await openTopFriend()
 
         while true {
@@ -360,76 +697,89 @@ final class GiftSenderModel {
                 return "\(currentFriend ?? "This friend") already got a gift today — everyone who could receive one has. Sent \(giftsSent)."
             case .outOfGifts:
                 return "Out of gifts after sending \(giftsSent)."
+            case .unopenedGift:
+                return "\(currentFriend ?? "This friend") still has an unopened gift from you — that's everyone who can receive one. Sent \(giftsSent)."
             }
         }
     }
 
-    /// Opens the sort menu, reads which option carries the direction arrow
-    /// and which way it points, and taps "Can receive a gift" until that's
-    /// the selected option with the arrow down. Tapping the already-selected
-    /// option flips its direction, so a wrong arrow takes one more tap.
+    /// Puts the list in "Can receive a gift" order, arrow down, and at the top.
+    /// Picking a different sort first and then "Can receive a gift" re-sorts
+    /// the list, which scrolls it back to the top, so no scrolling is needed.
+    /// The menu is then re-read to confirm the arrow points down; tapping the
+    /// already-selected option flips its direction, which re-sorts again.
     private func ensureSortMode() async throws {
-        step("Checking the sort mode")
-        for attempt in 1...3 {
+        step("Re-sorting the list so it starts at the top")
+        try await tap(Self.sortButton)
+        let first = try await waitFor([.sortMenu], within: .seconds(5))
+        guard let other = first.line(containing: "RECENT") else {
+            throw GiftSenderError.buttonNotFound("RECENT")
+        }
+        append("Selecting a different sort (Recent) first")
+        try await tap(other.center)
+        _ = try await waitFor([.friendsList], within: .seconds(5))
+        try await settle(.milliseconds(500))
+
+        // `resorted` guards against the Recent tap having missed: a menu that
+        // already looks right isn't proof the list was re-sorted.
+        var resorted = false
+        for _ in 0..<4 {
             try Task.checkCancellation()
             try await tap(Self.sortButton)
             let menu = try await waitFor([.sortMenu], within: .seconds(5))
             guard let target = menu.line(containing: "CAN RECEIVE A GIFT") else {
                 throw GiftSenderError.buttonNotFound("CAN RECEIVE A GIFT")
             }
-            let state = await readSortState(menu)
-            let selectedText = state.selected?.text ?? "unknown"
-            append("Sort menu: selected \(selectedText), arrow \(state.arrow.direction?.rawValue ?? "unreadable") "
-                   + "(\(state.arrow.brightPixels) px, bias \(String(format: "%.2f", state.arrow.bias)))")
+            let state = try await readStableSortMenu(menu)
+            append("Sort menu: selected \(state.selectedLabel ?? "unknown"), "
+                   + "arrow \(state.direction?.rawValue ?? "unreadable") (\(state.detail))")
 
-            if state.selected == target, state.arrow.direction == .down {
+            let isTarget = state.selectedLabel == "CAN RECEIVE A GIFT"
+            if isTarget, state.direction == .down, resorted {
                 try await tap(Self.sortButton) // the menu's X sits where the sort button was
                 _ = try await waitFor([.friendsList], within: .seconds(5))
+                try await settle(.milliseconds(500))
                 return
             }
-            append(attempt == 1 && state.selected != target
-                   ? "Selecting \"Can receive a gift\""
-                   : "Flipping the sort direction")
+            append(isTarget ? "Flipping the sort direction" : "Selecting \"Can receive a gift\"")
             try await tap(target.center)
+            resorted = true
             _ = try await waitFor([.friendsList], within: .seconds(5))
             try await settle(.milliseconds(500))
         }
         throw GiftSenderError.sortDirectionStuck
     }
 
-    /// Which menu row has the direction arrow beside it, and the arrow itself.
-    private func readSortState(_ menu: ScreenRead) async -> (selected: OCRLine?, arrow: ArrowReading) {
-        var best: (line: OCRLine, arrow: ArrowReading)?
-        for line in menu.lines where line.box.minX < Self.arrowColumn.lowerBound {
-            let region = CGRect(
-                x: Self.arrowColumn.lowerBound, y: line.box.midY - 0.02,
-                width: Self.arrowColumn.upperBound - Self.arrowColumn.lowerBound, height: 0.04)
-            let reading = await scanner.readArrow(in: menu.image, region: region)
-            if reading.brightPixels >= 15, reading.brightPixels > (best?.arrow.brightPixels ?? 0) {
-                best = (line, reading)
+    /// Reads the sort menu until two consecutive frames agree on the selected
+    /// option and arrow direction. The menu animates in, so a single early
+    /// frame can show half-faded icons; acting on one is how a correct sort
+    /// got "fixed" into a wrong one. If the arrow never resolves, this throws
+    /// rather than guessing, and saves the last frame for diagnosis.
+    private func readStableSortMenu(_ first: ScreenRead) async throws -> SortMenuReading {
+        var screen = first
+        var previous: SortMenuReading?
+        var latest = SortMenuReading(selectedLabel: nil, direction: nil, detail: "nothing read")
+        for _ in 0..<8 {
+            try Task.checkCancellation()
+            latest = await scanner.readSortMenu(in: screen.image, options: screen.sortOptions)
+            if latest.isResolved, let previous,
+               previous.selectedLabel == latest.selectedLabel, previous.direction == latest.direction {
+                return latest
             }
+            previous = latest.isResolved ? latest : nil
+            try await settle(.milliseconds(300))
+            screen = try await waitFor([.sortMenu], within: .seconds(5))
         }
-        return (best?.line, best?.arrow ?? ArrowReading(direction: nil, brightPixels: 0, bias: 0))
+        saveDebugImage(screen.image, named: "pokeparty_gift_sort_menu.png")
+        throw GiftSenderError.sortMenuUnreadable(detail: latest.detail)
     }
 
-    /// Flings the list downward until it stops changing with ADD FRIEND in
-    /// view — i.e. it's at the top.
-    private func scrollToTop() async throws {
-        step("Scrolling to the top of the list")
-        var previous: [String]?
-        for _ in 0..<40 {
-            try Task.checkCancellation()
-            let screen = try await readScreen()
-            guard screen.kind == .friendsList else {
-                throw GiftSenderError.unexpectedScreen(expected: ScreenRead.Kind.friendsList.rawValue, saw: screen.summary)
-            }
-            if let previous, previous == screen.texts, screen.contains("ADD FRIEND") { return }
-            previous = screen.texts
-            try await scanner.swipeMirroring(
-                from: CGPoint(x: 0.5, y: 0.35), to: CGPoint(x: 0.5, y: 0.85), duration: .milliseconds(120))
-            try await settle(.seconds(1))
-        }
-        throw GiftSenderError.couldNotReachTop
+    /// Writes a frame to the temp folder so a misread can be inspected.
+    private func saveDebugImage(_ image: CGImage, named name: String) {
+        let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(name)
+        guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(destination, image, nil)
+        if CGImageDestinationFinalize(destination) { append("Saved a screenshot to \(url.path)") }
     }
 
     /// Taps the first friend's name: the topmost text in the name column
@@ -455,23 +805,24 @@ final class GiftSenderModel {
     /// Handles one friend from whatever screen their tap/swipe landed on
     /// through to their profile showing again after a gift was sent.
     private func processCurrentFriend() async throws -> FriendOutcome {
-        var screen = try await waitFor([.profile, .giftReceived], within: .seconds(10))
+        var screen = try await waitFor([.profile, .giftReceived, .unopenedGift], within: .seconds(10))
+        if screen.kind == .unopenedGift {
+            if let name = profileName(on: screen) { currentFriend = name }
+            append("\(currentFriend ?? "This friend") still has an unopened gift from you — reached the end")
+            return .unopenedGift
+        }
         if screen.kind == .giftReceived {
-            append("\(senderName(on: screen) ?? "This friend") sent us a gift — leaving it unopened for now")
-            try await tap(Self.closeButton)
-            screen = try await waitFor([.profile], within: .seconds(10))
+            screen = try await handleReceivedGift(on: screen)
         }
         if let name = profileName(on: screen) { currentFriend = name }
         status = "Sending a gift to \(currentFriend ?? "friend \(friendsVisited)")"
 
-        guard let sendGift = screen.line(containing: "SEND GIFT") else {
-            throw GiftSenderError.buttonNotFound("SEND GIFT")
-        }
-        // The icon above the label is the roomier part of the button.
-        try await tap(CGPoint(x: sendGift.center.x, y: sendGift.center.y - 0.04))
-
-        var next = try await waitFor([.giftPicker, .sendGift, .alreadySent, .outOfGifts], within: .seconds(10))
+        var next = try await tapSendGiftAndWait(from: screen)
         switch next.kind {
+        case .unopenedGift:
+            // SEND GIFT was greyed out; tapping it only raised the banner.
+            append("\(currentFriend ?? "This friend") still has an unopened gift from you — reached the end")
+            return .unopenedGift
         case .alreadySent:
             append("Already sent a gift today: \(next.summary)")
             try await dismissDialog(next)
@@ -494,7 +845,10 @@ final class GiftSenderModel {
         guard let send = next.line(exactly: "SEND") else {
             throw GiftSenderError.buttonNotFound("SEND")
         }
-        try await tap(send.center)
+        if pinsGifts {
+            try await pinGift(besideButtonAt: send.center.y)
+        }
+        try await tapButtonSkippingAnimationIfEnabled(send)
 
         // The send animation can take a while; the profile reappears when it's done.
         let after = try await waitFor([.profile, .alreadySent, .outOfGifts], within: .seconds(25))
@@ -510,10 +864,202 @@ final class GiftSenderModel {
         }
     }
 
+    /// Taps SEND GIFT on a friend's profile and waits for the next screen.
+    /// A tap can be lost, for instance if it lands while the page is still
+    /// sliding in after the swipe. So if the profile is still showing a few
+    /// seconds later, the button is re-located on a fresh frame and tapped
+    /// again. Retrying is safe because it only happens while SEND GIFT is
+    /// still on screen, unlike a repeated X, which could back out too far.
+    private func tapSendGiftAndWait(from profile: ScreenRead) async throws -> ScreenRead {
+        let expected: Set<ScreenRead.Kind> = [.giftPicker, .sendGift, .alreadySent, .outOfGifts, .unopenedGift]
+        var screen = profile
+        for attempt in 1...3 {
+            guard let sendGift = screen.line(containing: "SEND GIFT") else {
+                throw GiftSenderError.buttonNotFound("SEND GIFT")
+            }
+            // The icon above the label is the roomier part of the button.
+            try await tap(CGPoint(x: sendGift.center.x, y: sendGift.center.y - 0.04))
+            do {
+                return try await waitFor(expected, within: .seconds(attempt == 3 ? 10 : 3))
+            } catch GiftSenderError.unexpectedScreen(_, let saw) where attempt < 3 {
+                append("SEND GIFT tap didn't register (on screen: \(saw)) — tapping again")
+                screen = try await readScreen()
+                // The game may have responded just after the wait gave up.
+                if let kind = screen.kind, expected.contains(kind) { return screen }
+            }
+        }
+        throw GiftSenderError.buttonNotFound("SEND GIFT")
+    }
+
+    /// A friend's gift is showing. Optionally pins it, then opens it (unless
+    /// the daily cap was hit) or closes the screen, and returns the profile
+    /// that follows so the send can resume.
+    private func handleReceivedGift(on received: ScreenRead) async throws -> ScreenRead {
+        let sender = senderName(on: received) ?? "This friend"
+        if pinsGifts, let open = received.line(exactly: "OPEN") {
+            try await pinGift(besideButtonAt: open.center.y)
+        }
+
+        guard opensGifts else {
+            append("\(sender) sent us a gift — leaving it unopened")
+            return try await closeReceivedGift()
+        }
+        guard !openLimitReached else {
+            append("\(sender) sent us a gift — skipping it, the daily open limit was reached")
+            return try await closeReceivedGift()
+        }
+        guard let open = received.line(exactly: "OPEN") else {
+            throw GiftSenderError.buttonNotFound("OPEN")
+        }
+
+        append("\(sender) sent us a gift — opening it")
+        try await tapButtonSkippingAnimationIfEnabled(open)
+        // Opening plays an animation before the profile comes back. (The
+        // received-gift screen isn't in this set: it's what's showing until
+        // the tap registers, so it would match immediately.)
+        let after = try await waitFor([.profile, .openLimit], within: .seconds(30))
+        guard after.kind == .openLimit else { return after }
+
+        rememberOpenLimit(from: after)
+        try await dismissDialog(after)
+        let back = try await waitFor([.giftReceived, .profile], within: .seconds(10))
+        return back.kind == .giftReceived ? try await closeReceivedGift() : back
+    }
+
+    /// Taps the OPEN or SEND button. With "Skip animations" on, it then
+    /// watches for the button to disappear (the game has taken the tap) and
+    /// taps the X where it sits at that moment, which skips the animation and
+    /// reward screens. Waiting for the button to go, instead of tapping the X
+    /// on a timer, means the X is tapped exactly once and can't back out too far.
+    /// If the button never goes, the tap is retried (up to 3 taps) since the
+    /// button is still there to tap. The caller waits for the next screen as usual.
+    private func tapButtonSkippingAnimationIfEnabled(_ button: OCRLine) async throws {
+        guard skipsAnimations else {
+            try await tap(button.center)
+            return
+        }
+        for attempt in 1...3 {
+            try await scanner.tapMirroring(x: button.center.x, y: button.center.y)
+            let deadline = ContinuousClock.now + .seconds(2.5)
+            repeat {
+                try await settle(.milliseconds(40))
+                let image = try await scanner.captureMirroringImage()
+                let visible = await scanner.isPillButtonVisible(
+                    in: image, centerX: button.center.x, centerY: button.center.y)
+                if !visible {
+                    try await scanner.tapMirroring(x: Self.closeButton.x, y: Self.closeButton.y)
+                    try await settle(.milliseconds(350))
+                    return
+                }
+            } while ContinuousClock.now < deadline
+            if attempt < 3 { append("The button didn't respond — tapping it again") }
+        }
+        // Still there after 3 taps; the caller's wait will report what's on screen.
+    }
+
+    /// Taps the X on the received-gift screen and waits for the profile.
+    private func closeReceivedGift() async throws -> ScreenRead {
+        try await tap(Self.closeButton)
+        return try await waitFor([.profile], within: .seconds(10))
+    }
+
+    private func rememberOpenLimit(from screen: ScreenRead) {
+        openLimitDay = Calendar.current.startOfDay(for: .now)
+        append("Gift-open limit reached (daily limit or full Item Bag) — remaining received gifts will be skipped today. Screen said: \(screen.summary)")
+    }
+
+    /// Pins the gift and then unpins it, checking the pin button after each tap
+    /// (no yellow = unpinned, yellow = pinned). A tap can be lost, and when the
+    /// first one was, the old blind pair of taps left the gift pinned.
+    /// The pin sits right of the OPEN / SEND button, on the same row.
+    private func pinGift(besideButtonAt y: Double) async throws {
+        append("Pinning the gift")
+        let first = try await readPinState(besideButtonAt: y)
+        append("Pin button before tapping: \(first.detail)")
+        guard let start = first.state else {
+            // The button couldn't be read, so verification is impossible.
+            append("Couldn't read the pin button — tapping it twice without checking")
+            try await scanner.tapMirroring(x: Self.pinButtonX, y: y)
+            try await settle(.milliseconds(250))
+            try await scanner.tapMirroring(x: Self.pinButtonX, y: y)
+            try await settle(.milliseconds(350))
+            return
+        }
+        if start == .pinned {
+            append("The gift was already pinned — unpinning it first")
+            _ = try await setPin(to: .unpinned, y: y)
+        }
+        guard try await setPin(to: .pinned, y: y) else {
+            append("Couldn't pin the gift — moving on")
+            return
+        }
+        try await settle(.milliseconds(250))
+        if try await setPin(to: .unpinned, y: y) {
+            append("Pinned and unpinned")
+        } else {
+            append("Warning: couldn't unpin the gift, it may be left pinned")
+        }
+        try await settle(.milliseconds(350))
+    }
+
+    /// Taps the pin until it reads as `target`, up to 2 taps. After each tap it
+    /// keeps checking for 2.5 s, so a slow response isn't mistaken for a lost
+    /// tap, which would toggle it back. Two taps at most, because a retap
+    /// that wasn't needed flips the pin the wrong way. Returns false if it
+    /// never got there.
+    private func setPin(to target: PinState, y: Double) async throws -> Bool {
+        let clock = ContinuousClock()
+        var lastImage: CGImage?
+        for attempt in 1...2 {
+            let tapped = clock.now
+            try await scanner.tapMirroring(x: Self.pinButtonX, y: y)
+            // Measured from the tap. A tap that registers late must not be mistaken
+            // for a lost one: tapping again would toggle the pin right back.
+            let deadline = tapped + .milliseconds(2500)
+            var last = PinReading(state: nil, yellowPercent: 0, greenPercent: 0)
+            repeat {
+                try await settle(.milliseconds(120))
+                let image = try await scanner.captureMirroringImage()
+                lastImage = image
+                last = await scanner.readPinState(in: image, centerX: Self.pinButtonX, centerY: y)
+                // If the button becomes unreadable there's nothing to verify against; assume it worked.
+                guard let state = last.state else {
+                    append("Pin button unreadable after tap \(attempt) (\(last.detail)) — assuming it worked")
+                    return true
+                }
+                if state == target {
+                    append("Pin reads \(target.rawValue) \(Self.milliseconds(clock.now - tapped)) ms after tap \(attempt) (\(last.detail))")
+                    return true
+                }
+            } while clock.now < deadline
+            append("Pin still reads \(last.state?.rawValue ?? "unknown") 2.5 s after tap \(attempt), wanted \(target.rawValue) (\(last.detail))")
+        }
+        if let lastImage { saveDebugImage(lastImage, named: "pokeparty_gift_pin.png") }
+        return false
+    }
+
+    private static func milliseconds(_ duration: Duration) -> Int {
+        let parts = duration.components
+        return Int(parts.seconds) * 1000 + Int(parts.attoseconds / 1_000_000_000_000_000)
+    }
+
+    /// Whether the pin beside the button on this row currently reads as pinned.
+    private func readPinState(besideButtonAt y: Double) async throws -> PinReading {
+        let image = try await scanner.captureMirroringImage()
+        return await scanner.readPinState(in: image, centerX: Self.pinButtonX, centerY: y)
+    }
+
     private func swipeToNextFriend() async throws {
         step("Next friend")
+        // The swipe has to run along the row of buttons (SEND GIFT / TRADE /
+        // BATTLE): anywhere above it lands on the avatar, which just rotates.
+        // The row is found from the SEND GIFT label, since its height moves
+        // with the number of buttons and whether a buddy line is showing.
+        let screen = try await readScreen()
+        let rowY = screen.line(containing: "SEND GIFT").map { $0.center.y - 0.015 } ?? 0.70
+        let startX = screen.line(exactly: "BATTLE")?.center.x ?? 0.85
         try await scanner.swipeMirroring(
-            from: CGPoint(x: 0.85, y: 0.3), to: CGPoint(x: 0.15, y: 0.3), duration: .milliseconds(200))
+            from: CGPoint(x: startX, y: rowY), to: CGPoint(x: 0.08, y: rowY), duration: .milliseconds(200))
         try await settle(.milliseconds(600))
     }
 
@@ -521,8 +1067,12 @@ final class GiftSenderModel {
 
     /// The friend's name from the top-left label on their profile.
     private func profileName(on screen: ScreenRead) -> String? {
+        // Skip the status bar (the clock reads "8:19") and the "& Buddy" line.
         screen.lines
-            .filter { $0.box.minY < 0.2 && $0.box.minX < 0.3 && !$0.text.hasPrefix("&") }
+            .filter {
+                $0.box.minY > 0.07 && $0.box.minY < 0.2 && $0.box.minX < 0.3
+                    && !$0.text.hasPrefix("&") && $0.text.filter(\.isLetter).count >= 3
+            }
             .min { $0.box.minY < $1.box.minY }?.text
     }
 
@@ -551,13 +1101,22 @@ final class GiftSenderModel {
         if let ok = screen.line(exactly: "OK") ?? screen.line(exactly: "OKAY") {
             try await tap(ok.center)
             try await settle(.milliseconds(500))
+        } else if screen.contains("ITEM BAG") && screen.contains("FULL") {
+            // The bag-full dialog has no OK; the X at the bottom closes it.
+            try await tap(Self.closeButton)
+            try await settle(.milliseconds(500))
         }
     }
 
     private func readScreen() async throws -> ScreenRead {
         let image = try await scanner.captureMirroringImage()
         let lines = try await scanner.readScreenText(in: image)
-        return ScreenRead(image: image, lines: lines)
+        var screen = ScreenRead(image: image, lines: lines)
+        // The banner only ever shows over a friend's profile, so only look there.
+        if screen.kind == .profile, await scanner.isUnopenedBannerVisible(in: image) {
+            screen.unopenedBannerSeen = true
+        }
+        return screen
     }
 
     /// Polls the screen until it reads as one of `kinds`.

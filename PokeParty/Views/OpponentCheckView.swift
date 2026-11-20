@@ -30,6 +30,8 @@ struct OpponentCheckView: View {
     /// Indices (in slot order, counting only filled slots) of opponents that have
     /// fainted; their cells are greyed out.
     var faintedOpponents: Set<Int> = []
+    /// Flips the fainted mark of the opponent at this index (same indexing as `faintedOpponents`).
+    var onToggleOpponentFainted: ((Int) -> Void)?
 
     @State private var usage = OpponentUsageStore()
     @State private var searchText = ""
@@ -101,7 +103,14 @@ struct OpponentCheckView: View {
                 isActive: activeSlot == slot,
                 isFainted: isFainted(slot),
                 isLead: isLead(slot),
-                onActivate: { activeSlot = slot },
+                onActivate: {
+                    activeSlot = slot
+                    // Tapping a card also tells the coach who's on the field.
+                    if let member = slots[slot] { onActiveOpponent?(member.speciesId) }
+                },
+                onToggleFainted: onToggleOpponentFainted.flatMap { toggle in
+                    slots[slot] == nil ? nil : { toggle(slots[..<slot].filter { $0 != nil }.count) }
+                },
                 onSetLead: { setLead(slot) },
                 onChange: { change(slot, to: $0) })
         }

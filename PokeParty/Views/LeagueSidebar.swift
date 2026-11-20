@@ -35,6 +35,12 @@ enum SidebarSelection: Hashable {
     #if os(macOS) && BETA_SCAN
     /// Scan plus auto-advance swipes (synthetic input) — non-App Store builds only.
     case betaScan
+    /// Sends gifts to friends through iPhone Mirroring (synthetic input) — non-App Store builds only.
+    case giftSender
+    /// Trades between a phone in iPhone Mirroring and one in Device Hub (synthetic input).
+    case autoTrader
+    /// Records the mirroring window and clicks during hand-played battles (practice battler data).
+    case battleRecorder
     #endif
 
     /// Whether this device offers Battle HUD: the Mac and iPad, not iPhone.
@@ -69,6 +75,9 @@ enum SidebarSelection: Hashable {
         #endif
         #if os(macOS) && BETA_SCAN
         case .betaScan: return "betaScan"
+        case .giftSender: return "giftSender"
+        case .autoTrader: return "autoTrader"
+        case .battleRecorder: return "battleRecorder"
         #endif
         }
     }
@@ -100,6 +109,9 @@ enum SidebarSelection: Hashable {
         #endif
         #if os(macOS) && BETA_SCAN
         case "betaScan": return .betaScan
+        case "giftSender": return .giftSender
+        case "autoTrader": return .autoTrader
+        case "battleRecorder": return .battleRecorder
         #endif
         default: return nil
         }
@@ -161,6 +173,9 @@ struct LeagueSidebar: View {
         #endif
         #if os(macOS) && BETA_SCAN
         tools.append(Tool(selection: .betaScan, title: "Beta Scan", systemImage: "hand.draw"))
+        tools.append(Tool(selection: .giftSender, title: "Gift Sender", systemImage: "gift"))
+        tools.append(Tool(selection: .autoTrader, title: "Auto Trader", systemImage: "arrow.left.arrow.right"))
+        tools.append(Tool(selection: .battleRecorder, title: "Battle Recorder", systemImage: "record.circle"))
         #endif
         return tools
     }()
