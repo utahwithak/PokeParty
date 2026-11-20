@@ -28,6 +28,8 @@ struct BattleRecorderView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Battle Recorder")
+        // The Battle HUD records here too (Read Screen → Record).
+        .onAppear { model.reloadSessions() }
     }
 
     private var controls: some View {

@@ -12,6 +12,10 @@
 //  "would do" card. Nothing is tapped and no clicks are needed: what you did
 //  is read from what the game shows next.
 //
+//  With `records` on, the frames and your clicks in the window are also saved
+//  as a Battle Recorder session (same folder and format, so it shows in the
+//  recorder's list and replays like any other), plus the shadow calls.
+//
 //  Non-App Store builds only, like the practice battler.
 //
 
@@ -24,7 +28,11 @@ import Foundation
 final class ScreenCoachSource {
     /// Which window to read.
     var source = ScreenScanner.CaptureSource.iPhoneMirroring
+    /// Also save the session as a Battle Recorder recording.
+    var records = false
     private(set) var isRunning = false
+    /// Frames saved this session (when recording).
+    private(set) var recordedFrames = 0
     private(set) var errorMessage: String?
     /// The shadow battler's call right now ("Throw PSYSHOCK"); nil: fast moves.
     private(set) var shadowIntent: String?
@@ -42,6 +50,8 @@ final class ScreenCoachSource {
     private var reader: ShadowReader?
     private var shadow: ShadowBattler?
     private var startUptime: TimeInterval = 0
+    private var writer: RecordingWriter?
+    private let clicks = WindowClickMonitor()
 
     /// Starts reading the window into `link`. `moves` gives the charged moves' costs and powers;
     /// `catalog` the opponent model's species and damage.
@@ -58,6 +68,17 @@ final class ScreenCoachSource {
             catalog: catalog)
         let reader = ShadowReader(deviceHub: source == .deviceHub)
         startUptime = ProcessInfo.processInfo.systemUptime
+        recordedFrames = 0
+        writer = nil
+        if records {
+            let started = Date()
+            do {
+                writer = try RecordingWriter(folder: BattleRecorderModel.sessionFolder(started: started, name: "HUD"),
+                                             name: "HUD", started: started, source: source.rawValue)
+            } catch {
+                errorMessage = "Couldn't create the recording folder: \(error.localizedDescription)"
+            }
+        }
         reader.onSnapshot = { [weak self, weak link] snapshot, t in
             link?.receiveLocally(.snapshot(snapshot))
             guard let self else { return }
@@ -77,19 +98,26 @@ final class ScreenCoachSource {
         isRunning = true
         link.receiveLocally(.hello(deviceName: source.rawValue))
 
-        let source = source
+        let source = source, writer = writer
         task = Task { [weak self] in
             guard let self else { return }
             do {
                 await scanner.use(source)
+                if writer != nil { await startClicks() }
                 // 10 fps: the HUD readers need turn-level frames, and the reader drops what it can't keep up with.
                 for try await image in try await scanner.startFrameStream(framesPerSecond: 10) {
                     reader.submit(image)
+                    if let writer {
+                        // The stream keeps only the newest frame, so a slow write drops frames instead of falling behind.
+                        if await writer.write(image, at: ProcessInfo.processInfo.systemUptime - startUptime) { recordedFrames += 1 }
+                        if recordedFrames % 20 == 1 { await refreshWindow() }
+                    }
                 }
             } catch is CancellationError {
             } catch {
                 errorMessage = error.localizedDescription
             }
+            await finishRecording()
             isRunning = false
             self.reader = nil
             link.endLocal()
@@ -99,6 +127,38 @@ final class ScreenCoachSource {
     func stop() {
         task?.cancel()
         task = nil
+    }
+
+    // MARK: - Recording
+
+    private func startClicks() async {
+        clicks.onClick = { [weak self] kind, x, y in
+            guard let self, let writer else { return }
+            let t = ProcessInfo.processInfo.systemUptime - startUptime
+            Task { await writer.logClick(kind: kind, x: x, y: y, at: t) }
+            // Taps through Mirroring tell the shadow battler what you did sooner than the screen does.
+            if kind == "down", let point = reader?.screenPoint(windowX: x, y: y) {
+                shadow?.click(x: point.x, y: point.y, at: t)
+                publish()
+            }
+        }
+        await clicks.start(scanner)
+        await refreshWindow()
+    }
+
+    private func refreshWindow() async {
+        await clicks.refresh(scanner)
+        if let frame = clicks.windowFrame { await writer?.setWindowSize(frame.size) }
+    }
+
+    private func finishRecording() async {
+        clicks.stop()
+        guard let writer else { return }
+        _ = await writer.finish(at: Date())
+        if let shadow {
+            try? shadow.report().write(to: writer.folder.appending(path: "shadow.txt"), atomically: true, encoding: .utf8)
+        }
+        self.writer = nil
     }
 
     private func publish() {

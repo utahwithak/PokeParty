@@ -27,6 +27,9 @@ struct ScreenCoachRow: View {
                 .pickerStyle(.segmented)
                 .fixedSize()
                 .disabled(source.isRunning)
+                Toggle("Record", isOn: $source.records)
+                    .disabled(source.isRunning)
+                    .help("Also save the frames and your clicks as a Battle Recorder session, to replay and score offline.")
                 Spacer()
                 Button {
                     if source.isRunning { source.stop() } else { start() }
@@ -35,6 +38,11 @@ struct ScreenCoachRow: View {
                           systemImage: source.isRunning ? "stop.circle.fill" : "play.circle")
                 }
                 .help("Reads the battle from this window instead of the iPhone app: shields, Pokémon left, opponents, energy and prompts.")
+            }
+            if source.isRunning, source.records {
+                Label("Recording · \(source.recordedFrames) frames", systemImage: "record.circle")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.red)
             }
             if let error = source.errorMessage {
                 Text(error)

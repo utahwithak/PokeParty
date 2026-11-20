@@ -107,6 +107,54 @@ actor RecordingWriter {
     private static func rounded(_ value: Double) -> Double { (value * 1000).rounded() / 1000 }
 }
 
+/// Mouse events that land in the captured window (iPhone Mirroring / Device Hub), as fractions of
+/// the window (top-left origin) — what a recording's clicks.jsonl holds. A global monitor only sees
+/// events going to other apps, which is exactly what playing through the window produces; it needs
+/// the Accessibility permission the Beta Scan tools already ask for.
+@MainActor
+final class WindowClickMonitor {
+    /// kind is "down", "up" or "drag".
+    var onClick: (_ kind: String, _ x: Double, _ y: Double) -> Void = { _, _, _ in }
+    /// The window's frame in global display coordinates (top-left origin).
+    private(set) var windowFrame: CGRect?
+    private var monitor: Any?
+
+    func start(_ scanner: ScreenScanner) async {
+        await refresh(scanner)
+        _ = await scanner.hasAccessibilityAccess(prompt: true)
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .leftMouseDragged]) { [weak self] event in
+            // NSEvent.mouseLocation is bottom-left origin; the window frame is top-left.
+            let location = NSEvent.mouseLocation
+            let kind: String = switch event.type {
+            case .leftMouseDown: "down"
+            case .leftMouseUp: "up"
+            default: "drag"
+            }
+            MainActor.assumeIsolated {
+                self?.handle(kind: kind, at: location)
+            }
+        }
+    }
+
+    /// Looks the window up again, so clicks still map if it moved.
+    func refresh(_ scanner: ScreenScanner) async {
+        if let frame = try? await scanner.mirroringWindowFrame() { windowFrame = frame }
+    }
+
+    func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    private func handle(kind: String, at location: NSPoint) {
+        guard let frame = windowFrame, frame.width > 0, frame.height > 0 else { return }
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let point = CGPoint(x: location.x, y: primaryHeight - location.y)
+        guard frame.contains(point) else { return }
+        onClick(kind, (point.x - frame.minX) / frame.width, (point.y - frame.minY) / frame.height)
+    }
+}
+
 @MainActor
 @Observable
 final class BattleRecorderModel {
@@ -165,17 +213,21 @@ final class BattleRecorderModel {
     private let scanner = ScreenScanner()
     private var task: Task<Void, Never>?
     private var replayTask: Task<Void, Never>?
-    private var clickMonitor: Any?
+    private let clicks = WindowClickMonitor()
     private var shadowReader: ShadowReader?
     private var shadow: ShadowBattler?
     private var writer: RecordingWriter?
     private var startUptime: TimeInterval = 0
-    /// The window's frame in global display coordinates (top-left origin),
-    /// refreshed while recording so clicks still map if the window moves.
-    private var windowFrame: CGRect?
-
     static var recordingsFolder: URL {
         URL.applicationSupportDirectory.appending(path: "PokeParty/Recordings", directoryHint: .isDirectory)
+    }
+
+    /// A new session's folder: the start time, then the note if there is one.
+    static func sessionFolder(started: Date, name: String) -> URL {
+        let stamp = started.formatted(.iso8601.year().month().day().dateSeparator(.dash)
+            .time(includingFractionalSeconds: false).timeSeparator(.omitted))
+        let slug = name.isEmpty ? "" : "-" + name.replacingOccurrences(of: "/", with: "-").prefix(40)
+        return recordingsFolder.appending(path: "\(stamp)\(slug)", directoryHint: .isDirectory)
     }
 
     init() {
@@ -191,11 +243,8 @@ final class BattleRecorderModel {
         elapsed = 0
 
         let started = Date()
-        let stamp = started.formatted(.iso8601.year().month().day().dateSeparator(.dash)
-            .time(includingFractionalSeconds: false).timeSeparator(.omitted))
         let name = sessionName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let slug = name.isEmpty ? "" : "-" + name.replacingOccurrences(of: "/", with: "-").prefix(40)
-        let folder = Self.recordingsFolder.appending(path: "\(stamp)\(slug)", directoryHint: .isDirectory)
+        let folder = Self.sessionFolder(started: started, name: name)
 
         let writer: RecordingWriter
         do {
@@ -322,43 +371,21 @@ final class BattleRecorderModel {
     }
 
     private func refreshWindowFrame() async {
-        guard let frame = try? await scanner.mirroringWindowFrame() else { return }
-        windowFrame = frame
-        await writer?.setWindowSize(frame.size)
+        await clicks.refresh(scanner)
+        if let frame = clicks.windowFrame { await writer?.setWindowSize(frame.size) }
     }
 
-    /// Logs mouse events that land in the mirroring window. A global monitor
-    /// only sees events going to other apps, which is exactly what playing
-    /// through Mirroring produces; it needs the Accessibility permission the
-    /// Beta Scan tools already ask for.
     private func startClickMonitor() async {
-        _ = await scanner.hasAccessibilityAccess(prompt: true)
-        clickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .leftMouseDragged]) { [weak self] event in
-            // NSEvent.mouseLocation is bottom-left origin; the window frame is top-left.
-            let location = NSEvent.mouseLocation
-            let kind: String = switch event.type {
-            case .leftMouseDown: "down"
-            case .leftMouseUp: "up"
-            default: "drag"
-            }
-            MainActor.assumeIsolated {
-                self?.logClick(kind: kind, at: location)
-            }
-        }
+        clicks.onClick = { [weak self] kind, x, y in self?.logClick(kind: kind, x: x, y: y) }
+        await clicks.start(scanner)
     }
 
     private func stopClickMonitor() {
-        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
-        clickMonitor = nil
+        clicks.stop()
     }
 
-    private func logClick(kind: String, at location: NSPoint) {
-        guard let frame = windowFrame, let writer, frame.width > 0, frame.height > 0 else { return }
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        let point = CGPoint(x: location.x, y: primaryHeight - location.y)
-        guard frame.contains(point) else { return }
-        let x = (point.x - frame.minX) / frame.width
-        let y = (point.y - frame.minY) / frame.height
+    private func logClick(kind: String, x: Double, y: Double) {
+        guard let writer else { return }
         let t = ProcessInfo.processInfo.systemUptime - startUptime
         clickCount += 1
         Task { await writer.logClick(kind: kind, x: x, y: y, at: t) }
@@ -397,7 +424,7 @@ final class BattleRecorderModel {
         if opponentLine != line { opponentLine = line }
     }
 
-    private func reloadSessions() {
+    func reloadSessions() {
         let fm = FileManager.default
         let folders = (try? fm.contentsOfDirectory(at: Self.recordingsFolder, includingPropertiesForKeys: nil)) ?? []
         let decoder = JSONDecoder()
