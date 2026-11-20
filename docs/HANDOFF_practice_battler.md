@@ -1,10 +1,46 @@
-# Practice battler — handoff (2026-11-20, updated after the energy module + shadow mode v0)
+# Practice battler — handoff (updated 2026-11-20, evening)
 
 Read `docs/PLAN_practice_battler.md` first (plan + measured findings: switching, shields, windows/phones). This is
-where things stand and what to do next. Branch: `feature/practice-battler` (nothing committed yet; the diff also carries the
-older uncommitted Gift Sender / coach work that was on `main`).
+where things stand and what to do next. Branch: `feature/practice-battler`, all committed (latest 7f09f96; the two
+`.xcscheme` files are local Xcode changes, left out on purpose).
 
-## Built and working (validated offline on recordings, none run live yet)
+## Status in one screen
+- **Perception (done, validated on 17 recordings)**: party roster, switches (24/24 → 25/25), shields (36/36 → 40/40), energy and
+  charge readiness (ready 65/65 → 79 at throws, ~0 false), HP bars (50–90% of frames), forced-switch prompt, move names /
+  effectiveness labels. Touch rings → taps (~68%, timing hint only).
+- **Shadow mode (run live by the user, 3 sessions)**: Battle Recorder toggle + Battle HUD "Read Screen" with a "Bot would" card.
+  Live calls match an offline replay within 0.05 s. What the human did is read from outcomes, so no taps are needed
+  (on-phone play through Device Hub / screen share works).
+- **Decisions are still simple rules** (`ShadowBattler.decide…`): throw at once (hardest hitter by power × effectiveness label,
+  or a called bait while they have shields), shield while shields last, first option after a faint, **no voluntary switches**.
+  The user found these calls more useful than the HUD coach already.
+- **HUD coach** now seeds its 3v3 rollouts with our banked energy per Pokémon (from the buttons). Opponent energy unknown.
+
+## What's left (in order) — start a new chat from here
+1. **Opponent model** (new, `Engine/OpponentTracker.swift` or similar): which fast move they have and their energy.
+   - Fast move candidates: the species' fast moves (game master), ranked by usage (rankings), narrowed by the coach's
+     effectiveness-label inference (`BattleCoachModel.observedFastMoves`) and by damage: our HP lost per hit (HPTracker
+     drop amounts) vs `DamageCalculator` for each candidate; also by count/timing consistency (below). Their move's
+     animation identifies it too, but reading that is hard — not planned.
+   - Phase: after every charged move both sides' fast moves restart when the buttons come back, so their hits land at
+     k × cooldown from that moment (bar drops can't time it alone at 10 fps — measured).
+   - Energy: fast moves landed (HP lost to fast moves ÷ the candidate's damage, or elapsed time ÷ cooldown since they came
+     in / last threw) × energy gain, minus their throws (shield prompts). Validate on recordings: predicted energy ≥ their
+     move's cost at each of their throws, and how early.
+   - Feed it to the coach: `BattleCoachModel.Inputs.opponentEnergy` (the State/rollout plumbing exists).
+2. **Sim-driven throws**: build a `Battle` from tracked state (both Pokémon from team + opponent reading, HP, energy, shields,
+   cooldown phase) and call `ActionLogic.decideAction` — hold for timing, throw when about to faint / lethal / outpaced,
+   bait via `wouldShield`, DP sequencing. Calls should say why ("hold: timing", "throw: you'd faint first", "bait with X").
+   Needs the HUD (team known); the recorder keeps the simple rules. Score against the recordings (`replay --rescore`).
+3. **Shields**: `ShieldPolicyNet` (or `ActionLogic.wouldShield`) with the incoming move inferred from opponent energy + moveset.
+4. **Voluntary switches**: from `BattleCoach` advice (now energy-aware), respecting `SwitchTracker.switchReadyIn`.
+5. **Coach inputs from the trackers**: HP from HPTracker, faints from the Pokémon-left drop (trainer battles have no faint
+   message), active Pokémon from SwitchTracker — the HUD coach still relies on the iPhone-era inputs.
+6. Then **driving** (plan phase 5): input session + tap targets are measured; latency ~140 ms on Mirroring.
+- Smaller: STAB for the throw choice (species types), switch-card readiness (clock-wipe angle), phone taps in Device Hub —
+  untested whether physical touches show rings.
+
+## Built and working (validated offline on recordings)
 - **Battle Recorder** (Beta Scan tool) — saves frames + clicks; source picker iPhone Mirroring / Device Hub. Sessions are
   copied by hand into repo `recordings/` (gitignored; the app container is sandboxed).
 - **BattleFrameReader** — shared per-frame reader (the iPhone stream uses it too). New this round: charged-move names,
@@ -151,15 +187,8 @@ Switch cooldown: a voluntary switch 50.5 s after the previous one succeeded, so 
 all-dark at ~46 s (they sample only part of the clock-wipe, so that is a lower bound). Use ~50 s plus appearance. A forced switch does
 not start the cooldown (measured, see below).
 
-## Next steps (in order)
-1. ~~Party roster reader~~ and 2. ~~SwitchTracker~~ — done, see above. Not yet wired into a live model (shadow mode will).
-3. **Better cooldown/readiness**: measure the clock-wipe angle with a ring of probes per card instead of margins.
-4. ~~Shield module~~ — perception + tracker done (above).
-5. ~~Energy / charge readiness~~ — done (above). Opponent energy still open.
-6. **Shadow mode**: built and run live (matches replay). Next: try the HUD's Read Screen live; then real decisions — feed the roster + opponent (OpponentStripReader name/CP) into `BattleCoachModel`-style state and use
-   `ShieldPolicyNet` for shields, `BattleCoach` for switches, `ChargeTiming`/bait for throws. Then drive (phase 5).
-
 ## Known weaknesses
+- Full replays must run one at a time (Vision returns no text with two processes; it silently wiped readings once).
 - HP-bar green-fill fallback (used when the outline is hidden by a white Pokémon) can be fooled by green effects; require a bar
   to persist a few frames in the state model.
 - Card `lit` is unreliable on some arenas/frames (court lines drawn over cards; hidden cards) — never trust one frame.
