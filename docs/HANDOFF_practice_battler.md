@@ -97,6 +97,8 @@ older uncommitted Gift Sender / coach work that was on `main`).
 - **Throw choice**: the hardest hitter of the ready moves — base power × the game's label under the button (SUPER EFFECTIVE
   ×1.6, NOT VERY ×0.625), the cheaper within 10%. Fixed the user's Discharge (SE) vs X-Scissor case. Remaining charge
   disagreements are mostly STAB / preference (Rock Slide over Body Slam): species types aren't used yet.
+  **Baits**: while the opponent has a shield (unread counts as yes), a ready move cheaper than that pick goes first and the
+  call says so ("Bait with BODY SLAM"); at 0 shields no bait. On the recordings this fires 6 times (3 agree).
 - **What the human did, without any taps** (`ShadowBattler.resolveOutcomes`): a shield from the shield count / BLOCKED settle;
   a throw from the buttons hiding with no shield prompt for us within 1.5 s, then the "… used <move>!" banner, the only ready
   move, or the energy drop (≈ cost) once the buttons are back; a forced pick from the next Pokémon in. `replay --rescore

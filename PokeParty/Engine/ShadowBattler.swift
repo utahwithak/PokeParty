@@ -11,9 +11,10 @@
 //  recording, so a policy change can be scored offline first.
 //
 //  Decisions are still simple and need no team or matchup knowledge: throw the
-//  hardest-hitting ready move (base power × the game's effectiveness label) the
-//  moment it's ready, shield while shields last, and take the first option after
-//  a faint. Voluntary switches aren't considered yet. Smarter calls
+//  moment a move is ready — the hardest hitter (base power × the game's
+//  effectiveness label), or, while the opponent has a shield, a cheaper ready
+//  move first as a called bait — shield while shields last, and take the first
+//  option after a faint. Voluntary switches aren't considered yet. Smarter calls
 //  (`ShieldPolicyNet`, `BattleCoach`) plug into `decide…` later.
 //
 //  Foundation only; times are seconds on any steady clock, clicks are fractions
@@ -30,6 +31,8 @@ nonisolated struct ShadowBattler: Sendable {
         /// When the choice came up (a move turned ready, the shield offer, the prompt).
         var t: TimeInterval
         var intended: String
+        /// For a charge call, the move it would throw (a bait or not); what the human threw is compared with it.
+        var move: String?
         /// What the human did, once it's known; nil while open.
         var human: String?
         /// When the human acted (a tap); nil for "did nothing".
@@ -97,7 +100,11 @@ nonisolated struct ShadowBattler: Sendable {
     /// The move we'd throw now, of the ready ones: the hardest hitter going by base power and the
     /// game's effectiveness label under its button (super effective ×1.6, not very ×0.625; STAB and
     /// stats aren't known here). Within 10% of each other, the cheaper one; unknown power counts as equal.
-    func decideThrow() -> EnergyTracker.Move? {
+    ///
+    /// While the opponent still has a shield, a cheaper ready move than that is thrown first as a
+    /// bait (`bait` true): if they shield it, the harder one follows unshielded; if they don't, it
+    /// still lands. With no shields left there's nothing to bait, so the hardest hitter goes.
+    func decideThrow() -> (move: EnergyTracker.Move, bait: Bool)? {
         let ready = energy.moves.filter { energy.isReady($0.slot) }
         func hit(_ move: EnergyTracker.Move) -> Double {
             let multiplier = switch effects[move.slot] {
@@ -107,8 +114,15 @@ nonisolated struct ShadowBattler: Sendable {
             }
             return Double(powers[move.name] ?? 100) * multiplier
         }
-        guard let best = ready.map(hit).max() else { return nil }
-        return ready.filter { hit($0) >= best / 1.1 }.min { ($0.cost ?? 0, $0.slot) < ($1.cost ?? 0, $1.slot) }
+        func cheaper(_ a: EnergyTracker.Move, _ b: EnergyTracker.Move) -> Bool { (a.cost ?? 0, a.slot) < (b.cost ?? 0, b.slot) }
+        guard let best = ready.map(hit).max(),
+              let nuke = ready.filter({ hit($0) >= best / 1.1 }).min(by: cheaper) else { return nil }
+        // Unread shields count as some left (the start of a battle).
+        if (shields.opponentShields ?? 2) > 0, let nukeCost = nuke.cost,
+           let bait = ready.filter({ ($0.cost ?? .max) < nukeCost }).min(by: cheaper) {
+            return (bait, true)
+        }
+        return (nuke, false)
     }
 
     func decideShield() -> Bool {
@@ -170,7 +184,7 @@ nonisolated struct ShadowBattler: Sendable {
                 close(index, human: "held (their move came first)", at: nil, agrees: false)
                 hiddenCharge = nil
             } else if let thrown {
-                close(index, human: "threw \(thrown.name)", at: nil, agrees: calls[index].intended == "throw \(thrown.name)")
+                close(index, human: "threw \(thrown.name)", at: nil, agrees: calls[index].move == thrown.name)
                 hiddenCharge = nil
             } else if t - hidden.t > Self.outcomeWindow {
                 if switches.active != hidden.active {
@@ -179,9 +193,9 @@ nonisolated struct ShadowBattler: Sendable {
                     close(index, human: "fainted first", at: nil, agrees: nil)
                 } else if hidden.ready.count == 1, let only = hidden.ready.first {
                     // No banner read, but only one move could have gone.
-                    close(index, human: "threw \(only.name)", at: nil, agrees: calls[index].intended == "throw \(only.name)")
+                    close(index, human: "threw \(only.name)", at: nil, agrees: calls[index].move == only.name)
                 } else if let thrown = thrownByEnergyDrop(hidden.ready, before: hidden.energy) {
-                    close(index, human: "threw \(thrown.name)", at: nil, agrees: calls[index].intended == "throw \(thrown.name)")
+                    close(index, human: "threw \(thrown.name)", at: nil, agrees: calls[index].move == thrown.name)
                 } else if energy.estimatedAt == nil, t - hidden.t < Self.energyWindow {
                     return      // wait for the buttons to be read again
                 } else {
@@ -238,7 +252,7 @@ nonisolated struct ShadowBattler: Sendable {
               abs(move.x - x) < 0.0975, energy.isReady(move.slot) else { return }
         guard thrownSlot == nil else { return }
         if let call = chargeCall {
-            close(call.index, human: "threw \(move.name)", at: t, agrees: calls[call.index].intended == "throw \(move.name)")
+            close(call.index, human: "threw \(move.name)", at: t, agrees: calls[call.index].move == move.name)
             chargeCall = nil
         }
         thrownSlot = move.slot
@@ -252,8 +266,8 @@ nonisolated struct ShadowBattler: Sendable {
             thrownSlot = nil
         }
         // Charge: a move turned ready.
-        if chargeCall == nil, thrownSlot == nil, let move = decideThrow() {
-            calls.append(Call(kind: .charge, t: t, intended: "throw \(move.name)"))
+        if chargeCall == nil, thrownSlot == nil, let (move, bait) = decideThrow() {
+            calls.append(Call(kind: .charge, t: t, intended: bait ? "bait with \(move.name)" : "throw \(move.name)", move: move.name))
             chargeCall = (calls.count - 1, move.slot)
         } else if let call = chargeCall, energy.moves.isEmpty {
             // The buttons went with no tap seen on a ready one: read what happened from what follows.
@@ -284,8 +298,8 @@ nonisolated struct ShadowBattler: Sendable {
             switchCall = nil
         }
 
-        if thrownSlot == nil, let move = decideThrow() {
-            intent = "Throw \(move.name)"
+        if thrownSlot == nil, let (move, bait) = decideThrow() {
+            intent = bait ? "Bait with \(move.name)" : "Throw \(move.name)"
         } else if shields.awaitingDecision {
             intent = decideShield() ? "Shield" : "Don't shield"
         } else if let prompt = switches.prompt, let pick = decidePick(prompt) {
