@@ -72,8 +72,9 @@ nonisolated struct EnergyTracker: Sendable {
     private var recentTime: TimeInterval = 0
     /// Slots seen ringed (ready) in this showing of the buttons.
     private var ringed: Set<Int> = []
-    /// The moves of the last showing, to tell a new Pokémon when the buttons come back.
-    private var lastMoves: [Move] = []
+    /// The moves of the last showing (kept while the buttons are hidden), to tell a new Pokémon
+    /// when they come back.
+    private(set) var lastMoves: [Move] = []
     /// Energy of each Pokémon that has been out (by its moves), for when it comes back.
     private var saved: [String: Double] = [:]
 

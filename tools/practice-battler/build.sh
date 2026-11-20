@@ -14,9 +14,10 @@ set -e
 cd "$(dirname "$0")"
 S=../../PokeParty/Services
 mkdir -p bin
-READERS=($S/BattleFrameReader.swift $S/BattleHeaderReader.swift $S/OpponentStripReader.swift $S/OpponentTypeReader.swift $S/ShieldReadingFilter.swift $S/PhoneLink.swift $S/ScreenCrop.swift $S/BattleHUDReader.swift)
+READERS=($S/BattleFrameReader.swift $S/BattleHeaderReader.swift $S/OpponentStripReader.swift $S/OpponentTypeReader.swift $S/ShieldReadingFilter.swift $S/PhoneLink.swift $S/ScreenCrop.swift $S/BattleHUDReader.swift $S/TouchRingReader.swift)
 swiftc -O -D BETA_SCAN -o bin/replay replay/main.swift replay/stub.swift ../../PokeParty/Store/BattleReplay.swift ../../PokeParty/Engine/SwitchTracker.swift ../../PokeParty/Engine/ShieldTracker.swift ../../PokeParty/Engine/EnergyTracker.swift ../../PokeParty/Engine/ShadowBattler.swift "${READERS[@]}"
 swiftc -O -o bin/hud hud/main.swift replay/stub.swift "${READERS[@]}"
 swiftc -O -o bin/view view/main.swift $S/ScreenCrop.swift
 swiftc -O -o bin/buttons buttons/main.swift replay/stub.swift "${READERS[@]}"
-echo "Built tools/practice-battler/bin/{replay,hud,view,buttons}"
+swiftc -O -o bin/taps taps/main.swift replay/stub.swift "${READERS[@]}"
+echo "Built tools/practice-battler/bin/{replay,hud,view,buttons,taps}"

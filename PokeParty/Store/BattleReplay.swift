@@ -87,7 +87,8 @@ nonisolated enum BattleReplay {
     ///
     /// `chargedMoveCosts` (energy by move name, see `EnergyTracker.costs`) lets the energy
     /// check turn button fills into energy; without it only fills and ready rings are scored.
-    static func run(_ folder: URL, chargedMoveCosts: [String: Int] = [:],
+    /// `chargedMovePowers` (base power, same keys) is for the shadow battler's choice of move.
+    static func run(_ folder: URL, chargedMoveCosts: [String: Int] = [:], chargedMovePowers: [String: Int] = [:],
                     onFrame: @Sendable (LiveFrame) -> Void) throws -> Summary {
         let decoder = JSONDecoder()
         let entries = try String(contentsOf: folder.appending(path: "frames.jsonl"), encoding: .utf8)
@@ -111,7 +112,7 @@ nonisolated enum BattleReplay {
         var switches = SwitchCheck()
         var shields = ShieldCheck()
         var energy = EnergyCheck(costs: chargedMoveCosts)
-        var shadow = ShadowBattler(costs: chargedMoveCosts)
+        var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers)
         let clicks = ((try? String(contentsOf: folder.appending(path: "clicks.jsonl"), encoding: .utf8)) ?? "")
             .split(separator: "\n")
             .compactMap { try? decoder.decode(ClickEntry.self, from: Data($0.utf8)) }
@@ -202,8 +203,11 @@ nonisolated enum BattleReplay {
     /// `run` saved in readings.jsonl — seconds instead of minutes, for tuning a tracker without
     /// re-reading the frames. Returns the checks' part of the summary. With `rereadButtons` the
     /// charged-move buttons are read again on every battle frame (no OCR, still quick), so a change
-    /// to `ChargedButtonReader` can be scored the same way.
-    static func rescore(_ folder: URL, chargedMoveCosts: [String: Int] = [:], rereadButtons: Bool = false) throws -> String {
+    /// to `ChargedButtonReader` can be scored the same way. With `videoTaps` the checks get the taps
+    /// read off the frames' touch rings (`TouchRingReader`) instead of the recorded mouse clicks; with
+    /// `noTaps`, none at all (what the human did then comes only from what the game shows).
+    static func rescore(_ folder: URL, chargedMoveCosts: [String: Int] = [:], chargedMovePowers: [String: Int] = [:],
+                        rereadButtons: Bool = false, videoTaps: Bool = false, noTaps: Bool = false) throws -> String {
         struct SavedLine: Decodable {
             var i: Int
             var t: Double
@@ -236,7 +240,21 @@ nonisolated enum BattleReplay {
         let screen = rect ?? CGRect(x: 0, y: 0, width: size.w, height: size.h)
 
         var switches = SwitchCheck(), shields = ShieldCheck(), energy = EnergyCheck(costs: chargedMoveCosts)
-        var shadow = ShadowBattler(costs: chargedMoveCosts)
+        var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers)
+        // The taps: the recorded mouse clicks moved onto the phone's screen, or (`videoTaps`) the
+        // touch rings read off the frames, as a recording made on the phone itself would only have.
+        var taps: [(t: Double, x: Double, y: Double)] = clicks.map {
+            ($0.t, ($0.x * size.w - screen.minX) / screen.width, ($0.y * size.h - screen.minY) / screen.height)
+        }
+        if noTaps { taps = [] }
+        if videoTaps {
+            var detector = TapDetector()
+            taps = entries.flatMap { entry -> [(t: Double, x: Double, y: Double)] in
+                guard let frame = loadImage(folder.appending(path: entry.file)),
+                      let buffer = BattleFrameReader.pixelBuffer(from: frame.cropping(to: screen) ?? frame) else { return [] }
+                return detector.update(TouchRingReader.read(buffer), at: entry.t).map { ($0.t, $0.x, $0.y) }
+            }.sorted { $0.t < $1.t }
+        }
         var nextClick = 0
         let files = Dictionary(entries.map { ($0.i, $0.file) }, uniquingKeysWith: { a, _ in a })
         var labels: [MoveLabel] = []
@@ -260,15 +278,13 @@ nonisolated enum BattleReplay {
                 let kept = moves.filter { MoveLabel.isMoveName($0.name) }
                 if kept.isEmpty, !moves.isEmpty { snapshot.chargedMoves = nil } else { snapshot.chargedMoves = kept; labels = kept }
             }
-            while nextClick < clicks.count, clicks[nextClick].t <= t {
-                let click = clicks[nextClick]
+            while nextClick < taps.count, taps[nextClick].t <= t {
+                let (tapT, x, y) = taps[nextClick]
                 nextClick += 1
-                let x = (click.x * size.w - screen.minX) / screen.width
-                let y = (click.y * size.h - screen.minY) / screen.height
-                switches.click(x: x, y: y, at: click.t)
-                shields.click(x: x, y: y, at: click.t)
-                energy.click(x: x, y: y, at: click.t)
-                shadow.click(x: x, y: y, at: click.t)
+                switches.click(x: x, y: y, at: tapT)
+                shields.click(x: x, y: y, at: tapT)
+                energy.click(x: x, y: y, at: tapT)
+                shadow.click(x: x, y: y, at: tapT)
             }
             switches.apply(snapshot, at: t)
             _ = switches.tracker.takeNotes()

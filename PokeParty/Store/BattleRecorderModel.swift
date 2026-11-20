@@ -150,8 +150,10 @@ final class BattleRecorderModel {
     private(set) var replayFrame: BattleReplay.LiveFrame?
     /// The last replay's summary (also saved as replay-summary.txt in the session).
     private(set) var replaySummary: (session: Session.ID, text: String)?
-    /// Charged-move energy costs by name, for the replay's energy check (see `EnergyTracker.costs`).
+    /// Charged-move energy costs and base powers by name, for the energy check and the shadow
+    /// battler (see `EnergyTracker.costs`).
     private var chargedMoveCosts: [String: Int] = [:]
+    private var chargedMovePowers: [String: Int] = [:]
 
     /// The tap-to-screen latency test (see `LatencyProbe`); it uses the window chosen here.
     let probe = LatencyProbeModel()
@@ -248,8 +250,9 @@ final class BattleRecorderModel {
 
     /// Takes the charged moves' costs from the game master, so replays can score energy.
     func setMoves(_ moves: some Collection<Move>) {
-        chargedMoveCosts = Dictionary(moves.filter { $0.energy > 0 }.map { (EnergyTracker.key($0.name), $0.energy) },
-                                      uniquingKeysWith: { a, _ in a })
+        let charged = moves.filter { $0.energy > 0 }
+        chargedMoveCosts = Dictionary(charged.map { (EnergyTracker.key($0.name), $0.energy) }, uniquingKeysWith: { a, _ in a })
+        chargedMovePowers = Dictionary(charged.map { (EnergyTracker.key($0.name), $0.power) }, uniquingKeysWith: { a, _ in a })
     }
 
     /// Runs `session` back through `BattleFrameReader` (see `BattleReplay`).
@@ -260,11 +263,11 @@ final class BattleRecorderModel {
         replayFrame = nil
         replaySummary = nil
         errorMessage = nil
-        let folder = session.folder, costs = chargedMoveCosts
+        let folder = session.folder, costs = chargedMoveCosts, powers = chargedMovePowers
         replayTask = Task {
             let result = await Task.detached(priority: .userInitiated) {
                 Result {
-                    try BattleReplay.run(folder, chargedMoveCosts: costs) { frame in
+                    try BattleReplay.run(folder, chargedMoveCosts: costs, chargedMovePowers: powers) { frame in
                         Task { @MainActor [weak self] in
                             self?.replayFrame = frame
                             self?.replayProgress = frame.progress
@@ -367,7 +370,7 @@ final class BattleRecorderModel {
             shadow?.apply(snapshot, at: t - startUptime)
             publishShadow()
         }
-        shadow = ShadowBattler(costs: chargedMoveCosts)
+        shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers)
         shadowReader = reader
     }
 

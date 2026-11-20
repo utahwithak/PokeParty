@@ -237,8 +237,22 @@ final class PhoneLinkServer {
         reader.run()
     }
 
+    /// A message from a source on this Mac (the Battle HUD reading iPhone Mirroring / Device Hub),
+    /// handled as if a phone had sent it. `.hello` names the source; `endLocal()` clears it.
+    func receiveLocally(_ message: PhoneLinkMessage) {
+        handle(message)
+    }
+
+    func endLocal() {
+        if connection == nil { phoneName = nil }
+    }
+
     private func received(_ message: PhoneLinkMessage, from source: NWConnection) {
         guard source === connection else { return }
+        handle(message)
+    }
+
+    private func handle(_ message: PhoneLinkMessage) {
         switch message {
         case .hello(let deviceName):
             phoneName = deviceName

@@ -5,12 +5,15 @@
 //  Phase 4 of the practice battler (docs/PLAN_practice_battler.md): reads the
 //  battle through the switch, shield and energy trackers, decides what it would
 //  do at each choice the game offers, and logs that beside what the human did
-//  (from their clicks). No input is sent; the same code runs live and over a
+//  (from their clicks, or — with none, as in a recording made on the phone —
+//  from what the game shows next: the shield count, a "… used <move>!" banner,
+//  the next Pokémon in). No input is sent; the same code runs live and over a
 //  recording, so a policy change can be scored offline first.
 //
-//  Decisions are the plan's "dumb bot" for now, which needs no team or matchup
-//  knowledge: throw the cheapest ready move the moment it's ready, shield while
-//  shields last, and take the first option after a faint. Smarter calls
+//  Decisions are still simple and need no team or matchup knowledge: throw the
+//  hardest-hitting ready move (base power × the game's effectiveness label) the
+//  moment it's ready, shield while shields last, and take the first option after
+//  a faint. Voluntary switches aren't considered yet. Smarter calls
 //  (`ShieldPolicyNet`, `BattleCoach`) plug into `decide…` later.
 //
 //  Foundation only; times are seconds on any steady clock, clicks are fractions
@@ -53,18 +56,59 @@ nonisolated struct ShadowBattler: Sendable {
     /// A move thrown in this showing of the buttons: no new charge call until they hide, and its
     /// cost comes off the energy then (the buttons still read full until they go).
     private var thrownSlot: Int?
-    private var shieldCall: Int?
+    /// The shield call and which of the tracker's throws it's for.
+    private var shieldCall: (index: Int, throwIndex: Int)?
     private var switchCall: Int?
+    /// A charge call whose buttons hid with no tap seen: what happened is read from what follows
+    /// (a shield prompt for us: their move came first; a "… used <move>!" banner: ours).
+    private var hiddenCharge: (index: Int, t: TimeInterval, ready: [EnergyTracker.Move], active: Int?, alive: Int?,
+                               energy: Double?)?
+    /// A forced-switch call whose prompt went with no tap seen: the next Pokémon in is the pick.
+    private var pickedAfter: (index: Int, t: TimeInterval, before: String?)?
+    /// The Pokémon out when the forced prompt came up (the one that fainted).
+    private var fainted: String?
+    private var myAlive: Int?
+    /// The slots that were ready on the last update, for when the buttons have just gone.
+    private var readyAtHide: Set<Int> = []
+    /// The energy on the last update while the buttons showed (nil when only a floor was known).
+    private var energyAtHide: Double?
 
-    init(costs: [String: Int] = [:]) {
+    /// How long after the buttons hide a move banner is looked for.
+    static let outcomeWindow: TimeInterval = 3
+    /// A shield prompt this soon after the buttons hide means the opponent's move hid them.
+    static let theirThrowWindow: TimeInterval = 1.5
+    /// How long after the buttons hide to wait for them to be read again (for the energy drop).
+    static let energyWindow: TimeInterval = 20
+    /// How long after the forced prompt goes the new Pokémon's name is looked for.
+    static let pickWindow: TimeInterval = 6
+
+    /// Charged moves' base power by name (the same keys as `EnergyTracker.costs`).
+    var powers: [String: Int]
+    /// The effectiveness labels under the buttons ("SUPER EFFECTIVE"), by slot, as last read.
+    private(set) var effects: [Int: EffectivenessFlash] = [:]
+
+    init(costs: [String: Int] = [:], powers: [String: Int] = [:]) {
         energy = EnergyTracker(costs: costs)
+        self.powers = powers
     }
 
     // MARK: - Decisions
 
-    /// The move we'd throw now: the cheapest of the ready ones (the cost decides; the left one when unknown).
+    /// The move we'd throw now, of the ready ones: the hardest hitter going by base power and the
+    /// game's effectiveness label under its button (super effective ×1.6, not very ×0.625; STAB and
+    /// stats aren't known here). Within 10% of each other, the cheaper one; unknown power counts as equal.
     func decideThrow() -> EnergyTracker.Move? {
-        energy.moves.filter { energy.isReady($0.slot) }.min { ($0.cost ?? 0, $0.slot) < ($1.cost ?? 0, $1.slot) }
+        let ready = energy.moves.filter { energy.isReady($0.slot) }
+        func hit(_ move: EnergyTracker.Move) -> Double {
+            let multiplier = switch effects[move.slot] {
+            case .superEffective: 1.6
+            case .notVeryEffective: 0.625
+            case nil: 1.0
+            }
+            return Double(powers[move.name] ?? 100) * multiplier
+        }
+        guard let best = ready.map(hit).max() else { return nil }
+        return ready.filter { hit($0) >= best / 1.1 }.min { ($0.cost ?? 0, $0.slot) < ($1.cost ?? 0, $1.slot) }
     }
 
     func decideShield() -> Bool {
@@ -78,13 +122,93 @@ nonisolated struct ShadowBattler: Sendable {
     // MARK: - Input
 
     mutating func apply(_ s: BattleSnapshot, at t: TimeInterval) {
+        // A label belongs to the button it sits under (a single move's button is centred).
+        if let labels = s.moveEffects {
+            effects = [:]
+            for label in labels {
+                let buttons = energy.moves.isEmpty ? ChargedButtonReader.centresX.enumerated().map { ($0.offset, $0.element) }
+                                                   : energy.moves.map { ($0.slot, $0.x) }
+                if let slot = buttons.min(by: { abs($0.1 - label.x) < abs($1.1 - label.x) })?.0 { effects[slot] = label.effect }
+            }
+        }
         switches.apply(s, at: t)
         shields.apply(s, at: t)
         energy.apply(s, at: t)
         _ = switches.takeNotes()
         _ = shields.takeNotes()
         _ = energy.takeNotes()
+        if let alive = s.myAlive { myAlive = alive }
+        resolveOutcomes(s, at: t)
         update(at: t)
+    }
+
+    /// Which of the ready moves went, from the energy once the buttons are back: it fell by about the
+    /// move's cost (a fast move or two may have landed since, so up to ~12 less). Nil until the energy
+    /// has been read again, or when the energy before wasn't known exactly.
+    private func thrownByEnergyDrop(_ ready: [EnergyTracker.Move], before: Double?) -> EnergyTracker.Move? {
+        guard let before, energy.estimatedAt != nil, let after = energy.energy,
+              energy.moves.allSatisfy({ move in ready.contains { $0.slot == move.slot && EnergyTracker.sameMove($0.name, move.name) } })
+        else { return nil }
+        let drop = before - after
+        let fits = ready.filter { move in move.cost.map { Double($0) >= drop - 2 && Double($0) <= drop + 14 } ?? false }
+        return fits.count == 1 ? fits.first : nil
+    }
+
+    /// Fills in what the human did when no tap was seen for it (a recording made on the phone, a
+    /// missed click), from what the game shows next.
+    private mutating func resolveOutcomes(_ s: BattleSnapshot, at t: TimeInterval) {
+        if let hidden = hiddenCharge {
+            let banner = (s.screenText ?? []).map(\.text).first { $0.lowercased().contains(" used ") }
+            let thrown = banner.flatMap { line in
+                let move = EnergyTracker.key(String(line[line.range(of: " used ", options: .caseInsensitive)!.upperBound...]))
+                return hidden.ready.first { EnergyTracker.sameMove($0.name, move) }
+            }
+            let index = hidden.index
+            // Their throw hides the buttons and brings the prompt within about a second; after ours the
+            // minigame and animation run for seconds first, so a prompt later than that is their next move.
+            if s.shieldPrompt == .incoming || s.shieldPrompt == .offer || s.shieldPrompt == .noneLeft, t - hidden.t <= Self.theirThrowWindow {
+                close(index, human: "held (their move came first)", at: nil, agrees: false)
+                hiddenCharge = nil
+            } else if let thrown {
+                close(index, human: "threw \(thrown.name)", at: nil, agrees: calls[index].intended == "throw \(thrown.name)")
+                hiddenCharge = nil
+            } else if t - hidden.t > Self.outcomeWindow {
+                if switches.active != hidden.active {
+                    close(index, human: "switched instead", at: nil, agrees: false)
+                } else if let alive = myAlive, let before = hidden.alive, alive < before {
+                    close(index, human: "fainted first", at: nil, agrees: nil)
+                } else if hidden.ready.count == 1, let only = hidden.ready.first {
+                    // No banner read, but only one move could have gone.
+                    close(index, human: "threw \(only.name)", at: nil, agrees: calls[index].intended == "throw \(only.name)")
+                } else if let thrown = thrownByEnergyDrop(hidden.ready, before: hidden.energy) {
+                    close(index, human: "threw \(thrown.name)", at: nil, agrees: calls[index].intended == "throw \(thrown.name)")
+                } else if energy.estimatedAt == nil, t - hidden.t < Self.energyWindow {
+                    return      // wait for the buttons to be read again
+                } else {
+                    close(index, human: "threw (move not read)", at: nil, agrees: nil)
+                }
+                hiddenCharge = nil
+            }
+        }
+        // A shield call settles with the throw: our count dropped, or it didn't.
+        if let call = shieldCall, call.throwIndex < shields.throwsAtUs.count, shields.throwsAtUs[call.throwIndex].settled {
+            let item = shields.throwsAtUs[call.throwIndex]
+            let human = item.shielded ? "shielded" : "didn't shield"
+            close(call.index, human: human, at: item.shieldTapAt ?? item.notNowAt,
+                  agrees: calls[call.index].intended == (item.shielded ? "shield" : "not shield"))
+            shieldCall = nil
+        }
+        // A forced pick: the next Pokémon in.
+        if let pick = pickedAfter {
+            if let name = switches.activeName, !(pick.before.map { SwitchTracker.matches($0, name) } ?? false) {
+                let intended = calls[pick.index].intended.dropFirst("pick ".count)
+                close(pick.index, human: "picked \(name)", at: nil, agrees: SwitchTracker.matches(String(intended), name))
+                pickedAfter = nil
+            } else if t - pick.t > Self.pickWindow {
+                close(pick.index, human: "no pick seen", at: nil, agrees: nil)
+                pickedAfter = nil
+            }
+        }
     }
 
     /// A human tap on the phone's screen.
@@ -101,10 +225,10 @@ nonisolated struct ShadowBattler: Sendable {
             let icon = ShieldPromptText.shieldButton, notNow = ShieldPromptText.notNowButton
             if abs(x - icon.x) < 0.12, abs(y - icon.y) < 0.055 {
                 shields.noteShieldTap(at: t)
-                if let i = shieldCall { close(i, human: "shielded", at: t, agrees: calls[i].intended == "shield"); shieldCall = nil }
+                if let call = shieldCall { close(call.index, human: "shielded", at: t, agrees: calls[call.index].intended == "shield"); shieldCall = nil }
             } else if abs(x - notNow.x) < 0.15, abs(y - notNow.y) < 0.025 {
                 shields.noteNotNow(at: t)
-                if let i = shieldCall { close(i, human: "didn't shield", at: t, agrees: calls[i].intended == "not shield"); shieldCall = nil }
+                if let call = shieldCall { close(call.index, human: "didn't shield", at: t, agrees: calls[call.index].intended == "not shield"); shieldCall = nil }
             }
             return
         }
@@ -114,7 +238,7 @@ nonisolated struct ShadowBattler: Sendable {
               abs(move.x - x) < 0.0975, energy.isReady(move.slot) else { return }
         guard thrownSlot == nil else { return }
         if let call = chargeCall {
-            close(call.index, human: "threw \(move.name)", at: t, agrees: call.slot == move.slot)
+            close(call.index, human: "threw \(move.name)", at: t, agrees: calls[call.index].intended == "throw \(move.name)")
             chargeCall = nil
         }
         thrownSlot = move.slot
@@ -132,20 +256,19 @@ nonisolated struct ShadowBattler: Sendable {
             calls.append(Call(kind: .charge, t: t, intended: "throw \(move.name)"))
             chargeCall = (calls.count - 1, move.slot)
         } else if let call = chargeCall, energy.moves.isEmpty {
-            // The buttons went with no tap on a ready one: a throw (theirs), a switch or a faint came first.
-            close(call.index, human: "didn't throw", at: nil, agrees: false)
+            // The buttons went with no tap seen on a ready one: read what happened from what follows.
+            let ready = energy.lastMoves.filter { readyAtHide.contains($0.slot) }
+            hiddenCharge = (call.index, t, ready, switches.active, myAlive, energyAtHide)
             chargeCall = nil
         }
+        readyAtHide = Set(energy.moves.map(\.slot).filter { energy.isReady($0) })
+        if !energy.moves.isEmpty { energyAtHide = energy.energyIsLowerBound ? nil : energy.energy }
         // Shield: the offer is up.
         if shieldCall == nil, shields.awaitingDecision, shields.throwsAtUs.last.map({ $0.offerAt != nil }) ?? false,
            !calls.contains(where: { $0.kind == .shield && $0.t == shields.throwsAtUs.last?.offerAt }) {
             let offer = shields.throwsAtUs.last?.offerAt ?? t
             calls.append(Call(kind: .shield, t: offer, intended: decideShield() ? "shield" : "not shield"))
-            shieldCall = calls.count - 1
-        } else if let i = shieldCall, shields.prompt == nil {
-            // The offer went without a tap: the move landed.
-            close(i, human: "didn't shield", at: nil, agrees: calls[i].intended == "not shield")
-            shieldCall = nil
+            shieldCall = (calls.count - 1, shields.throwsAtUs.count - 1)
         }
         // Forced switch: the prompt is up.
         if switchCall == nil, let prompt = switches.prompt, !prompt.options.isEmpty,
@@ -153,9 +276,11 @@ nonisolated struct ShadowBattler: Sendable {
            let pick = decidePick(prompt) {
             calls.append(Call(kind: .forcedSwitch, t: t, intended: "pick \(pick.name)"))
             switchCall = calls.count - 1
+            fainted = switches.activeName
         } else if let i = switchCall, switches.prompt == nil {
-            // Gone with no pick read: the countdown ran out (the game picks), or the tap was missed.
-            close(i, human: "no pick seen", at: nil, agrees: nil)
+            // Gone with no tap on an option seen: whoever comes in next was the pick (or the game's, when
+            // the countdown ran out).
+            pickedAfter = (i, t, fainted)
             switchCall = nil
         }
 

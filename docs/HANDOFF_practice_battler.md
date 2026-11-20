@@ -93,10 +93,33 @@ older uncommitted Gift Sender / coach work that was on `main`).
   11-19 sessions. Disagreements are policy, not perception: every call lines up with a recorded tap or a hide.
 - Full replays after these changes: switches still 24/24, shields 36/36, ready 65/65 (0 false in 321).
 
+## Throw choice, outcomes without taps, touch rings, HUD from the Mac's screen (2026-11-20, later)
+- **Throw choice**: the hardest hitter of the ready moves — base power × the game's label under the button (SUPER EFFECTIVE
+  ×1.6, NOT VERY ×0.625), the cheaper within 10%. Fixed the user's Discharge (SE) vs X-Scissor case. Remaining charge
+  disagreements are mostly STAB / preference (Rock Slide over Body Slam): species types aren't used yet.
+- **What the human did, without any taps** (`ShadowBattler.resolveOutcomes`): a shield from the shield count / BLOCKED settle;
+  a throw from the buttons hiding with no shield prompt for us within 1.5 s, then the "… used <move>!" banner, the only ready
+  move, or the energy drop (≈ cost) once the buttons are back; a forced pick from the next Pokémon in. `replay --rescore
+  --buttons --no-taps`: shields 21/19 and forced picks 6/4 identical to the click run; charges 92 of 104 resolved (4 are
+  charged-move priority ties — read as "their move came first" — and 6 have both moves ready with no banner; the 11-19
+  sessions never show "used" banners).
+- **Touch rings** (`Services/TouchRingReader.swift`, `TapDetector`, `bin/taps <session>`): every tap through Mirroring /
+  Device Hub shows a white ring ~0.2 s after the click (r ≈ 0.045 W, growing ~0.02 W per 0.1 s, gone by +0.4 s). Hough
+  vote + support / thin-stroke / hollow checks: ~68% of clicks found, ~75–80% of detections real. Not good enough to drive the
+  trackers (`--video-taps`: switch-panel taps 0 found — white ring on the white panel; shield taps on the lilac icon missed),
+  so outcomes are the source of truth and rings are only a timing hint. **Untested**: whether physical taps on the phone show
+  rings in Device Hub at all.
+- **Battle HUD from this Mac's window** (`Store/ScreenCoachSource.swift`, `Views/ScreenCoachViews.swift`, BETA_SCAN): "Read
+  Screen" in the HUD reads iPhone Mirroring or Device Hub with `ShadowReader` and hands snapshots + opponent readings to the
+  HUD's `PhoneLinkServer` (`receiveLocally`) as if the iPhone app had sent them; a "Bot would" card (shadow calls) sits at the
+  top of the coaching column. Built, **not run live**. The live replay vs live `shadow.txt` check on two user sessions: same
+  calls within 0.05 s.
+
 ## Tools
 `tools/practice-battler/build.sh` → `bin/replay <session>` (writes readings.jsonl / replay-summary.txt), `bin/hud`, `bin/view`,
-`bin/buttons <session> [from to]` (re-reads only the charged buttons, prints fills + an outlier score).
-`bin/replay --rescore [--buttons] <session>` re-runs only the trackers / checks / shadow over the saved readings.jsonl
+`bin/buttons <session> [from to]` (re-reads only the charged buttons, prints fills + an outlier score),
+`bin/taps <session> [from to]` (touch rings → taps, scored against the recorded clicks).
+`bin/replay --rescore [--buttons] [--video-taps | --no-taps] <session>` re-runs only the trackers / checks / shadow over the saved readings.jsonl
 (and with `--buttons` re-reads the buttons from the frames) — ~1 s instead of ~6 min; use it to tune trackers.
 **Run full replays one at a time**: with two replay processes at once Vision returns no text at all (no error), and the
 readings.jsonl it writes then have no move names / prompts — that silently broke rescoring once.
@@ -118,8 +141,7 @@ not start the cooldown (measured, see below).
 3. **Better cooldown/readiness**: measure the clock-wipe angle with a ring of probes per card instead of margins.
 4. ~~Shield module~~ — perception + tracker done (above).
 5. ~~Energy / charge readiness~~ — done (above). Opponent energy still open.
-6. **Shadow mode**: v0 built (above). Next: run it live once and compare `shadow.txt` with a replay of the same session;
-   then real decisions — feed the roster + opponent (OpponentStripReader name/CP) into `BattleCoachModel`-style state and use
+6. **Shadow mode**: built and run live (matches replay). Next: try the HUD's Read Screen live; then real decisions — feed the roster + opponent (OpponentStripReader name/CP) into `BattleCoachModel`-style state and use
    `ShieldPolicyNet` for shields, `BattleCoach` for switches, `ChargeTiming`/bait for throws. Then drive (phase 5).
 
 ## Known weaknesses

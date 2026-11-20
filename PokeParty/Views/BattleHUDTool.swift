@@ -287,11 +287,18 @@ struct BattleHUDDetailView: View {
     /// iPad: this device's own Screen Scan also feeds the coach.
     @Environment(OpponentScanModel.self) private var scan
     #endif
+    #if os(macOS) && BETA_SCAN
+    /// Mac: this Mac's iPhone Mirroring / Device Hub window can feed the coach instead.
+    @State private var screenSource = ScreenCoachSource()
+    #endif
 
     /// Where the coach's live readings come from right now.
     private var detectionSource: String? {
         #if os(iOS)
         if scan.isScanning { return "this iPad" }
+        #endif
+        #if os(macOS) && BETA_SCAN
+        if screenSource.isRunning { return screenSource.source.rawValue }
         #endif
         return phoneLink.phoneName != nil ? "your iPhone" : nil
     }
@@ -351,6 +358,9 @@ struct BattleHUDDetailView: View {
             refresh()
         }
         .onDisappear {
+            #if os(macOS) && BETA_SCAN
+            screenSource.stop()
+            #endif
             phoneLink.stop()
             phoneLink.onSnapshot = nil
             #if os(iOS)
@@ -373,6 +383,11 @@ struct BattleHUDDetailView: View {
     /// of the game once it's over.
     private var coachContent: some View {
         VStack(alignment: .leading, spacing: 16) {
+            #if os(macOS) && BETA_SCAN
+            if screenSource.isRunning {
+                ShadowCallCard(source: screenSource)
+            }
+            #endif
             CoachBanner(coach: coach)
             TempoCard(coach: coach)
             BattleLogSection(coach: coach, store: store, selectedId: selectedBattleId)
@@ -394,6 +409,11 @@ struct BattleHUDDetailView: View {
                         coachContent
                     }
                     CoachConnectionRow(phoneLink: phoneLink, store: store)
+                    #if os(macOS) && BETA_SCAN
+                    ScreenCoachRow(source: screenSource) {
+                        screenSource.start(into: phoneLink, moves: store.movesById.values)
+                    }
+                    #endif
                     BattleHistorySection(coach: coach, store: store, team: model.members, selectedId: $selectedBattleId,
                                          onNewGame: { newBattle() }, onNewSet: { newBattle(newSet: true) })
                     CoachInputsPanel(coach: coach, team: model.members, store: store,
