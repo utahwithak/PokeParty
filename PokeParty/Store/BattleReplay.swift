@@ -89,7 +89,7 @@ nonisolated enum BattleReplay {
     /// check turn button fills into energy; without it only fills and ready rings are scored.
     /// `chargedMovePowers` (base power, same keys) is for the shadow battler's choice of move.
     static func run(_ folder: URL, chargedMoveCosts: [String: Int] = [:], chargedMovePowers: [String: Int] = [:],
-                    onFrame: @Sendable (LiveFrame) -> Void) throws -> Summary {
+                    catalog: OpponentCatalog? = nil, onFrame: @Sendable (LiveFrame) -> Void) throws -> Summary {
         let decoder = JSONDecoder()
         let entries = try String(contentsOf: folder.appending(path: "frames.jsonl"), encoding: .utf8)
             .split(separator: "\n")
@@ -112,7 +112,7 @@ nonisolated enum BattleReplay {
         var switches = SwitchCheck()
         var shields = ShieldCheck()
         var energy = EnergyCheck(costs: chargedMoveCosts)
-        var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers)
+        var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
         let clicks = ((try? String(contentsOf: folder.appending(path: "clicks.jsonl"), encoding: .utf8)) ?? "")
             .split(separator: "\n")
             .compactMap { try? decoder.decode(ClickEntry.self, from: Data($0.utf8)) }
@@ -144,6 +144,7 @@ nonisolated enum BattleReplay {
             let text = "\(reading.name)\(reading.cp.map { " CP \($0)" } ?? "")"
             tally.opponents.append("\(format(current.t)) \(text)")
             live.opponent = text
+            shadow.opponentSeen(reading.name, at: current.t)
             live.event("opponent \(text)", at: current.t)
         }
 
@@ -193,7 +194,7 @@ nonisolated enum BattleReplay {
         switches.finish()
         energy.finish()
         let text = tally.report(frames: processed, of: entries.count, elapsed: elapsed) + switches.report() + shields.report()
-            + energy.report() + shadow.report()
+            + energy.report() + shadow.report() + opponentReport(shadow, catalog: catalog)
             + "\nScreen crop (bezel in pixels):\n" + (cropper.summary.isEmpty ? "  none found" : cropper.summary) + "\n"
         try? text.write(to: folder.appending(path: "replay-summary.txt"), atomically: true, encoding: .utf8)
         return Summary(text: text, frames: processed)
@@ -207,13 +208,16 @@ nonisolated enum BattleReplay {
     /// read off the frames' touch rings (`TouchRingReader`) instead of the recorded mouse clicks; with
     /// `noTaps`, none at all (what the human did then comes only from what the game shows).
     static func rescore(_ folder: URL, chargedMoveCosts: [String: Int] = [:], chargedMovePowers: [String: Int] = [:],
-                        rereadButtons: Bool = false, videoTaps: Bool = false, noTaps: Bool = false) throws -> String {
+                        catalog: OpponentCatalog? = nil, rereadButtons: Bool = false, rereadHP: Bool = false,
+                        videoTaps: Bool = false, noTaps: Bool = false) throws -> String {
         struct SavedLine: Decodable {
             var i: Int
             var t: Double
             var kind: String
             var header: Bool?
             var snapshot: BattleSnapshot?
+            // kind == "opponent"
+            var name: String?
         }
         let decoder = JSONDecoder()
         let entries = try String(contentsOf: folder.appending(path: "frames.jsonl"), encoding: .utf8)
@@ -240,7 +244,7 @@ nonisolated enum BattleReplay {
         let screen = rect ?? CGRect(x: 0, y: 0, width: size.w, height: size.h)
 
         var switches = SwitchCheck(), shields = ShieldCheck(), energy = EnergyCheck(costs: chargedMoveCosts)
-        var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers)
+        var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
         // The taps: the recorded mouse clicks moved onto the phone's screen, or (`videoTaps`) the
         // touch rings read off the frames, as a recording made on the phone itself would only have.
         var taps: [(t: Double, x: Double, y: Double)] = clicks.map {
@@ -260,15 +264,20 @@ nonisolated enum BattleReplay {
         var labels: [MoveLabel] = []
         for line in saved {
             let t = line.t
-            // A battle frame: read the buttons again where the names are (as `BattleFrameReader` does).
-            if rereadButtons, line.kind == "frame" {
-                guard line.header == true, !labels.isEmpty, let file = files[line.i],
+            if line.kind == "opponent", let name = line.name { shadow.opponentSeen(name, at: t) }
+            // A battle frame: read the buttons again where the names are (as `BattleFrameReader` does), and
+            // the HP bars at full precision (the saved ones are rounded to fiftieths).
+            if rereadButtons || rereadHP, line.kind == "frame" {
+                guard line.header == true, rereadHP || !labels.isEmpty, let file = files[line.i],
                       let frame = loadImage(folder.appending(path: file)),
                       let buffer = BattleFrameReader.pixelBuffer(from: frame.cropping(to: screen) ?? frame) else { continue }
                 var snapshot = BattleSnapshot(myIcons: [])
-                snapshot.chargedButtons = ChargedButtonReader.read(buffer, centres: labels.map { ($0.slot, $0.buttonX) })
-                    .map { ChargedButton(slot: $0.slot, fill: ($0.fill * 50).rounded() / 50, ready: $0.ready) }
-                energy.apply(snapshot, at: t)
+                if rereadButtons, !labels.isEmpty {
+                    snapshot.chargedButtons = ChargedButtonReader.read(buffer, centres: labels.map { ($0.slot, $0.buttonX) })
+                        .map { ChargedButton(slot: $0.slot, fill: ($0.fill * 50).rounded() / 50, ready: $0.ready) }
+                    energy.apply(snapshot, at: t)
+                }
+                if rereadHP { snapshot.hpBars = HPBarReader.read(buffer) }
                 shadow.apply(snapshot, at: t)
                 continue
             }
@@ -291,13 +300,66 @@ nonisolated enum BattleReplay {
             shields.tracker.apply(snapshot, at: t)
             _ = shields.tracker.takeNotes()
             if rereadButtons { snapshot.chargedButtons = nil }
+            if rereadHP { snapshot.hpBars = nil }
             energy.apply(snapshot, at: t)
             _ = energy.tracker.takeNotes()
             shadow.apply(snapshot, at: t)
         }
         switches.finish()
         energy.finish()
-        return switches.report() + shields.report() + energy.report() + shadow.report()
+        return switches.report() + shields.report() + energy.report() + shadow.report() + opponentReport(shadow, catalog: catalog)
+    }
+
+    /// The opponent model at each of their throws: every candidate fast move's energy (upper count)
+    /// against what the throw cost, and what the model believes by the end of the battle.
+    private static func opponentReport(_ shadow: ShadowBattler, catalog: OpponentCatalog?) -> String {
+        let model = shadow.opponent
+        var text = "\nOpponent model (energy at their throws, upper count − cost; * = believed fast move at the end):"
+        guard catalog != nil else { return text + "\n  no catalog\n" }
+        var covered = 0, priorCovered = 0, scored = 0, surpluses: [Double] = []
+        for item in model.throwsAtUs {
+            guard let p = model.pokemon.first(where: { SwitchTracker.matches($0.name, item.pokemon) }) else { continue }
+            let best = p.ranked.first?.move.name
+            let prior = p.candidates.max { $0.move.prior < $1.move.prior }?.move.name
+            let cost = Double(item.cost ?? 0)
+            let cells = zip(p.candidates, item.highs).map { c, high in
+                "\(c.move.name == best ? "*" : "")\(c.move.name) \(Int(high - cost))"
+            }
+            if item.cost != nil {
+                scored += 1
+                if let i = p.candidates.firstIndex(where: { $0.move.name == best }), i < item.highs.count {
+                    if item.highs[i] >= cost { covered += 1 }
+                    surpluses.append(item.highs[i] - cost)
+                }
+                if let i = p.candidates.firstIndex(where: { $0.move.name == prior }), i < item.highs.count, item.highs[i] >= cost { priorCovered += 1 }
+            }
+            text += "\n  " + format(item.t) + " \(item.pokemon): \(item.move ?? "unnamed") (\(item.cost.map(String.init) ?? "?")) · " + cells.joined(separator: ", ")
+        }
+        surpluses.sort()
+        text += "\n  \(scored) throws with a cost: believed move could afford \(covered), most-used move \(priorCovered); "
+            + "believed move's median surplus \(surpluses.isEmpty ? "—" : String(Int(surpluses[surpluses.count / 2])))"
+        // Drops on our bar by matchup: what was read against each candidate's share.
+        var matchups: [String: [(amount: Double, shares: [Double?])]] = [:], order: [String] = []
+        for d in model.dropsUsed {
+            let key = "\(d.pokemon) → \(d.mine ?? "?")\(d.mine.flatMap { catalog?.mySpecies($0) }.map { " (\($0))" } ?? "")"
+            if matchups[key] == nil { order.append(key) }
+            matchups[key, default: []].append((d.amount, d.shares))
+        }
+        for key in order {
+            let drops = matchups[key]!
+            let amounts = drops.map(\.amount).sorted()
+            let name = String(key.prefix { $0 != " " })
+            let names = model.pokemon.first { $0.name == name }?.candidates.map(\.move.name) ?? []
+            let shares = zip(names, drops[0].shares).map { "\($0) \($1.map { String(format: "%.3f", $0) } ?? "?")" }
+            text += "\n  drops \(key): \(drops.count), median \(String(format: "%.3f", amounts[amounts.count / 2])) ["
+                + amounts.prefix(14).map { String(format: "%.3f", $0) }.joined(separator: " ") + "] vs " + shares.joined(separator: ", ")
+        }
+        for p in model.pokemon {
+            let ranked = p.ranked.prefix(3).map { "\($0.move.name) \(Int(($0.probability * 100).rounded()))%" }
+            text += "\n  \(p.name)\(p.species == nil ? " (species not found)" : ""): " + ranked.joined(separator: ", ")
+                + (p.seenMoves.isEmpty ? "" : " · threw " + p.seenMoves.joined(separator: ", "))
+        }
+        return text + "\n"
     }
 
     private static func loadImage(_ url: URL) -> CGImage? {

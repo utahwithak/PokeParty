@@ -64,6 +64,10 @@ struct ShadowCallCard: View {
             Text(source.shadowIntent ?? "Fast moves")
                 .font(.title2.bold())
                 .foregroundStyle(source.shadowIntent == nil ? .secondary : .primary)
+            if let line = source.opponentLine {
+                Text(line)
+                    .font(.callout.monospacedDigit())
+            }
             ForEach(Array(source.shadowCalls.prefix(5).enumerated()), id: \.offset) { _, call in
                 Text(call.line)
                     .font(.caption.monospacedDigit())

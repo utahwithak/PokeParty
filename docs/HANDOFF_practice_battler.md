@@ -1,4 +1,4 @@
-# Practice battler — handoff (updated 2026-11-20, evening)
+# Practice battler — handoff (updated 2026-11-20, night)
 
 Read `docs/PLAN_practice_battler.md` first (plan + measured findings: switching, shields, windows/phones). This is
 where things stand and what to do next. Branch: `feature/practice-battler`, all committed (latest 7f09f96; the two
@@ -16,8 +16,35 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   The user found these calls more useful than the HUD coach already.
 - **HUD coach** now seeds its 3v3 rollouts with our banked energy per Pokémon (from the buttons). Opponent energy unknown.
 
+## Opponent model (2026-11-20, night) — item 1 below, first version built
+- **`Engine/OpponentTracker.swift`** (Foundation only) + **`Engine/OpponentCatalog.swift`** (game master + the league's
+  rankings → each species' fast moves weighted by usage, charged costs, and one hit's share of our HP bar at rank-1 IVs;
+  our nicknames match by species-name prefix, "Vigor" → Vigoroth). Owned by `ShadowBattler` (`opponent`, plus an `HPTracker`),
+  so the recorder's shadow mode, the HUD's Read Screen and replays all run it. `RankingsStore.opponentCatalog` uses the
+  store's current league.
+- **Timing model** (measured on 54 opponent throws before building): fast moves run while our charged-move buttons show
+  (hides < 1.5 s don't count); a stretch of D s gives floor(D/cooldown) moves, **+1 for the move in flight** (upper count =
+  the estimate, lower = its floor). Upper count: 0 of 54 throws short with the most-used move or the believed one; floor
+  model: 18 of 54 short. Energy is per opponent Pokémon (kept while benched), −cost at each throw (cheapest charged move
+  until a "… used <move>!" banner names it), capped at 100, reset at "GO" (the lead read before GO is kept).
+- **Which fast move**: prior = rankings usage; a throw the candidate couldn't afford ×0.05; each of our HP-bar drops while
+  fast moves run (≥ 0.012 — smaller ones are pixel jitter and favoured weak moves; not in the first 1 s after a resume)
+  vs the candidate's predicted share (spread 0.008 + 15%, 2-hit merges, 10% outliers), tempered ×0.5.
+  Drops fit well where checkable: Empoleon → Keldeo 0.022 vs Metal Claw/Sound 0.021 (Waterfall 0.048 out); Sneasel →
+  Rillaboom 0.12 vs Ice Shard 0.124. **No ground truth** for the opponents' moves — beliefs are unverified.
+- **Results** (`replay --rescore --no-taps --hp`, all 17 sessions): 54 throws, believed move affords every one, median
+  surplus 33 (quartiles 12 / 55) — the estimate runs high or players bank; not yet scored for how *early* a throw is predicted.
+- `BattleFrameReader` now sends HP fill to 1/1000 (was 1/50 — too coarse for 2–6% hits). Old readings.jsonl have the coarse
+  values: use `--hp` (re-reads the bars, ~7 s/session). Replay summary has an "Opponent model" section (per throw: each
+  candidate's upper energy − cost; drops per matchup vs each candidate's share; final beliefs).
+- **Live**: HUD "Bot would" card and recorder shadow panel show "Empoleon: Metal Sound 59% · energy ~35 (25–40)"; the HUD
+  feeds the coach `Inputs.opponentEnergy` (expected energy, steps of 5, matched by species name). Built, **not run live**.
+- Not used yet: the coach's effectiveness-label inference (`observedFastMoves`) as evidence; shadow / IVs / buffs; the
+  opponent's own switch timer; a voluntary switch by us doesn't pause their fast moves (right) but our forced-switch prompt does.
+
 ## What's left (in order) — start a new chat from here
-1. **Opponent model** (new, `Engine/OpponentTracker.swift` or similar): which fast move they have and their energy.
+1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
+   in, run live. Original notes:
    - Fast move candidates: the species' fast moves (game master), ranked by usage (rankings), narrowed by the coach's
      effectiveness-label inference (`BattleCoachModel.observedFastMoves`) and by damage: our HP lost per hit (HPTracker
      drop amounts) vs `DamageCalculator` for each candidate; also by count/timing consistency (below). Their move's

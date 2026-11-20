@@ -154,6 +154,10 @@ final class BattleRecorderModel {
     /// battler (see `EnergyTracker.costs`).
     private var chargedMoveCosts: [String: Int] = [:]
     private var chargedMovePowers: [String: Int] = [:]
+    /// The opponent model's species and damage for the current league.
+    private var catalog: OpponentCatalog?
+    /// The opponent model's line in shadow mode (fast move, energy).
+    private(set) var opponentLine: String?
 
     /// The tap-to-screen latency test (see `LatencyProbe`); it uses the window chosen here.
     let probe = LatencyProbeModel()
@@ -248,6 +252,11 @@ final class BattleRecorderModel {
         }
     }
 
+    /// The opponent model's data (`RankingsStore.opponentCatalog`), for shadow mode and replays.
+    func setCatalog(_ catalog: OpponentCatalog) {
+        self.catalog = catalog
+    }
+
     /// Takes the charged moves' costs from the game master, so replays can score energy.
     func setMoves(_ moves: some Collection<Move>) {
         let charged = moves.filter { $0.energy > 0 }
@@ -263,11 +272,11 @@ final class BattleRecorderModel {
         replayFrame = nil
         replaySummary = nil
         errorMessage = nil
-        let folder = session.folder, costs = chargedMoveCosts, powers = chargedMovePowers
+        let folder = session.folder, costs = chargedMoveCosts, powers = chargedMovePowers, catalog = catalog
         replayTask = Task {
             let result = await Task.detached(priority: .userInitiated) {
                 Result {
-                    try BattleReplay.run(folder, chargedMoveCosts: costs, chargedMovePowers: powers) { frame in
+                    try BattleReplay.run(folder, chargedMoveCosts: costs, chargedMovePowers: powers, catalog: catalog) { frame in
                         Task { @MainActor [weak self] in
                             self?.replayFrame = frame
                             self?.replayProgress = frame.progress
@@ -362,6 +371,7 @@ final class BattleRecorderModel {
     private func startShadow() {
         shadowIntent = nil
         shadowCalls = []
+        opponentLine = nil
         guard shadowMode else { return }
         let reader = ShadowReader(deviceHub: source == .deviceHub)
         reader.onSnapshot = { [weak self] snapshot, t in
@@ -370,7 +380,11 @@ final class BattleRecorderModel {
             shadow?.apply(snapshot, at: t - startUptime)
             publishShadow()
         }
-        shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers)
+        reader.onOpponent = { [weak self] reading, _, t in
+            guard let self else { return }
+            shadow?.opponentSeen(reading.name, at: t - startUptime)
+        }
+        shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
         shadowReader = reader
     }
 
@@ -379,6 +393,8 @@ final class BattleRecorderModel {
         if shadowIntent != shadow.intent { shadowIntent = shadow.intent }
         let calls = Array(shadow.calls.reversed())
         if shadowCalls != calls { shadowCalls = calls }
+        let line = shadow.opponentLine(at: ProcessInfo.processInfo.systemUptime - startUptime)
+        if opponentLine != line { opponentLine = line }
     }
 
     private func reloadSessions() {

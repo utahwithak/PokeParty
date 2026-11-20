@@ -413,7 +413,8 @@ struct BattleHUDDetailView: View {
                     ScreenCoachRow(source: screenSource) {
                         // Banked energy goes to the coach, so a switch-in that's charged counts as such.
                         screenSource.onEnergy = { energies in coach.setMyEnergy(energies, team: model.members, store: store) }
-                        screenSource.start(into: phoneLink, moves: store.movesById.values)
+                        screenSource.onOpponentEnergy = { estimates in coach.setOpponentEnergy(estimates, opponents: opponents, store: store) }
+                        screenSource.start(into: phoneLink, moves: store.movesById.values, catalog: store.opponentCatalog)
                     }
                     #endif
                     BattleHistorySection(coach: coach, store: store, team: model.members, selectedId: $selectedBattleId,

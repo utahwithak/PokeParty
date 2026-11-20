@@ -92,6 +92,10 @@ struct BattleRecorderView: View {
             Text(model.shadowIntent ?? "Fast moves")
                 .font(.title2.bold())
                 .foregroundStyle(model.shadowIntent == nil ? .secondary : .primary)
+            if let line = model.opponentLine {
+                Text(line)
+                    .font(.callout.monospacedDigit())
+            }
             ForEach(Array(model.shadowCalls.prefix(6).enumerated()), id: \.offset) { _, call in
                 Text(call.line)
                     .font(.caption.monospacedDigit())

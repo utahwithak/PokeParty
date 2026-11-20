@@ -285,6 +285,19 @@ final class BattleCoachModel {
         if inputs.myEnergy != energy { inputs.myEnergy = energy }
     }
 
+    /// The opponent model's energy estimates (`OpponentTracker`), matched to the revealed opponents by
+    /// species name. Its expected energy, in steps of 5 like ours.
+    func setOpponentEnergy(_ estimates: [OpponentTracker.Estimate], opponents: [TeamMember], store: RankingsStore) {
+        var energy: [Int: Int] = [:]
+        for (index, member) in opponents.enumerated() {
+            guard let name = store.pokemonById[member.speciesId]?.speciesName,
+                  let estimate = estimates.first(where: { SwitchTracker.matches(OpponentCatalog.key($0.name), OpponentCatalog.key(name)) })
+            else { continue }
+            energy[index] = Int(estimate.energy / 5) * 5
+        }
+        if inputs.opponentEnergy != energy { inputs.opponentEnergy = energy }
+    }
+
     func apply(_ snapshot: BattleSnapshot, team: [TeamMember], opponents: [TeamMember], store: RankingsStore) {
         hasPhoneData = true
         var updated = inputs

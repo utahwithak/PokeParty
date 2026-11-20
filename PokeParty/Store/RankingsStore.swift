@@ -64,6 +64,11 @@ final class RankingsStore {
     /// `allPokemon` plus Mega Evolutions, dex-sorted, for formats that allow
     /// them (see `RankingFormat.allowsMegaEvolution`).
     private(set) var allPokemonIncludingMegas: [Pokemon] = []
+
+    /// The practice battler's opponent model data for the current league (see `OpponentCatalog`).
+    var opponentCatalog: OpponentCatalog {
+        OpponentCatalog(pokemon: allPokemon, moves: Array(movesById.values), rankings: entries, cpCap: format.cp)
+    }
     /// Active limited cups (e.g. Summer Cup) with published rankings.
     private(set) var cupFormats: [RankingFormat] = []
     /// Every cup's eligibility rules — `MetaPool`'s filter input, not just

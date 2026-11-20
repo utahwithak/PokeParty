@@ -49,6 +49,9 @@ nonisolated struct ShadowBattler: Sendable {
     var switches = SwitchTracker()
     var shields = ShieldTracker()
     var energy: EnergyTracker
+    /// The opponent's fast move and energy, from timing and our HP bar (`OpponentTracker`).
+    var opponent: OpponentTracker
+    var hp = HPTracker()
     /// What we'd do right now, for display ("Throw PSYSHOCK", "Shield", …); nil: just fast moves.
     private(set) var intent: String?
     /// Every call so far, oldest first.
@@ -90,9 +93,28 @@ nonisolated struct ShadowBattler: Sendable {
     /// The effectiveness labels under the buttons ("SUPER EFFECTIVE"), by slot, as last read.
     private(set) var effects: [Int: EffectivenessFlash] = [:]
 
-    init(costs: [String: Int] = [:], powers: [String: Int] = [:]) {
+    /// Species, moves and damage for the opponent model; without it the model has no candidates.
+    let catalog: OpponentCatalog?
+    /// Our HP-bar drops already passed to the opponent model, and whose they were.
+    private var dropsSeen = 0
+    private var hpFor: String?
+    private var throwsSeen = 0
+
+    init(costs: [String: Int] = [:], powers: [String: Int] = [:], catalog: OpponentCatalog? = nil) {
         energy = EnergyTracker(costs: costs)
         self.powers = powers
+        self.catalog = catalog
+        opponent = OpponentTracker(catalog: { name in catalog?.species(name) })
+    }
+
+    /// The opponent model's line for the opponent on the field ("Empoleon: Metal Sound 59% · energy ~35 (25–40)").
+    func opponentLine(at t: TimeInterval) -> String? { opponent.estimate(at: t)?.line }
+
+    /// The opponent on the field, by the name read off the screen (`OpponentStripReader`).
+    mutating func opponentSeen(_ name: String, at t: TimeInterval) {
+        let before = opponent.active
+        opponent.opponentIn(name, at: t)
+        if opponent.active != before { hp.reset(.theirs) }
     }
 
     // MARK: - Decisions
@@ -151,9 +173,49 @@ nonisolated struct ShadowBattler: Sendable {
         _ = switches.takeNotes()
         _ = shields.takeNotes()
         _ = energy.takeNotes()
+        trackOpponent(s, at: t)
         if let alive = s.myAlive { myAlive = alive }
         resolveOutcomes(s, at: t)
         update(at: t)
+    }
+
+    /// Feeds the opponent model: when fast moves run (our buttons show), their throws (a shield
+    /// prompt for us), move banners, and our HP-bar drops (their fast moves landing).
+    private mutating func trackOpponent(_ s: BattleSnapshot, at t: TimeInterval) {
+        if s.battleStarted == true {
+            opponent.reset()
+            hp = HPTracker()
+            dropsSeen = 0
+            throwsSeen = 0
+        }
+        opponent.setRunning(!energy.moves.isEmpty, at: t)
+        if shields.throwsAtUs.count < throwsSeen { throwsSeen = 0 }
+        while throwsSeen < shields.throwsAtUs.count {
+            opponent.opponentThrew(at: shields.throwsAtUs[throwsSeen].start)
+            throwsSeen += 1
+        }
+        for line in s.screenText ?? [] {
+            guard let range = line.text.range(of: " used ", options: .caseInsensitive) else { continue }
+            opponent.moveBanner(user: String(line.text[..<range.lowerBound]),
+                                move: String(line.text[range.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "!. •")), at: t)
+        }
+        // Our bar's drops belong to the Pokémon out; a new one starts afresh, and its damage shares with it.
+        if let name = switches.activeName, name != hpFor {
+            hpFor = name
+            hp.reset(.mine)
+            dropsSeen = 0
+            let catalog = catalog
+            opponent.mine = name
+            opponent.hitShare = { them, move in catalog?.hitShare(opponent: them, fastMove: move, mine: name) }
+        }
+        if let bars = s.hpBars {
+            hp.apply(bars, at: t)
+            if hp.mine.drops.count < dropsSeen { dropsSeen = 0 }
+            for drop in hp.mine.drops.dropFirst(dropsSeen) { opponent.ourDrop(drop.amount, at: drop.t) }
+            dropsSeen = hp.mine.drops.count
+        }
+        opponent.tick(at: t)
+        _ = opponent.takeNotes()
     }
 
     /// Which of the ready moves went, from the energy once the buttons are back: it fell by about the

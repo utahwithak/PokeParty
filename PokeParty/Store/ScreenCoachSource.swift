@@ -30,8 +30,12 @@ final class ScreenCoachSource {
     private(set) var shadowIntent: String?
     /// Its calls this session, newest first.
     private(set) var shadowCalls: [ShadowBattler.Call] = []
+    /// The opponent model's line for the opponent on the field (fast move, energy).
+    private(set) var opponentLine: String?
     /// Our Pokémon's energy as read off the buttons, each by its charged moves (see `EnergyTracker.energies`).
     @ObservationIgnored var onEnergy: (([(moves: [String], energy: Double)]) -> Void)?
+    /// Every revealed opponent's estimated energy (`OpponentTracker`), by the name read off the screen.
+    @ObservationIgnored var onOpponentEnergy: (([OpponentTracker.Estimate]) -> Void)?
 
     private let scanner = ScreenScanner()
     private var task: Task<Void, Never>?
@@ -39,16 +43,19 @@ final class ScreenCoachSource {
     private var shadow: ShadowBattler?
     private var startUptime: TimeInterval = 0
 
-    /// Starts reading the window into `link`. `moves` gives the charged moves' costs and powers.
-    func start(into link: PhoneLinkServer, moves: some Collection<Move>) {
+    /// Starts reading the window into `link`. `moves` gives the charged moves' costs and powers;
+    /// `catalog` the opponent model's species and damage.
+    func start(into link: PhoneLinkServer, moves: some Collection<Move>, catalog: OpponentCatalog?) {
         guard !isRunning else { return }
         errorMessage = nil
         shadowIntent = nil
         shadowCalls = []
+        opponentLine = nil
         let charged = moves.filter { $0.energy > 0 }
         shadow = ShadowBattler(
             costs: Dictionary(charged.map { (EnergyTracker.key($0.name), $0.energy) }, uniquingKeysWith: { a, _ in a }),
-            powers: Dictionary(charged.map { (EnergyTracker.key($0.name), $0.power) }, uniquingKeysWith: { a, _ in a }))
+            powers: Dictionary(charged.map { (EnergyTracker.key($0.name), $0.power) }, uniquingKeysWith: { a, _ in a }),
+            catalog: catalog)
         let reader = ShadowReader(deviceHub: source == .deviceHub)
         startUptime = ProcessInfo.processInfo.systemUptime
         reader.onSnapshot = { [weak self, weak link] snapshot, t in
@@ -59,9 +66,12 @@ final class ScreenCoachSource {
             if snapshot.chargedButtons != nil || snapshot.chargedMoves != nil, let energies = shadow?.energy.energies {
                 onEnergy?(energies)
             }
+            if let estimates = shadow?.opponent.estimates(at: t - startUptime) { onOpponentEnergy?(estimates) }
         }
-        reader.onOpponent = { [weak link] reading, icons in
+        reader.onOpponent = { [weak self, weak link] reading, icons, t in
             link?.receiveLocally(.opponent(name: reading.name, cp: reading.cp, icons: icons))
+            guard let self else { return }
+            shadow?.opponentSeen(reading.name, at: t - startUptime)
         }
         self.reader = reader
         isRunning = true
@@ -96,6 +106,8 @@ final class ScreenCoachSource {
         if shadowIntent != shadow.intent { shadowIntent = shadow.intent }
         let calls = Array(shadow.calls.reversed())
         if shadowCalls != calls { shadowCalls = calls }
+        let line = shadow.opponentLine(at: ProcessInfo.processInfo.systemUptime - startUptime)
+        if opponentLine != line { opponentLine = line }
     }
 }
 

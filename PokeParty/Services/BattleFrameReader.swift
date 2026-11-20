@@ -290,7 +290,9 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
             // Rounded so a flicker of a pixel doesn't make a new snapshot every frame.
             func hundredths(_ v: Double) -> Double { (v * 100).rounded() / 100 }
             func fiftieths(_ v: Double) -> Double { (v * 50).rounded() / 50 }
-            snapshot.hpBars = timed("hpBars") { HPBarReader.read(pixelBuffer).map { HPBar(x: hundredths($0.x), y: hundredths($0.y), fill: fiftieths($0.fill)) } }
+            // HP to a thousandth: the opponent model compares each drop with a fast move's damage (2–6% of the bar).
+            func thousandths(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
+            snapshot.hpBars = timed("hpBars") { HPBarReader.read(pixelBuffer).map { HPBar(x: hundredths($0.x), y: hundredths($0.y), fill: thousandths($0.fill)) } }
             // The buttons only count where the text pass has seen a move name under them, and sit
             // where those names are (one charged move has a single centred button).
             let showing = lastMoveLabels.map { (slot: $0.slot, x: $0.buttonX) }

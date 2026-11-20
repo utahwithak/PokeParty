@@ -19,8 +19,8 @@ import Foundation
 nonisolated final class ShadowReader: @unchecked Sendable {
     /// Each snapshot as it's read, with its uptime.
     var onSnapshot: @MainActor (BattleSnapshot, TimeInterval) -> Void = { _, _ in }
-    /// Each opponent the panel reader confirms (name, CP, type-icon colours).
-    var onOpponent: @MainActor (OpponentReading, [IconColor]) -> Void = { _, _ in }
+    /// Each opponent the panel reader confirms (name, CP, type-icon colours), with its uptime.
+    var onOpponent: @MainActor (OpponentReading, [IconColor], TimeInterval) -> Void = { _, _, _ in }
 
     private let queue = DispatchQueue(label: "ShadowReader", qos: .userInitiated)
     private let textQueue = DispatchQueue(label: "ShadowReader.text", qos: .userInitiated)
@@ -43,7 +43,8 @@ nonisolated final class ShadowReader: @unchecked Sendable {
         }
         reader.onReading = { [weak self] reading, icons, _ in
             guard let reading else { return }
-            Task { @MainActor [weak self] in self?.onOpponent(reading, icons) }
+            let t = ProcessInfo.processInfo.systemUptime
+            Task { @MainActor [weak self] in self?.onOpponent(reading, icons, t) }
         }
     }
 

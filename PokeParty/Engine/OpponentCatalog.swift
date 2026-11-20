@@ -1,0 +1,120 @@
+//
+//  OpponentCatalog.swift
+//  PokeParty
+//
+//  What `OpponentTracker` needs from the game master and a league's rankings:
+//  each species' fast moves weighted by usage, its charged moves' costs, and
+//  how much of our Pokémon's HP one of their fast moves takes — all looked up
+//  by the names the screen shows (species names for opponents; ours may be
+//  nicknames, "Vigor 66", so a prefix of the species name counts too).
+//
+//  Stats are the league's rank-1 IVs (the rankings' `stats`), so a share is
+//  good to about the spread the tracker allows for (IVs, shadow, buffs).
+//
+
+import Foundation
+
+nonisolated struct OpponentCatalog: Sendable {
+    private struct Entry: Sendable {
+        var pokemon: Pokemon
+        var atk: Double
+        var def: Double
+        var hp: Double
+        /// Fast-move usage in the rankings (nil: not ranked).
+        var usage: [String: Double]?
+    }
+
+    private let entries: [String: Entry]
+    private let ranked: Set<String>
+    private let moves: [String: Move]
+
+    init(pokemon: [Pokemon], moves: [Move], rankings: [RankingEntry], cpCap: Int) {
+        let ranks = Dictionary(rankings.map { ($0.speciesId, $0) }, uniquingKeysWith: { a, _ in a })
+        var entries: [String: Entry] = [:]
+        for p in pokemon where !p.isShadow && p.released != false {
+            let key = Self.key(p.speciesName)
+            // The first species by a name wins unless a later one is ranked and it isn't.
+            if let existing = entries[key], existing.usage != nil || ranks[p.speciesId] == nil { continue }
+            let rank = ranks[p.speciesId]
+            let stats: (atk: Double, def: Double, hp: Double)
+            if let s = rank?.stats {
+                stats = (s.atk, s.def, s.hp)
+            } else if let s = Self.cappedStats(p.baseStats, cpCap: cpCap) {
+                stats = s
+            } else { continue }
+            let usage = rank?.moves.map { Dictionary($0.fastMoves.map { ($0.moveId, $0.uses ?? 0) }, uniquingKeysWith: { a, _ in a }) }
+            entries[key] = Entry(pokemon: p, atk: stats.atk, def: stats.def, hp: stats.hp, usage: usage)
+        }
+        self.entries = entries
+        ranked = Set(entries.filter { $0.value.usage != nil }.map(\.key))
+        self.moves = Dictionary(moves.map { ($0.moveId, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// Stats for an unranked species: 15/15/15 at the highest level under the cap (the full IV search
+    /// is too slow to run for every species here, and it's within the tracker's spread anyway).
+    private static func cappedStats(_ base: Pokemon.BaseStats, cpCap: Int) -> (atk: Double, def: Double, hp: Double)? {
+        let ivs = IVs(atk: 15, def: 15, hp: 15)
+        guard let m = IVCalculator.cpms.prefix(Int((IVCalculator.defaultLevelCap - 1) * 2) + 1).last(where: {
+            IVCalculator.cp(baseAtk: base.atk, baseDef: base.def, baseHp: base.hp, ivs: ivs, cpm: $0) <= cpCap
+        }) ?? IVCalculator.cpms.first else { return nil }
+        return (m * Double(base.atk + 15), m * Double(base.def + 15), (m * Double(base.hp + 15)).rounded(.down))
+    }
+
+    static func key(_ name: String) -> String {
+        name.lowercased().filter { $0.isLetter && $0.isASCII }
+    }
+
+    /// The species an opponent's name (as read) is: exact, else the closest within the tracker's tolerance.
+    private func entry(opponent name: String) -> Entry? {
+        let k = Self.key(name)
+        if let e = entries[k] { return e }
+        let close = entries.keys.filter { SwitchTracker.matches($0, k) }
+        return close.min { (ranked.contains($0) ? 0 : 1, FaintedMessage.editDistance($0, k)) < (ranked.contains($1) ? 0 : 1, FaintedMessage.editDistance($1, k)) }
+            .flatMap { entries[$0] }
+    }
+
+    /// Our Pokémon by the name shown (a nickname is often the species' first letters).
+    private func entry(mine name: String) -> Entry? {
+        if let e = entry(opponent: name) { return e }
+        let k = Self.key(name)
+        guard k.count >= 4 else { return nil }
+        return entries.keys.filter { $0.hasPrefix(k) }
+            .min { (ranked.contains($0) ? 0 : 1, $0.count) < (ranked.contains($1) ? 0 : 1, $1.count) }
+            .flatMap { entries[$0] }
+    }
+
+    func species(_ name: String) -> OpponentTracker.Species? {
+        guard let e = entry(opponent: name) else { return nil }
+        let fast = e.pokemon.fastMoves.compactMap { moves[$0] }
+        let uses = fast.map { e.usage?[$0.moveId] ?? 0 }
+        let total = uses.reduce(0, +)
+        // Unranked, or a move the rankings never use: a small share, so evidence can still pick it.
+        let floor = 0.02
+        let priors = uses.map { total > 0 ? max($0 / total, floor) : 1 / Double(max(fast.count, 1)) }
+        let sum = priors.reduce(0, +)
+        let charged = (e.pokemon.chargedMoves + (e.pokemon.extraChargedMoves ?? [])).compactMap { moves[$0] }
+        return OpponentTracker.Species(
+            name: e.pokemon.speciesName,
+            fastMoves: zip(fast, priors).map { move, prior in
+                OpponentTracker.FastMove(name: move.name, duration: Double(move.cooldown) / 1000,
+                                         energyGain: move.energyGain, prior: prior / sum)
+            },
+            chargedCosts: Dictionary(charged.map { (EnergyTracker.key($0.name), $0.energy) }, uniquingKeysWith: { a, _ in a }))
+    }
+
+    /// The share of our Pokémon's HP one hit of `fastMove` by `opponent` takes. Same formula as
+    /// `DamageCalculator.damage` (no buffs).
+    func hitShare(opponent: String, fastMove: String, mine: String) -> Double? {
+        guard let them = entry(opponent: opponent), let us = entry(mine: mine),
+              let move = them.pokemon.fastMoves.compactMap({ moves[$0] }).first(where: { $0.name == fastMove }),
+              us.hp > 0 else { return nil }
+        let stab = them.pokemon.types.contains(move.type) ? DamageMultiplier.stab : 1
+        let effectiveness = TypeChart.effectiveness(moveType: move.type, targetTypes: us.pokemon.types)
+        let damage = (Double(move.power) * stab * (them.atk / us.def) * effectiveness * 0.5 * DamageMultiplier.bonus)
+            .rounded(.down) + 1
+        return damage / us.hp
+    }
+
+    /// The species our Pokémon's shown name resolves to, for reports.
+    func mySpecies(_ name: String) -> String? { entry(mine: name)?.pokemon.speciesName }
+}
