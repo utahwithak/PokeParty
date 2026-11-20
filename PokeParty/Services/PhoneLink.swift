@@ -35,6 +35,8 @@ nonisolated struct OpponentDetection: Equatable, Identifiable, Sendable {
 nonisolated struct ScreenLine: Codable, Equatable, Sendable {
     var text: String
     var y: Double
+    /// How far across the screen it was (0 left … 1 right); nil from older senders.
+    var x: Double? = nil
 }
 
 /// What the phone reads off the battle header on a frame: your active
@@ -60,6 +62,28 @@ nonisolated struct BattleSnapshot: Codable, Equatable, Sendable {
     var flashY: Double? = nil
     /// "YOU WIN!" / "Good Effort" when the result screen was showing.
     var result: BattleOutcome? = nil
+    /// The countdown's closing "GO" was showing (sent once per battle start).
+    var battleStarted: Bool? = nil
+    /// The effectiveness labels under your charged-move buttons, sent when they change
+    /// (an empty list means they went away).
+    var moveEffects: [MoveEffect]? = nil
+    /// HP bars on screen, charged-move buttons and bench switch cards — read only when
+    /// `BattleFrameReader.readsHUD` is on (the Mac bot). An empty list means none showing.
+    var hpBars: [HPBar]? = nil
+    var chargedButtons: [ChargedButton]? = nil
+    /// The charged moves' names under the buttons, sent when they change (empty: the buttons went away).
+    var chargedMoves: [MoveLabel]? = nil
+    var switchCards: [SwitchCard]? = nil
+    /// The forced-switch prompt, sent when it appears and as its options or countdown change.
+    var switchPrompt: SwitchPrompt? = nil
+    /// False once the prompt has gone away.
+    var switchPromptShowing: Bool? = nil
+    /// The party-select screen, sent with every text pass that reads it (so OCR slips can be outvoted).
+    var partyScreen: PartyScreen? = nil
+    /// The shield prompt, sent when it appears or changes stage (incoming → offer).
+    var shieldPrompt: ShieldPrompt? = nil
+    /// False once the shield prompt has gone away.
+    var shieldPromptShowing: Bool? = nil
 }
 
 nonisolated enum PhoneLink {

@@ -13,6 +13,7 @@
 
 import CoreImage
 import Foundation
+import os
 @preconcurrency import Vision
 #if os(macOS)
 import AppKit
@@ -75,6 +76,38 @@ actor ScreenScanner {
     #if os(macOS)
     // MARK: - Capture
 
+    /// Which app's window capture and input target: iPhone Mirroring, or the live
+    /// wired view of the phone in Xcode's Device Hub.
+    enum CaptureSource: String, CaseIterable, Sendable {
+        case iPhoneMirroring = "iPhone Mirroring"
+        case deviceHub = "Device Hub"
+    }
+
+    private(set) var source = CaptureSource.iPhoneMirroring
+
+    func use(_ source: CaptureSource) {
+        self.source = source
+    }
+
+    #if BETA_SCAN
+    /// The window's identity and position, cached for a run of taps (see `beginInputSession`).
+    struct InputSessionTarget {
+        var windowID: CGWindowID
+        var frame: CGRect
+        var pid: pid_t
+    }
+    var inputTarget: InputSessionTarget?
+    #endif
+
+    /// The Device Hub window showing the phone ("View Screen"). With several open
+    /// (its expanded view, other tools), the biggest on-screen one.
+    private func findDeviceHubWindow(in content: SCShareableContent) -> SCWindow? {
+        content.windows.filter {
+            $0.owningApplication?.bundleIdentifier == "com.apple.dt.Devices" && $0.isOnScreen
+                && $0.frame.width > 200 && $0.frame.height > 200
+        }.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+    }
+
     /// Finds the iPhone Mirroring window among `content`'s windows.
     ///
     /// Priority 1: ScreenContinuity window titled exactly "iPhone Mirroring".
@@ -82,7 +115,8 @@ actor ScreenScanner {
     ///             (excludes the tiny menu-bar status icon at ~54×54).
     /// Priority 3: Any window with "iPhone Mirroring" in the title as a last resort.
     func findMirroringWindow(in content: SCShareableContent) -> SCWindow? {
-        content.windows.first {
+        if source == .deviceHub { return findDeviceHubWindow(in: content) }
+        return content.windows.first {
             $0.owningApplication?.bundleIdentifier == "com.apple.ScreenContinuity"
                 && $0.title == "iPhone Mirroring"
         } ?? content.windows.first {
@@ -93,12 +127,6 @@ actor ScreenScanner {
                 && $0.frame.width > 100 && $0.frame.height > 100
         }
     }
-
-    /// Frames are throttled to this rate — fast enough that a swipe's
-    /// settling animation is caught within a couple of frames, slow enough
-    /// that OCR (the actual bottleneck, at ~100-300ms/frame) never
-    /// meaningfully backs up behind capture.
-    private static let frameInterval = CMTime(value: 1, timescale: 3)
 
     /// Kept alive on the actor for as long as a frame stream is running —
     /// both would otherwise be deallocated the moment `startFrameStream`
@@ -113,7 +141,10 @@ actor ScreenScanner {
     /// rest via each frame's `.status`), so the scan loop above reacts the
     /// moment a swipe's animation settles instead of waiting out a blind
     /// delay, and does no OCR work at all while the screen is static.
-    func startFrameStream() async throws -> AsyncThrowingStream<CGImage, Error> {
+    ///
+    /// `framesPerSecond` caps the rate (default 3, plenty for OCR); the Battle
+    /// Recorder asks for more so turn-level events land in the recording.
+    func startFrameStream(framesPerSecond: Int32 = 3) async throws -> AsyncThrowingStream<CGImage, Error> {
         await stopFrameStream()
 
         let content = try await SCShareableContent.current
@@ -134,7 +165,7 @@ actor ScreenScanner {
         let displayScale = nativeDisplayScale(for: window, in: content)
         config.width  = max(Int(window.frame.width  * displayScale), 100)
         config.height = max(Int(window.frame.height * displayScale), 100)
-        config.minimumFrameInterval = Self.frameInterval
+        config.minimumFrameInterval = CMTime(value: 1, timescale: max(framesPerSecond, 1))
         // Without this, moving the real cursor over the mirroring window
         // composites into the capture and counts as the display
         // "changing," producing a burst of otherwise-identical frames that
@@ -173,6 +204,23 @@ actor ScreenScanner {
             throw error
         }
         return asyncStream
+    }
+
+    /// One screenshot of the iPhone Mirroring window at native pixel
+    /// density. Independent of the frame stream, so step-driven automation
+    /// (tap, wait, look) can grab a frame on demand without owning a stream.
+    func captureMirroringImage() async throws -> CGImage {
+        let content = try await SCShareableContent.current
+        guard let window = findMirroringWindow(in: content) else {
+            throw ScanError.windowNotFound
+        }
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let config = SCStreamConfiguration()
+        let displayScale = nativeDisplayScale(for: window, in: content)
+        config.width  = max(Int(window.frame.width  * displayScale), 100)
+        config.height = max(Int(window.frame.height * displayScale), 100)
+        config.showsCursor = false
+        return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
     /// Stops the running frame stream, if any. Safe to call when nothing's
@@ -342,7 +390,19 @@ actor ScreenScanner {
         in image: CGImage, using config: TextRecognitionConfig
     ) async throws -> [VNRecognizedTextObservation] {
         try await withCheckedThrowingContinuation { cont in
+            // Vision can report a failure through both the completion handler
+            // and `perform`'s throw (e.g. an E5RT/ANE error), so guard the
+            // continuation to resume exactly once.
+            let resumed = OSAllocatedUnfairLock(initialState: false)
+            let claim: @Sendable () -> Bool = {
+                resumed.withLock { done -> Bool in
+                    if done { return false }
+                    done = true
+                    return true
+                }
+            }
             let request = VNRecognizeTextRequest { req, err in
+                guard claim() else { return }
                 if let err { cont.resume(throwing: err); return }
                 cont.resume(returning: (req.results as? [VNRecognizedTextObservation]) ?? [])
             }
@@ -360,7 +420,7 @@ actor ScreenScanner {
                 do {
                     try VNImageRequestHandler(cgImage: image).perform([request])
                 } catch {
-                    cont.resume(throwing: error)
+                    if claim() { cont.resume(throwing: error) }
                 }
             }
         }
@@ -848,7 +908,7 @@ nonisolated private final class FrameStreamRelay: NSObject, SCStreamOutput, SCSt
 // `nonisolated` on both: they're pure pixel math used from `ScreenScanner`'s
 // actor context, and would otherwise pick up the project's default main-actor
 // isolation.
-nonisolated private struct PixelColor {
+nonisolated struct PixelColor {
     var r: Double
     var g: Double
     var b: Double
@@ -856,7 +916,7 @@ nonisolated private struct PixelColor {
 
 /// Reads raw RGB pixel values from a `CGImage` by drawing it into an sRGB
 /// bitmap context once, up front, then indexing into the resulting buffer.
-nonisolated private struct PixelSampler {
+nonisolated struct PixelSampler {
     let width: Int
     let height: Int
     private let bytesPerRow: Int

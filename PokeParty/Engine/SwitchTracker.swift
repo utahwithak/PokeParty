@@ -1,0 +1,298 @@
+//
+//  SwitchTracker.swift
+//  PokeParty
+//
+//  The practice battler's switch state (docs/PLAN_practice_battler.md): which
+//  bench Pokémon each switch card is, its HP, whether a switch is ready, and
+//  which forced-prompt option is which Pokémon.
+//
+//  The cards carry no names, but they always list the bench in *party order*
+//  (the party-select screen, left to right; the leftmost leads), skipping the
+//  active Pokémon and any fainted one. So the party roster plus the active
+//  name and the faints decide every card. The roster comes from the
+//  party-select screen, voted over its frames since OCR slips now and then;
+//  sessions that start without one learn it from the lead, the forced prompt
+//  (same order) and which Pokémon came in after a card tap.
+//
+//  Fed with `BattleSnapshot`s; time is passed in, so replays are deterministic.
+//
+
+import Foundation
+
+nonisolated struct SwitchTracker: Sendable {
+    /// A switch card's Pokémon.
+    struct BenchSlot: Equatable, Sendable {
+        /// The card: 0 upper, 1 lower.
+        var card: Int
+        /// Where it sits in the party (0 = lead).
+        var partyIndex: Int
+        /// Nil until the roster has it.
+        var name: String?
+        /// From the card's HP bar, the last time the card was seen (nil: not seen yet, assume full).
+        var hp: Double?
+    }
+
+    /// Voluntary-switch cooldown. A switch 50.5 s after the previous one went through and the card
+    /// probes first look dark at ~46 s, so it sits between those.
+    static let cooldown: TimeInterval = 50
+    /// How long after a tap (ours, or a recorded click) a new active name is taken as its result.
+    static let tapWindow: TimeInterval = 4
+
+    /// The party, by party index; nil where it isn't known yet.
+    private(set) var roster: [String?] = [nil, nil, nil]
+    /// Where each roster name came from ("party", "lead", "prompt", "tap", "only one left").
+    private(set) var rosterSource: [String?] = [nil, nil, nil]
+    /// The active Pokémon's party index, when its name is on the roster.
+    private(set) var active: Int?
+    /// The header's name for the active Pokémon, as last read.
+    private(set) var activeName: String?
+    private(set) var fainted: Set<Int> = []
+    private(set) var inBattle = false
+    /// When the last voluntary switch went through (nil: none yet this battle).
+    private(set) var lastVoluntarySwitch: TimeInterval?
+    /// When the last forced switch (after a faint) went through.
+    private(set) var lastForcedSwitch: TimeInterval?
+    /// The forced-switch prompt, while it's up.
+    private(set) var prompt: SwitchPrompt?
+    /// Each card's lit share, smoothed over the frames it was visible (reset when the bench changes).
+    private(set) var cardLit: [Int: Double] = [:]
+    /// What the tracker learned or decided, oldest first, for the replay log. Drain with `takeNotes()`.
+    private(set) var notes: [String] = []
+
+    private var hp: [Int: Double] = [:]
+    private var myAlive: Int?
+    private var pendingTap: (card: Int, bench: [Int], t: TimeInterval)?
+    /// Party-select votes per slot: clusters of matching reads, each with its raw spellings' counts.
+    private var votes: [[Cluster]] = [[], [], []]
+    private var votesTitle: String?
+
+    private struct Cluster: Sendable {
+        var key: String
+        var count = 0
+        var spellings: [String: Int] = [:]
+        var display: String { spellings.max { ($0.value, $1.key) < ($1.value, $0.key) }?.key ?? key }
+    }
+
+    init() {}
+
+    // MARK: - Reading
+
+    /// The bench in party order: what the switch cards show, upper card first.
+    var bench: [BenchSlot] {
+        guard let active else { return [] }
+        return (0..<3).filter { $0 != active && !fainted.contains($0) }.enumerated().map { card, index in
+            BenchSlot(card: card, partyIndex: index, name: roster[index], hp: hp[index])
+        }
+    }
+
+    /// The card showing `name`, if it's on the bench.
+    func card(for name: String) -> BenchSlot? {
+        guard let index = Self.bestMatch(name, in: roster) else { return nil }
+        return bench.first { $0.partyIndex == index }
+    }
+
+    /// Seconds until a voluntary switch is allowed (0: now). From our own timer; the cards' lit share
+    /// (`cardLit`) is there to confirm it.
+    func switchReadyIn(at t: TimeInterval) -> TimeInterval {
+        guard let last = lastVoluntarySwitch else { return 0 }
+        return max(0, last + Self.cooldown - t)
+    }
+
+    /// The prompt option to tap to bring in `partyIndex`.
+    func promptOption(for partyIndex: Int) -> SwitchOption? {
+        guard let prompt, let name = roster[partyIndex] else { return nil }
+        return prompt.options.min { Self.distance($0.name, name) < Self.distance($1.name, name) }
+            .flatMap { Self.matches($0.name, name) ? $0 : nil }
+    }
+
+    mutating func takeNotes() -> [String] {
+        defer { notes = [] }
+        return notes
+    }
+
+    // MARK: - Input
+
+    /// A switch card was tapped (by us, or a recorded click): the next new active name is that card's
+    /// Pokémon, which fills in the roster when it wasn't known.
+    mutating func noteCardTap(_ card: Int, at t: TimeInterval) {
+        // With one Pokémon left on the bench only the upper card shows; a tap below it hits nothing.
+        guard active != nil, card < bench.count else { return }
+        pendingTap = (card, bench.map(\.partyIndex), t)
+    }
+
+    mutating func apply(_ s: BattleSnapshot, at t: TimeInterval) {
+        if let screen = s.partyScreen { vote(screen) }
+        if s.result != nil, inBattle {
+            inBattle = false
+            note("battle over")
+        }
+        if s.battleStarted == true, !inBattle { startBattle(at: t) }
+
+        if let alive = s.myAlive {
+            // A full header after Pokémon were lost is a new battle whose result screen was missed.
+            if !inBattle || (alive == 3 && s.opponentAlive == 3 && (myAlive ?? 3) < 3) { startBattle(at: t) }
+            if let old = myAlive, alive < old {
+                if let active {
+                    fainted.insert(active)
+                    cardLit = [:]
+                }
+                pendingTap = nil
+                note("\(activeName ?? "active") fainted (\(alive) left)")
+            }
+            myAlive = alive
+        }
+        if inBattle, let name = s.myName, name != activeName { activeChanged(to: name, at: t) }
+
+        if let cards = s.switchCards, !cards.isEmpty {
+            let bench = bench
+            for card in cards where card.slot < bench.count {
+                hp[bench[card.slot].partyIndex] = card.hp
+                cardLit[card.slot] = cardLit[card.slot].map { $0 * 0.7 + card.lit * 0.3 } ?? card.lit
+            }
+        }
+
+        if let shown = s.switchPrompt {
+            prompt = shown
+            learn(fromPrompt: shown)
+        }
+        if s.switchPromptShowing == false { prompt = nil }
+    }
+
+    // MARK: - Battle lifecycle
+
+    private mutating func startBattle(at t: TimeInterval) {
+        inBattle = true
+        // A rematch can skip the party screen: keep the last roster unless new votes came in.
+        if votes.contains(where: { !$0.isEmpty }) {
+            roster = votes.map { $0.max { $0.count < $1.count }?.display }
+            rosterSource = roster.map { $0 == nil ? nil : "party" }
+            note("roster from party screen: " + roster.map { $0 ?? "?" }.joined(separator: ", "))
+        }
+        votes = [[], [], []]
+        votesTitle = nil
+        // The lead is always the party's leftmost, whether or not its name can be read
+        // (the header drops short nicknames like "ML 2").
+        active = 0
+        activeName = nil
+        fainted = []
+        hp = [:]
+        cardLit = [:]
+        myAlive = nil
+        lastVoluntarySwitch = nil
+        lastForcedSwitch = nil
+        prompt = nil
+        pendingTap = nil
+        note("battle start")
+    }
+
+    private mutating func vote(_ screen: PartyScreen) {
+        if inBattle {
+            // The party screen means the last battle is over, even if its result wasn't read.
+            inBattle = false
+        }
+        // Swiping the carousel shows another party: start counting again.
+        if let title = screen.title, votesTitle.map({ !Self.matches($0, title) }) ?? true {
+            if votesTitle != nil { votes = [[], [], []] }
+            votesTitle = title
+        }
+        for (slot, member) in PartySelectText.slots(screen) {
+            let key = Self.normalized(member.name)
+            guard !key.isEmpty else { continue }
+            if let index = votes[slot].indices.first(where: { Self.keysMatch(votes[slot][$0].key, key) }) {
+                votes[slot][index].count += 1
+                votes[slot][index].spellings[member.name, default: 0] += 1
+            } else {
+                votes[slot].append(Cluster(key: key, count: 1, spellings: [member.name: 1]))
+            }
+        }
+    }
+
+    private mutating func activeChanged(to name: String, at t: TimeInterval) {
+        let previous = active, first = activeName == nil
+        activeName = name
+        var index = Self.bestMatch(name, in: roster)
+        if index == nil { index = place(name, first: first, at: t) }
+        pendingTap = nil
+        guard let index, index != previous else {
+            // Most often an OCR slip; a real switch to an unknown slot is placed by a tap or the prompt.
+            if index == nil { note("active \(name) isn't on the roster") }
+            return
+        }
+        active = index
+        cardLit = [:]
+        if first {
+            note("lead \(name)")
+        } else if let previous {
+            if fainted.contains(previous) {
+                lastForcedSwitch = t
+                note("forced switch to \(name)")
+            } else {
+                lastVoluntarySwitch = t
+                note("switch to \(name)")
+            }
+        }
+    }
+
+    /// Finds a roster slot for a name that isn't on it yet.
+    private mutating func place(_ name: String, first: Bool, at t: TimeInterval) -> Int? {
+        var slot: Int?, source = ""
+        if first, roster[0] == nil, fainted.isEmpty {
+            // The first name of a battle is the lead, which is always the party's leftmost.
+            (slot, source) = (0, "lead")
+        } else if let tap = pendingTap, t - tap.t <= Self.tapWindow, tap.card < tap.bench.count,
+                  roster[tap.bench[tap.card]] == nil {
+            (slot, source) = (tap.bench[tap.card], "tap")
+        } else if active.map(fainted.contains) ?? false, roster.filter({ $0 == nil }).count == 1,
+                  let empty = roster.firstIndex(where: { $0 == nil }) {
+            // A forced switch to the one Pokémon not yet named.
+            (slot, source) = (empty, "only one left")
+        }
+        guard let slot else { return nil }
+        roster[slot] = name
+        rosterSource[slot] = source
+        note("roster[\(slot)] = \(name) (\(source))")
+        return slot
+    }
+
+    /// The prompt lists the bench in party order, like the cards: fill in names that aren't known.
+    private mutating func learn(fromPrompt shown: SwitchPrompt) {
+        let bench = bench
+        guard shown.options.count == bench.count else { return }
+        for (option, slot) in zip(shown.options, bench) where slot.name == nil {
+            guard Self.bestMatch(option.name, in: roster) == nil else { continue }
+            roster[slot.partyIndex] = option.name
+            rosterSource[slot.partyIndex] = "prompt"
+            note("roster[\(slot.partyIndex)] = \(option.name) (prompt)")
+        }
+    }
+
+    private mutating func note(_ text: String) { notes.append(text) }
+
+    // MARK: - Names
+
+    /// Letters only, lowercased, accents folded: the header drops a nickname's digits
+    /// ("Reshiram16" → "Reshiram") and OCR sometimes adds or splits them.
+    static func normalized(_ name: String) -> String {
+        name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased().filter(\.isLetter)
+    }
+
+    static func distance(_ a: String, _ b: String) -> Int {
+        FaintedMessage.editDistance(normalized(a), normalized(b))
+    }
+
+    /// The same name allowing for OCR slips ("Golisapad", "Kelieo", "Togekis"): a quarter of the letters.
+    static func matches(_ a: String, _ b: String) -> Bool {
+        keysMatch(normalized(a), normalized(b))
+    }
+
+    private static func keysMatch(_ a: String, _ b: String) -> Bool {
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        return FaintedMessage.editDistance(a, b) <= max(a.count, b.count) / 4
+    }
+
+    /// The roster slot whose name is closest to `name`, when it's close enough.
+    static func bestMatch(_ name: String, in roster: [String?]) -> Int? {
+        let candidates = roster.indices.filter { roster[$0].map { matches($0, name) } ?? false }
+        return candidates.min { distance(roster[$0]!, name) < distance(roster[$1]!, name) }
+    }
+}

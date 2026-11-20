@@ -1,0 +1,504 @@
+//
+//  BattleFrameReader.swift
+//  PokeParty
+//
+//  The per-frame battle reading behind both the iPhone's screen stream
+//  (`OpponentScreenStream`) and the Mac's Mirroring recordings: header shift,
+//  shields / Pokémon left / your active Pokémon, the opponent panel (confirmed
+//  over two reads), and the full-screen text pass (flashes, faints, banners,
+//  the result screen). Results come out through the callbacks as the same
+//  `BattleSnapshot`s and `OpponentReading`s the stream always sent.
+//
+//  Not thread-safe: call `process` from one queue at a time. Time is passed
+//  in rather than read from the clock, so replaying a recording through it
+//  gives the same results every run.
+//
+
+import CoreImage
+import CoreVideo
+import Foundation
+
+nonisolated final class BattleFrameReader: @unchecked Sendable {
+    /// Where the full-screen text pass runs.
+    enum TextMode {
+        /// On `queue`, beside the quick readers, so it never holds them up;
+        /// results are handled back on `callbackQueue` (the queue `process`
+        /// is called on). Frames arriving while a pass is running aren't read.
+        case background(queue: DispatchQueue, callbackQueue: DispatchQueue)
+        /// Synchronously inside `process`, timed at the frame's own `now` —
+        /// slower, but deterministic, for replaying recordings.
+        case inline
+    }
+
+    var onReading: (OpponentReading?, [IconColor], [String]) -> Void = { _, _, _ in }
+    var onSnapshot: (BattleSnapshot) -> Void = { _ in }
+    var onHeaderDebug: (String) -> Void = { _ in }
+    /// Only read the opponent panel while the battle header is on screen. Off for the
+    /// iPhone, which reads other screens' panels too; the Mac bot turns it on so menus
+    /// ("PARTY") aren't taken for an opponent.
+    var requiresBattleHeaderForOpponent = false
+    /// How often to OCR the screen while no battle header is showing, to catch the
+    /// countdown's "GO" and the result banner. Both are up for about a second, so the
+    /// iPhone's 0.75 s is only just enough; the Mac bot checks much more often.
+    var noHeaderTextInterval: TimeInterval = 0.75
+    /// Also read HP bars, charged-move buttons and switch cards (`BattleHUDReader`) with each
+    /// battle frame. Off for the iPhone, which doesn't need them.
+    var readsHUD = false
+
+    /// How far this phone's battle header sits from where the readers' positions
+    /// were measured (fraction of frame height); see `BattleHeaderReader.findShift`.
+    private(set) var headerShift = 0.0
+    /// When the battle header was last on screen.
+    private(set) var lastBattleSeen: TimeInterval = -100
+
+    private let textMode: TextMode
+    private let reader = OpponentStripReader()
+    private let myReader = OpponentStripReader(region: OpponentStripReader.myRegion)
+    private let textReader = BattleTextReader()
+    private let ciContext = CIContext()
+
+    /// Panel changes smaller than this (mean pixel difference) skip OCR.
+    private static let changeThreshold = 2.0
+    /// With no readable panel for this long, the same opponent may be
+    /// published again (a rematch).
+    private static let forgetAfter: TimeInterval = 4
+    /// A label that stays up across several frames is one hit's worth of news.
+    private static let flashRepeatInterval: TimeInterval = 0.8
+    /// The same faint message, still on screen, isn't a second faint.
+    private static let faintRepeatInterval: TimeInterval = 4
+    /// The result screen stays up for a while; report it once.
+    private static let resultRepeatInterval: TimeInterval = 8
+    /// The same line of text, still on screen, isn't news again.
+    private static let textRepeatInterval: TimeInterval = 2.5
+    /// "GO" stays up for under a second; the next battle is much further off.
+    private static let startRepeatInterval: TimeInterval = 8
+    /// How long after the header was last seen the opponent panel still counts.
+    private static let headerGrace: TimeInterval = 1
+    /// Text passes with no move-button label before the labels count as gone, so one
+    /// pass that misses them doesn't flip them off and on.
+    private static let clearMoveEffectsAfter = 3
+
+    // Opponent panel.
+    private var lastSignature: [UInt8]?
+    /// Seen once, waiting for a second matching read before it's trusted.
+    private var candidate: OpponentReading?
+    private var published: OpponentReading?
+    private var lastReadable: TimeInterval = 0
+    /// Whether the last OCR pass of the opponent panel found a reading.
+    private var panelHasText = false
+    // Battle header.
+    private var mySignature: [UInt8]?
+    private var myName: String?
+    private var lastSnapshot: BattleSnapshot?
+    private var shieldFilter = ShieldReadingFilter()
+    // Text pass.
+    private var lastFlashSent: TimeInterval = 0
+    private var lastHeaderDebug: TimeInterval = 0
+    private var lastBandLines: [String] = []
+    private var lastFaintedSent: [String: TimeInterval] = [:]
+    private var lastTextSent: [String: TimeInterval] = [:]
+    private var lastResultCheck: TimeInterval = 0
+    private var lastResultSent: TimeInterval = -100
+    private var lastStartSent: TimeInterval = -100
+    /// The move-button labels last reported, as "slot+effect" keys (their x wobbles by pixels).
+    private var lastMoveEffects: [String] = []
+    private var passesWithoutMoveEffects = 0
+    /// When a "BLOCKED!" label was last on screen (a shield was used).
+    private var lastBlockedSeen: TimeInterval = -100
+    private var lastMoveNames: [String] = []
+    private var passesWithoutMoveNames = 0
+    private var lastPrompt: SwitchPrompt?
+    private var passesWithoutPrompt = 0
+    private var lastShieldPrompt: ShieldPrompt?
+    private var passesWithoutShieldPrompt = 0
+    /// A background text pass is in flight.
+    private var textBusy = false
+    /// Smoothed duration of the full-screen OCR pass, for the DEBUG log.
+    private var textPassCost: TimeInterval = 0
+    /// A reusable BGRA copy of the frame, when it doesn't arrive as BGRA.
+    private var bgraTarget: CVPixelBuffer?
+    #if DEBUG
+    private var passCount = 0
+    private var lastStatsLog: TimeInterval = 0
+    private var framesIn = 0
+    private var stageTotal: [String: TimeInterval] = [:]
+    private var stageMax: [String: TimeInterval] = [:]
+    private var framesHandled = 0
+    private var handlerTotal: TimeInterval = 0
+    private var handlerMax: TimeInterval = 0
+    private var skippedForCost = 0
+    #endif
+
+    init(textMode: TextMode) {
+        self.textMode = textMode
+    }
+
+    /// Counts a frame that arrived but was throttled before `process`, for the DEBUG log.
+    func noteFrameDelivered() {
+        #if DEBUG
+        framesIn += 1
+        #endif
+    }
+
+    /// Reads one frame. Returns whether the opponent panel had readable text
+    /// (false means the frame might be some other screen, like appraisal).
+    @discardableResult
+    func process(_ pixelBuffer: CVPixelBuffer, now: TimeInterval) -> Bool {
+        #if DEBUG
+        let handlerStart = ProcessInfo.processInfo.systemUptime
+        framesHandled += 1
+        defer { logStats(since: handlerStart) }
+        #endif
+
+        // The header and icon readers sample BGRA pixels, and iOS doesn't let the
+        // capture be configured for that, so convert when the frame arrives as YUV.
+        let bgra = timed("convert") { bgraBuffer(for: pixelBuffer) }
+        timed("shift") { updateHeaderShift(bgra ?? pixelBuffer) }
+        timed("battle") { readBattleState(bgra ?? pixelBuffer, original: pixelBuffer, sourceFormat: CVPixelBufferGetPixelFormatType(pixelBuffer), now: now) }
+        return readOpponentPanel(pixelBuffer, bgra: bgra, now: now)
+    }
+
+    /// A BGRA pixel buffer holding `image`, for frames that arrive as `CGImage`
+    /// (the Mac's Mirroring capture and recordings).
+    static func pixelBuffer(from image: CGImage) -> CVPixelBuffer? {
+        var buffer: CVPixelBuffer?
+        CVPixelBufferCreate(nil, image.width, image.height, kCVPixelFormatType_32BGRA,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferCGImageCompatibilityKey: true,
+                             kCVPixelBufferCGBitmapContextCompatibilityKey: true] as CFDictionary, &buffer)
+        guard let buffer else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let context = CGContext(
+            data: CVPixelBufferGetBaseAddress(buffer), width: image.width, height: image.height,
+            bitsPerComponent: 8, bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return buffer
+    }
+
+    // MARK: - Opponent panel
+
+    private func readOpponentPanel(_ pixelBuffer: CVPixelBuffer, bgra: CVPixelBuffer?, now: TimeInterval) -> Bool {
+        if requiresBattleHeaderForOpponent, now - lastBattleSeen > Self.headerGrace {
+            candidate = nil
+            panelHasText = false
+            return false
+        }
+        // Skip OCR on an unchanged panel — unless a first read is still
+        // waiting on its confirmation, which needs another look at the same pixels.
+        let signature = OpponentStripReader.signature(of: pixelBuffer, region: OpponentStripReader.shifted(OpponentStripReader.region, by: headerShift))
+        if let signature, let last = lastSignature, candidate == nil,
+           OpponentStripReader.difference(signature, last) < Self.changeThreshold {
+            return panelHasText
+        }
+        lastSignature = signature
+
+        let reading = timed("oppOCR") { reader.read(pixelBuffer, yShift: headerShift) }
+        panelHasText = reading != nil
+        guard let reading else {
+            candidate = nil
+            if now - lastReadable > Self.forgetAfter { published = nil }
+            onReading(nil, [], reader.lastRawLines)
+            return false
+        }
+        lastReadable = now
+
+        // Icons are only sampled once there's a name to attach them to.
+        let icons = timed("oppIcons") { OpponentTypeReader.read(bgra ?? pixelBuffer, yShift: headerShift) }
+        if reading == published {
+            candidate = nil
+            onReading(nil, icons, reader.lastRawLines)
+        } else if reading == candidate {
+            published = reading
+            candidate = nil
+            onReading(reading, icons, reader.lastRawLines)
+        } else {
+            candidate = reading
+            onReading(nil, icons, reader.lastRawLines)
+        }
+        return true
+    }
+
+    // MARK: - Battle header
+
+    /// Re-finds the header's position when it no longer lines up (a new phone, or a
+    /// frame that isn't a battle leaves the last shift in place).
+    private func updateHeaderShift(_ pixelBuffer: CVPixelBuffer) {
+        if BattleHeaderReader.read(pixelBuffer, yShift: headerShift) != nil { return }
+        if let found = BattleHeaderReader.findShift(pixelBuffer) { headerShift = found }
+    }
+
+    private func bgraBuffer(for source: CVPixelBuffer) -> CVPixelBuffer? {
+        guard CVPixelBufferGetPixelFormatType(source) != kCVPixelFormatType_32BGRA else { return nil }
+        let width = CVPixelBufferGetWidth(source), height = CVPixelBufferGetHeight(source)
+        if bgraTarget.map({ CVPixelBufferGetWidth($0) != width || CVPixelBufferGetHeight($0) != height }) ?? true {
+            var target: CVPixelBuffer?
+            CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA,
+                                [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &target)
+            bgraTarget = target
+        }
+        guard let target = bgraTarget else { return nil }
+        ciContext.render(CIImage(cvPixelBuffer: source), to: target)
+        return target
+    }
+
+    /// Reads the battle header (shields, Pokémon left, your active Pokémon) and
+    /// reports a snapshot when something changed; the effectiveness label, faint
+    /// messages and banners follow from their own OCR pass. Frames without the
+    /// header aren't a battle and produce nothing.
+    private func readBattleState(_ pixelBuffer: CVPixelBuffer, original: CVPixelBuffer, sourceFormat: OSType, now: TimeInterval) {
+        let header = timed("header") { BattleHeaderReader.read(pixelBuffer, yShift: headerShift) }
+
+        #if DEBUG
+        if now - lastHeaderDebug >= 1 {
+            lastHeaderDebug = now
+            onHeaderDebug("source \(BattleHeaderReader.fourCC(sourceFormat)) · " + BattleHeaderReader.diagnose(pixelBuffer, yShift: headerShift)
+                          + "\nband: " + (lastBandLines.isEmpty ? "—" : lastBandLines.joined(separator: " | ")))
+        }
+        #endif
+        guard header != nil else {
+            // No battle on screen — but the result screen ("YOU WIN!") has no header either.
+            checkForResult(original, now: now)
+            return
+        }
+        lastBattleSeen = now
+        // Colour-read shield counts blip while the header animates; only trust ones that hold.
+        let shields = shieldFilter.update(header, now: now, blockedRecently: now - lastBlockedSeen < 6)
+
+        // The name needs OCR, so only re-read it when the panel changed.
+        let signature = OpponentStripReader.signature(of: pixelBuffer, region: OpponentStripReader.shifted(OpponentStripReader.myRegion, by: headerShift))
+        if myName == nil || signature == nil || mySignature == nil
+            || OpponentStripReader.difference(signature!, mySignature!) >= Self.changeThreshold {
+            mySignature = signature
+            myName = timed("myOCR") { myReader.read(pixelBuffer, yShift: headerShift)?.name } ?? myName
+        }
+        let icons = timed("myIcons") { OpponentTypeReader.read(pixelBuffer, slots: OpponentTypeReader.mySlots, yShift: headerShift) }
+
+        // Events (flashes, faints, banners) come back from their own pass; the state
+        // below doesn't wait for them.
+        requestText(original, now: now)
+
+        var snapshot = BattleSnapshot(
+            myName: myName, myIcons: icons,
+            myShields: header == nil ? nil : shields.mine, opponentShields: header == nil ? nil : shields.theirs,
+            myAlive: header?.myAlive, opponentAlive: header?.opponentAlive,
+            flash: nil)
+        if readsHUD {
+            // Rounded so a flicker of a pixel doesn't make a new snapshot every frame.
+            func hundredths(_ v: Double) -> Double { (v * 100).rounded() / 100 }
+            func fiftieths(_ v: Double) -> Double { (v * 50).rounded() / 50 }
+            snapshot.hpBars = timed("hpBars") { HPBarReader.read(pixelBuffer).map { HPBar(x: hundredths($0.x), y: hundredths($0.y), fill: fiftieths($0.fill)) } }
+            // The buttons only count where the text pass has seen a move name under them.
+            let showing = Set(lastMoveNames.compactMap { $0.first.flatMap { Int(String($0)) } })
+            snapshot.chargedButtons = showing.isEmpty ? [] : timed("buttons") {
+                ChargedButtonReader.read(pixelBuffer).filter { showing.contains($0.slot) }
+                    .map { ChargedButton(slot: $0.slot, fill: fiftieths($0.fill), ready: $0.ready) }
+            }
+            snapshot.switchCards = timed("cards") {
+                SwitchCardReader.read(pixelBuffer).map { SwitchCard(slot: $0.slot, hp: fiftieths($0.hp), lit: (($0.lit * 10).rounded() / 10)) }
+            }
+        }
+        if snapshot != lastSnapshot {
+            lastSnapshot = snapshot
+            onSnapshot(snapshot)
+        }
+    }
+
+    // MARK: - Text pass
+
+    /// Starts a full-screen OCR pass. It's the slowest reader by a wide margin, so
+    /// in `.background` mode it runs beside the header / HP / name readers instead of
+    /// in front of them, starting again the moment it finishes; its events (flashes,
+    /// faints, banners, the result screen) go out as soon as it lands, in `handleText`.
+    ///
+    /// Reads the capture's own buffer, never the shared BGRA copy that the next frame
+    /// overwrites.
+    private func requestText(_ pixelBuffer: CVPixelBuffer, now: TimeInterval) {
+        switch textMode {
+        case .inline:
+            let text = timed("textOCR") { textReader.read(pixelBuffer) }
+            handleText(text, now: now)
+        case .background(let queue, let callbackQueue):
+            guard !textBusy else {
+                #if DEBUG
+                skippedForCost += 1
+                #endif
+                return
+            }
+            textBusy = true
+            nonisolated(unsafe) let frame = pixelBuffer
+            queue.async { [self] in
+                let start = ProcessInfo.processInfo.systemUptime
+                let text = textReader.read(frame)
+                let cost = ProcessInfo.processInfo.systemUptime - start
+                callbackQueue.async { [self] in
+                    textBusy = false
+                    textPassCost = textPassCost == 0 ? cost : textPassCost * 0.6 + cost * 0.4
+                    #if DEBUG
+                    passCount += 1
+                    stageTotal["textOCR (own queue)", default: 0] += cost
+                    stageMax["textOCR (own queue)"] = max(stageMax["textOCR (own queue)"] ?? 0, cost)
+                    #endif
+                    handleText(text, now: ProcessInfo.processInfo.systemUptime)
+                }
+            }
+        }
+    }
+
+    /// Turns a finished text pass into news: each flash, faint, banner and result is
+    /// reported once per showing, as a snapshot of its own. It carries no battle state
+    /// (the header reader sends that), so a late arrival can't undo a newer reading.
+    private func handleText(_ text: BattleText, now: TimeInterval) {
+        if !text.screenLines.isEmpty { lastBandLines = text.lines }
+        if text.lines.contains(where: { $0.uppercased().filter(\.isLetter).contains("BLOCKED") }) { lastBlockedSeen = now }
+
+        var result = text.result
+        if result != nil {
+            if now - lastResultSent < Self.resultRepeatInterval { result = nil } else { lastResultSent = now }
+        }
+        var flash = text.flash
+        if flash != nil {
+            if now - lastFlashSent < Self.flashRepeatInterval { flash = nil } else { lastFlashSent = now }
+        }
+        // A faint message stays up for a moment; report each name once per battle moment.
+        var fainted: [String] = []
+        for name in text.fainted where now - (lastFaintedSent[name] ?? -100) >= Self.faintRepeatInterval {
+            lastFaintedSent[name] = now
+            fainted.append(name)
+        }
+        // Banners and messages stay up for a couple of seconds; send each line once per showing.
+        var screenText: [ScreenLine] = []
+        for line in text.screenLines {
+            let key = line.text.lowercased().filter(\.isLetter)
+            guard key.count >= 3, now - (lastTextSent[key] ?? -100) >= Self.textRepeatInterval else { continue }
+            lastTextSent[key] = now
+            screenText.append(line)
+        }
+
+        var battleStarted: Bool?
+        if text.go, now - lastStartSent >= Self.startRepeatInterval {
+            lastStartSent = now
+            battleStarted = true
+        }
+
+        // The button labels stay up while they apply: report a change, and a clear only once it's held.
+        var moveEffects: [MoveEffect]?
+        let keys = text.moveEffects.map { "\($0.slot)\($0.effect.rawValue)" }
+        if keys.isEmpty {
+            passesWithoutMoveEffects += 1
+            if passesWithoutMoveEffects == Self.clearMoveEffectsAfter, !lastMoveEffects.isEmpty {
+                lastMoveEffects = []
+                moveEffects = []
+            }
+        } else {
+            passesWithoutMoveEffects = 0
+            if keys != lastMoveEffects {
+                lastMoveEffects = keys
+                moveEffects = text.moveEffects
+            }
+        }
+
+        // The charged moves' names, like the button labels: report a change, and a clear only once it's held.
+        var chargedMoves: [MoveLabel]?
+        let names = text.moveNames.map { "\($0.slot)\($0.name.lowercased().filter(\.isLetter))" }
+        if names.isEmpty {
+            passesWithoutMoveNames += 1
+            if passesWithoutMoveNames == Self.clearMoveEffectsAfter, !lastMoveNames.isEmpty {
+                lastMoveNames = []
+                chargedMoves = []
+            }
+        } else {
+            passesWithoutMoveNames = 0
+            if names != lastMoveNames {
+                lastMoveNames = names
+                chargedMoves = text.moveNames
+            }
+        }
+
+        // The forced-switch prompt: report it as it appears and changes, and once it's gone.
+        var prompt: SwitchPrompt?
+        var promptShowing: Bool?
+        if let showing = text.switchPrompt {
+            passesWithoutPrompt = 0
+            if showing != lastPrompt { lastPrompt = showing; prompt = showing; promptShowing = true }
+        } else if lastPrompt != nil {
+            passesWithoutPrompt += 1
+            if passesWithoutPrompt >= 2 { lastPrompt = nil; promptShowing = false }
+        }
+
+        // The shield prompt, the same way: each new stage as it shows, and once it's gone.
+        var shieldPrompt: ShieldPrompt?
+        var shieldShowing: Bool?
+        if let showing = text.shieldPrompt {
+            passesWithoutShieldPrompt = 0
+            // The opponent's banner can stay up beside the offer; never step back from offer to incoming.
+            if showing != lastShieldPrompt, !(showing == .incoming && lastShieldPrompt != nil) {
+                lastShieldPrompt = showing
+                shieldPrompt = showing
+                shieldShowing = true
+            }
+        } else if lastShieldPrompt != nil {
+            passesWithoutShieldPrompt += 1
+            if passesWithoutShieldPrompt >= 2 { lastShieldPrompt = nil; shieldShowing = false }
+        }
+
+        guard flash != nil || !fainted.isEmpty || !screenText.isEmpty || result != nil || battleStarted != nil
+                || moveEffects != nil || chargedMoves != nil || promptShowing != nil || text.partyScreen != nil
+                || shieldShowing != nil else { return }
+
+        onSnapshot(BattleSnapshot(
+            myName: nil, myIcons: [], myShields: nil, opponentShields: nil, myAlive: nil, opponentAlive: nil,
+            flash: flash, fainted: fainted,
+            screenText: screenText.isEmpty ? nil : screenText,
+            flashY: flash == nil ? nil : text.flashY, result: result,
+            battleStarted: battleStarted, moveEffects: moveEffects,
+            chargedMoves: chargedMoves, switchPrompt: prompt, switchPromptShowing: promptShowing,
+            partyScreen: text.partyScreen, shieldPrompt: shieldPrompt, shieldPromptShowing: shieldShowing))
+    }
+
+    /// While no battle header is showing, looks for the "YOU WIN!" / "Good Effort"
+    /// screen. Throttled, since it OCRs the frame.
+    private func checkForResult(_ pixelBuffer: CVPixelBuffer, now: TimeInterval) {
+        guard now - lastResultCheck >= noHeaderTextInterval else { return }
+        lastResultCheck = now
+        requestText(pixelBuffer, now: now)
+    }
+
+    // MARK: - DEBUG timing
+
+    /// Runs `body`, adding its duration to the DEBUG log's per-stage breakdown.
+    @inline(__always)
+    func timed<T>(_ stage: String, _ body: () -> T) -> T {
+        #if DEBUG
+        let start = ProcessInfo.processInfo.systemUptime
+        defer {
+            let cost = ProcessInfo.processInfo.systemUptime - start
+            stageTotal[stage, default: 0] += cost
+            stageMax[stage] = max(stageMax[stage] ?? 0, cost)
+        }
+        #endif
+        return body()
+    }
+
+    #if DEBUG
+    private func logStats(since handlerStart: TimeInterval) {
+        let clock = ProcessInfo.processInfo.systemUptime
+        let cost = clock - handlerStart
+        handlerTotal += cost
+        handlerMax = max(handlerMax, cost)
+        guard clock - lastStatsLog >= 5 else { return }
+        lastStatsLog = clock
+        print(String(format: "frames: %d delivered, %d handled · handler %.0f ms avg, %.0f ms max · text OCR %.0f ms avg, %d passes, %d frames found it busy",
+                     framesIn, framesHandled, handlerTotal / Double(max(framesHandled, 1)) * 1000, handlerMax * 1000,
+                     textPassCost * 1000, passCount, skippedForCost))
+        let stages = stageTotal.keys.sorted().map {
+            String(format: "%@ %.0f/%.0f", $0, stageTotal[$0]! / Double(max(framesHandled, 1)) * 1000, stageMax[$0]! * 1000)
+        }.joined(separator: " · ")
+        print("  stages (avg per frame/max ms): " + stages)
+        stageTotal = [:]; stageMax = [:]
+        framesIn = 0; framesHandled = 0; handlerTotal = 0; handlerMax = 0
+    }
+    #endif
+}

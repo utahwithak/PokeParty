@@ -60,3 +60,7 @@ bench/*.swiftmodule
 bench/*.swiftdoc
 bench/*.abi.json
 bench/*.swiftsourceinfo
+
+# Practice battler recordings (large; copied out of the app container)
+recordings/
+tools/practice-battler/bin/
