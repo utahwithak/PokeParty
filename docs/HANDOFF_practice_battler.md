@@ -59,6 +59,25 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   labels / GO → the opponent's clock started late (first throw 27–37 energy short; clamps at the throw).
 - Opponent names now fall back to a prefix ("Gourgeist" → "Gourgeist (Average)"), in the catalog and the advisor.
 
+## Throws from the engine + boost-aware shields (2026-11-20, latest)
+- `ShieldAdvisor` → **`Engine/BattleAdvisor.swift`** (`shield` + `charge`; `ShadowBattler.use(advisor)` sets both hooks).
+  `ShadowBattler.Situation` is the shared state (opponent energy / fast move / phase / seen moves, our energy / ready moves,
+  shields, HP shares).
+- **Throws** (`charge`): every 0.25 s while a move is ready, the 1v1 is rebuilt and `ActionLogic.decideAction` says throw or
+  hold; reasons "lethal", "you'd faint first", "bait before X", "N% of their HP", holds "build to X", "stack energy for X".
+  A charge call that starts as a hold records when the bot would have thrown (`botAt`, "then +0.38s throw …"); inferred human
+  throws now carry the buttons-hide time as `humanAt` (≈0.3–1.4 s after the actual tap). **Throw timing is off**
+  (`optimizeMoveTiming = false`): it needs the opponent's fast-move phase, which is only assumed — measure it first.
+  Scored on the 4 HUD sessions: engine 13/25 agree vs the old "hardest hitter at once" 16/25 — mostly the engine holding
+  for the bigger move (Crustle builds to Rock Wrecker; the human fires X-Scissor). Agreement isn't correctness; needs outcomes.
+- **Shields** (`shield`): each affordable candidate is played on both ways from their throw with `ShieldSearch` (both
+  sides optimal after); sim decides if it's ≥ `shieldMargin` (50, a guess) either way; close → a boost (self atk+ / our def−,
+  certain) is tanked ("tank Rage Fist 41%, save the shield for what follows"), else `wouldShield`; lethal always shields.
+  Agreement: 11/18 on the HUD sessions (same as wouldShield-only, different calls), 31/58 overall (wouldShield-only 36/58,
+  always 29/58) — the older sessions' teams are inferred. The 1v1 sim values shields only within this matchup.
+- Replay CLI links the engine (incl. ShieldSearch); inferred teams take each Pokémon's two most-seen button moves while it
+  was out (no more cross-Pokémon move mixing). Move names compare with `EnergyTracker.sameMove` ("ROCKWRECKER" = "Rock Wrecker").
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

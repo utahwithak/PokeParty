@@ -310,6 +310,14 @@ nonisolated struct OpponentTracker: Sendable {
             .map(\.1).max()
     }
 
+    /// Seconds left in the opponent's current fast move (believed move), counted from when the stretch
+    /// began; nil while fast moves are stopped. A guide only: the phase isn't seen, it's assumed.
+    func fastMoveRemaining(at t: TimeInterval) -> TimeInterval? {
+        guard let a = active, let since = runningSince, hiddenAt == nil,
+              let move = pokemon[a].ranked.first?.move, move.duration > 0 else { return nil }
+        return move.duration - max(0, t - since).truncatingRemainder(dividingBy: move.duration)
+    }
+
     // MARK: - Internals
 
     /// A candidate's energy now: banked plus the moves of the running stretch (upper counts the one in flight).

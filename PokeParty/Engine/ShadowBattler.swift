@@ -33,6 +33,9 @@ nonisolated struct ShadowBattler: Sendable {
         var intended: String
         /// Why, when the decision had one ("Hydro Cannon would faint you").
         var reason: String?
+        /// A charge call that began as a hold: when the bot would have thrown after all, and why.
+        var botAt: TimeInterval?
+        var botReason: String?
         /// For a charge call, the move it would throw (a bait or not); what the human threw is compared with it.
         var move: String?
         /// What the human did, once it's known; nil while open.
@@ -44,7 +47,8 @@ nonisolated struct ShadowBattler: Sendable {
         var line: String {
             let delay = humanAt.map { String(format: " +%.2fs", $0 - t) } ?? ""
             let verdict = agrees.map { $0 ? "agree" : "DIFFER" } ?? "open"
-            return String(format: "%7.2fs ", t) + "\(kind.rawValue): would \(intended)\(reason.map { " (\($0))" } ?? ""); you \(human ?? "…")\(delay) · \(verdict)"
+            let later = botAt.map { String(format: ", then +%.2fs throw \(move ?? "?")", $0 - t) + (botReason.map { " (\($0))" } ?? "") } ?? ""
+            return String(format: "%7.2fs ", t) + "\(kind.rawValue): would \(intended)\(reason.map { " (\($0))" } ?? "")\(later); you \(human ?? "…")\(delay) · \(verdict)"
         }
     }
 
@@ -149,11 +153,17 @@ nonisolated struct ShadowBattler: Sendable {
         return (nuke, false)
     }
 
-    /// What a shield decision knows: who's throwing, how much they could have had, and the state.
-    struct ShieldContext: Sendable {
+    /// What a shield or throw decision knows about the battle.
+    struct Situation: Sendable {
         var opponent: String
-        /// The most the opponent could have had before this throw (nil: not tracked).
+        /// For a shield: the most the opponent could have had before this throw. For a throw: their
+        /// expected energy now. Nil: not tracked.
         var opponentEnergy: Double?
+        /// Seconds left in their current fast move (assumed phase; nil: not running / unknown).
+        var opponentCooldown: TimeInterval?
+        /// Our energy (at least each ready move's cost) and the moves that are ready, by name.
+        var myEnergy: Double?
+        var myReady: [String] = []
         /// Their believed fast move, and the charged moves seen from them this battle.
         var opponentFastMove: String?
         var opponentSeenMoves: [String]
@@ -172,9 +182,22 @@ nonisolated struct ShadowBattler: Sendable {
         var reason: String
     }
 
+    /// A throw decision: the move to throw now, or nil to hold (keep fast-moving), and why.
+    struct ThrowAdvice: Equatable, Sendable {
+        var move: String?
+        var reason: String
+    }
+
     /// Decides a shield from the battle state (the HUD builds one from the team and the engine's shield
     /// logic). Nil, or nil returned: the plain rule below.
-    var shieldAdvisor: (@Sendable (ShieldContext) -> ShieldAdvice?)?
+    var shieldAdvisor: (@Sendable (Situation) -> ShieldAdvice?)?
+    /// Decides throws from the battle state (the engine's battle AI); nil, or nil returned: `decideThrow`.
+    var throwAdvisor: (@Sendable (Situation) -> ThrowAdvice?)?
+    /// The latest throw advice while a move is ready, and when it was worked out.
+    private var throwAdvice: ThrowAdvice?
+    private var throwAdviceAt: TimeInterval = -100
+    /// How often the throw advice is worked out again while a move is ready.
+    static let throwAdviceInterval: TimeInterval = 0.25
     /// The advice for the throw it was asked about (the tracker's index), so it's worked out once.
     private var shieldAdvice: (throwIndex: Int, advice: ShieldAdvice)?
 
@@ -188,14 +211,34 @@ nonisolated struct ShadowBattler: Sendable {
     private mutating func adviseShield() {
         let index = shields.throwsAtUs.count - 1
         guard let shieldAdvisor, index >= 0, shieldAdvice?.throwIndex != index else { return }
+        if let advice = shieldAdvisor(situation(opponentEnergy: opponent.energyBeforeLastThrow(), at: nil)) {
+            shieldAdvice = (index, advice)
+        }
+    }
+
+    private func situation(opponentEnergy: Double?, at t: TimeInterval?) -> Situation {
         let them = opponent.active.map { opponent.pokemon[$0] }
-        let context = ShieldContext(
-            opponent: them?.name ?? "", opponentEnergy: opponent.energyBeforeLastThrow(),
+        let ready = energy.moves.filter { energy.isReady($0.slot) }
+        let readyCost = ready.compactMap(\.cost).max().map(Double.init)
+        return Situation(
+            opponent: them?.name ?? "", opponentEnergy: opponentEnergy,
+            opponentCooldown: t.flatMap { opponent.fastMoveRemaining(at: $0) },
+            myEnergy: [energy.energy, readyCost].compactMap { $0 }.max(), myReady: ready.map(\.name),
             opponentFastMove: them?.ranked.first?.move.name, opponentSeenMoves: them?.seenMoves ?? [],
             myName: switches.activeName, myMoves: (energy.moves.isEmpty ? energy.lastMoves : energy.moves).map(\.name),
             myShields: shields.myShields, opponentShields: shields.opponentShields,
             myHP: hp.mine.level, opponentHP: hp.theirs.level)
-        if let advice = shieldAdvisor(context) { shieldAdvice = (index, advice) }
+    }
+
+    /// The throw advice, worked out again every `throwAdviceInterval` while a move is ready.
+    private mutating func adviseThrow(at t: TimeInterval) {
+        guard let throwAdvisor, thrownSlot == nil, energy.moves.contains(where: { energy.isReady($0.slot) }) else {
+            throwAdvice = nil
+            return
+        }
+        guard t - throwAdviceAt >= Self.throwAdviceInterval else { return }
+        throwAdviceAt = t
+        throwAdvice = throwAdvisor(situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t))
     }
 
     func decidePick(_ prompt: SwitchPrompt) -> SwitchOption? {
@@ -290,10 +333,11 @@ nonisolated struct ShadowBattler: Sendable {
             // Their throw hides the buttons and brings the prompt within about a second; after ours the
             // minigame and animation run for seconds first, so a prompt later than that is their next move.
             if s.shieldPrompt == .incoming || s.shieldPrompt == .offer || s.shieldPrompt == .noneLeft, t - hidden.t <= Self.theirThrowWindow {
-                close(index, human: "held (their move came first)", at: nil, agrees: false)
+                // A hold call agrees (the bot hadn't wanted to throw yet either).
+                close(index, human: "held (their move came first)", at: nil, agrees: calls[index].move == nil)
                 hiddenCharge = nil
             } else if let thrown {
-                close(index, human: "threw \(thrown.name)", at: nil, agrees: calls[index].move == thrown.name)
+                close(index, human: "threw \(thrown.name)", at: hidden.t, agrees: Self.same(calls[index].move, thrown.name))
                 hiddenCharge = nil
             } else if t - hidden.t > Self.outcomeWindow {
                 if switches.active != hidden.active {
@@ -302,9 +346,9 @@ nonisolated struct ShadowBattler: Sendable {
                     close(index, human: "fainted first", at: nil, agrees: nil)
                 } else if hidden.ready.count == 1, let only = hidden.ready.first {
                     // No banner read, but only one move could have gone.
-                    close(index, human: "threw \(only.name)", at: nil, agrees: calls[index].move == only.name)
+                    close(index, human: "threw \(only.name)", at: hidden.t, agrees: Self.same(calls[index].move, only.name))
                 } else if let thrown = thrownByEnergyDrop(hidden.ready, before: hidden.energy) {
-                    close(index, human: "threw \(thrown.name)", at: nil, agrees: calls[index].move == thrown.name)
+                    close(index, human: "threw \(thrown.name)", at: hidden.t, agrees: Self.same(calls[index].move, thrown.name))
                 } else if energy.estimatedAt == nil, t - hidden.t < Self.energyWindow {
                     return      // wait for the buttons to be read again
                 } else {
@@ -361,7 +405,7 @@ nonisolated struct ShadowBattler: Sendable {
               abs(move.x - x) < 0.0975, energy.isReady(move.slot) else { return }
         guard thrownSlot == nil else { return }
         if let call = chargeCall {
-            close(call.index, human: "threw \(move.name)", at: t, agrees: calls[call.index].move == move.name)
+            close(call.index, human: "threw \(move.name)", at: t, agrees: Self.same(calls[call.index].move, move.name))
             chargeCall = nil
         }
         thrownSlot = move.slot
@@ -374,10 +418,22 @@ nonisolated struct ShadowBattler: Sendable {
             energy.noteThrow(slot: slot)
             thrownSlot = nil
         }
+        adviseThrow(at: t)
         // Charge: a move turned ready.
         if chargeCall == nil, thrownSlot == nil, let (move, bait) = decideThrow() {
-            calls.append(Call(kind: .charge, t: t, intended: bait ? "bait with \(move.name)" : "throw \(move.name)", move: move.name))
+            if let advice = throwAdvice {
+                calls.append(Call(kind: .charge, t: t, intended: advice.move.map { "throw \($0)" } ?? "hold",
+                                  reason: advice.reason, move: advice.move))
+            } else {
+                calls.append(Call(kind: .charge, t: t, intended: bait ? "bait with \(move.name)" : "throw \(move.name)", move: move.name))
+            }
             chargeCall = (calls.count - 1, move.slot)
+        } else if let call = chargeCall, !energy.moves.isEmpty, calls[call.index].move == nil,
+                  let advice = throwAdvice, let move = advice.move {
+            // It held at first, and would throw now.
+            calls[call.index].move = move
+            calls[call.index].botAt = t
+            calls[call.index].botReason = advice.reason
         } else if let call = chargeCall, energy.moves.isEmpty {
             // The buttons went with no tap seen on a ready one: read what happened from what follows.
             let ready = energy.lastMoves.filter { readyAtHide.contains($0.slot) }
@@ -409,7 +465,9 @@ nonisolated struct ShadowBattler: Sendable {
             switchCall = nil
         }
 
-        if thrownSlot == nil, let (move, bait) = decideThrow() {
+        if let advice = throwAdvice {
+            intent = (advice.move.map { "Throw \($0)" } ?? "Hold") + " — \(advice.reason)"
+        } else if thrownSlot == nil, let (move, bait) = decideThrow() {
             intent = bait ? "Bait with \(move.name)" : "Throw \(move.name)"
         } else if shields.awaitingDecision {
             let advice = decideShield()
@@ -419,6 +477,11 @@ nonisolated struct ShadowBattler: Sendable {
         } else {
             intent = nil
         }
+    }
+
+    /// Whether a call's move is the one thrown (engine names vs button names: "Rock Wrecker" / "ROCKWRECKER").
+    private static func same(_ intended: String?, _ thrown: String) -> Bool {
+        intended.map { EnergyTracker.sameMove($0, thrown) } ?? false
     }
 
     private mutating func close(_ index: Int, human: String, at t: TimeInterval?, agrees: Bool?) {

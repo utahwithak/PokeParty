@@ -39,8 +39,8 @@ if let gm = try? JSONDecoder().decode(GameMasterFile.self, from: Data(contentsOf
 } else { print("warning: no opponent catalog") }
 // Our team for the shield advisor: team.json (saved by the Battle HUD's recordings), else the party screen's
 // names with the charged moves seen on the buttons (the fast move is the rankings').
-// --no-advisor: the plain shield rule, for comparison.
-var advisor: ShieldAdvisor?
+// --no-advisor: the plain shield and throw rules, for comparison.
+var advisor: BattleAdvisor?
 if !CommandLine.arguments.contains("--no-advisor"), let gm = try? JSONDecoder().decode(GameMasterFile.self, from: Data(contentsOf: gamemaster)),
    let rankings = try? JSONDecoder().decode([RankingEntry].self, from: Data(contentsOf: resources.appending(path: "seed_rankings_\(cap).json"))) {
     let pokemonById = Dictionary(gm.pokemon.map { ($0.speciesId, $0) }, uniquingKeysWith: { a, _ in a })
@@ -56,14 +56,18 @@ if !CommandLine.arguments.contains("--no-advisor"), let gm = try? JSONDecoder().
         }
     } else {
         var names: [String] = [], labels: Set<String> = [], headerNames: [String: Int] = [:]
+        // The button labels seen while each name was out (the header can lag a switch, so counts decide).
+        var labelsBy: [String: [String: Int]] = [:], current: String?
         for line in readingsText.split(separator: "\n") {
             guard let json = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                   let snapshot = json["snapshot"] as? [String: Any] else { continue }
             for m in ((snapshot["partyScreen"] as? [String: Any])?["members"] as? [[String: Any]]) ?? [] {
                 if let name = m["name"] as? String, !names.contains(name) { names.append(name) }
             }
-            for m in (snapshot["chargedMoves"] as? [[String: Any]]) ?? [] { if let name = m["name"] as? String { labels.insert(name) } }
-            if let name = snapshot["myName"] as? String { headerNames[name, default: 0] += 1 }
+            if let name = snapshot["myName"] as? String { headerNames[name, default: 0] += 1; current = name }
+            for m in (snapshot["chargedMoves"] as? [[String: Any]]) ?? [] {
+                if let name = m["name"] as? String { labels.insert(name); if let current { labelsBy[current, default: [:]][name, default: 0] += 1 } }
+            }
         }
         // No party screen (a rematch): the names the header showed often enough.
         if names.isEmpty { names = headerNames.filter { $0.value >= 20 }.sorted { $0.value > $1.value }.map(\.key) }
@@ -72,7 +76,16 @@ if !CommandLine.arguments.contains("--no-advisor"), let gm = try? JSONDecoder().
             let key = OpponentCatalog.key(name)
             guard key.count >= 4, let species = byKey[key] ?? byKey.filter({ $0.key.hasPrefix(key) && entries[$0.value.speciesId] != nil })
                 .min(by: { $0.key.count < $1.key.count })?.value else { continue }
-            let charged = species.chargedMoves.filter { id in movesById[id].map { m in labels.contains { EnergyTracker.sameMove($0, m.name) } } ?? false }
+            // Its two charged moves seen most while it was out (any seen, when it never was).
+            let seen = labelsBy.filter { SwitchTracker.matches($0.key, name) }.values.reduce(into: [String: Int]()) { $0.merge($1, uniquingKeysWith: +) }
+            func count(_ id: String) -> Int {
+                guard let m = movesById[id] else { return 0 }
+                return seen.filter { EnergyTracker.sameMove($0.key, m.name) }.values.reduce(0, +)
+            }
+            var charged = species.chargedMoves.filter { count($0) > 0 }.sorted { count($0) > count($1) }.prefix(2).map { $0 }
+            if charged.isEmpty {
+                charged = species.chargedMoves.filter { id in movesById[id].map { m in labels.contains { EnergyTracker.sameMove($0, m.name) } } ?? false }
+            }
             guard let fast = entries[species.speciesId]?.moveset.first ?? species.fastMoves.first, !charged.isEmpty,
                   !members.contains(where: { $0.speciesId == species.speciesId }) else { continue }
             members.append((species.speciesId, fast, charged))
@@ -87,12 +100,12 @@ if !CommandLine.arguments.contains("--no-advisor"), let gm = try? JSONDecoder().
         return (b, species.speciesName)
     }
     if !team.isEmpty {
-        advisor = ShieldAdvisor(team: team, pokemon: gm.pokemon, rankings: rankings, moves: gm.moves, cpCap: cap)
+        advisor = BattleAdvisor(team: team, pokemon: gm.pokemon, rankings: rankings, moves: gm.moves, cpCap: cap)
         print("Shield advisor team: " + team.map { "\($0.speciesName) (\($0.battler.chargedMoves.map(\.name).joined(separator: ", ")))" }.joined(separator: "; "))
     }
 }
 if rescore {
-    do { print(try BattleReplay.rescore(folder, chargedMoveCosts: costs, chargedMovePowers: powers, catalog: catalog, shieldAdvisor: advisor, rereadButtons: rereadButtons,
+    do { print(try BattleReplay.rescore(folder, chargedMoveCosts: costs, chargedMovePowers: powers, catalog: catalog, advisor: advisor, rereadButtons: rereadButtons,
                                         rereadHP: rereadHP, videoTaps: videoTaps, noTaps: noTaps)) } catch { print("error: \(error)") }
     exit(0)
 }
