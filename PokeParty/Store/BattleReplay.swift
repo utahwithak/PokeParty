@@ -84,7 +84,11 @@ nonisolated enum BattleReplay {
 
     /// Replays `folder`, reporting progress (0…1) as it goes. Throws on
     /// cancellation, leaving whatever was written so far.
-    static func run(_ folder: URL, onFrame: @Sendable (LiveFrame) -> Void) throws -> Summary {
+    ///
+    /// `chargedMoveCosts` (energy by move name, see `EnergyTracker.costs`) lets the energy
+    /// check turn button fills into energy; without it only fills and ready rings are scored.
+    static func run(_ folder: URL, chargedMoveCosts: [String: Int] = [:],
+                    onFrame: @Sendable (LiveFrame) -> Void) throws -> Summary {
         let decoder = JSONDecoder()
         let entries = try String(contentsOf: folder.appending(path: "frames.jsonl"), encoding: .utf8)
             .split(separator: "\n")
@@ -106,6 +110,8 @@ nonisolated enum BattleReplay {
         var tally = Tally()
         var switches = SwitchCheck()
         var shields = ShieldCheck()
+        var energy = EnergyCheck(costs: chargedMoveCosts)
+        var shadow = ShadowBattler(costs: chargedMoveCosts)
         let clicks = ((try? String(contentsOf: folder.appending(path: "clicks.jsonl"), encoding: .utf8)) ?? "")
             .split(separator: "\n")
             .compactMap { try? decoder.decode(ClickEntry.self, from: Data($0.utf8)) }
@@ -125,6 +131,11 @@ nonisolated enum BattleReplay {
             for note in switches.tracker.takeNotes() { live.event("switch: \(note)", at: current.t) }
             shields.tracker.apply(snapshot, at: current.t)
             for note in shields.tracker.takeNotes() { live.event("shield: \(note)", at: current.t) }
+            energy.apply(snapshot, at: current.t)
+            for note in energy.tracker.takeNotes() { live.event("energy: \(note)", at: current.t) }
+            let calls = shadow.calls.count
+            shadow.apply(snapshot, at: current.t)
+            for call in shadow.calls[calls...] { live.event("shadow: would \(call.intended)", at: current.t) }
         }
         reader.onReading = { reading, icons, _ in
             guard let reading else { return }
@@ -158,6 +169,8 @@ nonisolated enum BattleReplay {
                 let y = (click.y * Double(frame.height) - screen.minY) / screen.height
                 switches.click(x: x, y: y, at: click.t)
                 shields.click(x: x, y: y, at: click.t)
+                energy.click(x: x, y: y, at: click.t)
+                shadow.click(x: x, y: y, at: click.t)
             }
             let panel = reader.process(buffer, now: entry.t)
             let header = reader.lastBattleSeen == entry.t
@@ -177,10 +190,98 @@ nonisolated enum BattleReplay {
 
         let elapsed = ProcessInfo.processInfo.systemUptime - started
         switches.finish()
+        energy.finish()
         let text = tally.report(frames: processed, of: entries.count, elapsed: elapsed) + switches.report() + shields.report()
+            + energy.report() + shadow.report()
             + "\nScreen crop (bezel in pixels):\n" + (cropper.summary.isEmpty ? "  none found" : cropper.summary) + "\n"
         try? text.write(to: folder.appending(path: "replay-summary.txt"), atomically: true, encoding: .utf8)
         return Summary(text: text, frames: processed)
+    }
+
+    /// Re-runs only the trackers' checks (switches, shields, energy) over the snapshots a previous
+    /// `run` saved in readings.jsonl — seconds instead of minutes, for tuning a tracker without
+    /// re-reading the frames. Returns the checks' part of the summary. With `rereadButtons` the
+    /// charged-move buttons are read again on every battle frame (no OCR, still quick), so a change
+    /// to `ChargedButtonReader` can be scored the same way.
+    static func rescore(_ folder: URL, chargedMoveCosts: [String: Int] = [:], rereadButtons: Bool = false) throws -> String {
+        struct SavedLine: Decodable {
+            var i: Int
+            var t: Double
+            var kind: String
+            var header: Bool?
+            var snapshot: BattleSnapshot?
+        }
+        let decoder = JSONDecoder()
+        let entries = try String(contentsOf: folder.appending(path: "frames.jsonl"), encoding: .utf8)
+            .split(separator: "\n")
+            .compactMap { try? decoder.decode(FrameEntry.self, from: Data($0.utf8)) }
+        guard !entries.isEmpty else { throw ReplayError.noFrames }
+        let saved = try String(contentsOf: folder.appending(path: "readings.jsonl"), encoding: .utf8)
+            .split(separator: "\n")
+            .compactMap { try? decoder.decode(SavedLine.self, from: Data($0.utf8)) }
+        let clicks = ((try? String(contentsOf: folder.appending(path: "clicks.jsonl"), encoding: .utf8)) ?? "")
+            .split(separator: "\n")
+            .compactMap { try? decoder.decode(ClickEntry.self, from: Data($0.utf8)) }
+            .filter { $0.kind == "down" }
+
+        // The phone's screen in the window: the cropper settles over a spread of frames.
+        let source = (try? JSONSerialization.jsonObject(with: Data(contentsOf: folder.appending(path: "session.json"))) as? [String: Any])?["source"] as? String
+        let cropper = ScreenCropper(style: source == "Device Hub" ? .deviceFrame : .uniformBezel)
+        var size = (w: 0.0, h: 0.0), rect: CGRect?
+        for entry in stride(from: 0, to: entries.count, by: max(1, entries.count / 25)).map({ entries[$0] }) {
+            guard let frame = loadImage(folder.appending(path: entry.file)) else { continue }
+            size = (Double(frame.width), Double(frame.height))
+            rect = cropper.screenRect(in: frame) ?? rect
+        }
+        let screen = rect ?? CGRect(x: 0, y: 0, width: size.w, height: size.h)
+
+        var switches = SwitchCheck(), shields = ShieldCheck(), energy = EnergyCheck(costs: chargedMoveCosts)
+        var shadow = ShadowBattler(costs: chargedMoveCosts)
+        var nextClick = 0
+        let files = Dictionary(entries.map { ($0.i, $0.file) }, uniquingKeysWith: { a, _ in a })
+        var labels: [MoveLabel] = []
+        for line in saved {
+            let t = line.t
+            // A battle frame: read the buttons again where the names are (as `BattleFrameReader` does).
+            if rereadButtons, line.kind == "frame" {
+                guard line.header == true, !labels.isEmpty, let file = files[line.i],
+                      let frame = loadImage(folder.appending(path: file)),
+                      let buffer = BattleFrameReader.pixelBuffer(from: frame.cropping(to: screen) ?? frame) else { continue }
+                var snapshot = BattleSnapshot(myIcons: [])
+                snapshot.chargedButtons = ChargedButtonReader.read(buffer, centres: labels.map { ($0.slot, $0.buttonX) })
+                    .map { ChargedButton(slot: $0.slot, fill: ($0.fill * 50).rounded() / 50, ready: $0.ready) }
+                energy.apply(snapshot, at: t)
+                shadow.apply(snapshot, at: t)
+                continue
+            }
+            guard var snapshot = line.snapshot else { continue }
+            // Readings saved before a change to the name filter may hold lines it now drops.
+            if let moves = snapshot.chargedMoves {
+                let kept = moves.filter { MoveLabel.isMoveName($0.name) }
+                if kept.isEmpty, !moves.isEmpty { snapshot.chargedMoves = nil } else { snapshot.chargedMoves = kept; labels = kept }
+            }
+            while nextClick < clicks.count, clicks[nextClick].t <= t {
+                let click = clicks[nextClick]
+                nextClick += 1
+                let x = (click.x * size.w - screen.minX) / screen.width
+                let y = (click.y * size.h - screen.minY) / screen.height
+                switches.click(x: x, y: y, at: click.t)
+                shields.click(x: x, y: y, at: click.t)
+                energy.click(x: x, y: y, at: click.t)
+                shadow.click(x: x, y: y, at: click.t)
+            }
+            switches.apply(snapshot, at: t)
+            _ = switches.tracker.takeNotes()
+            shields.tracker.apply(snapshot, at: t)
+            _ = shields.tracker.takeNotes()
+            if rereadButtons { snapshot.chargedButtons = nil }
+            energy.apply(snapshot, at: t)
+            _ = energy.tracker.takeNotes()
+            shadow.apply(snapshot, at: t)
+        }
+        switches.finish()
+        energy.finish()
+        return switches.report() + shields.report() + energy.report() + shadow.report()
     }
 
     private static func loadImage(_ url: URL) -> CGImage? {
@@ -420,6 +521,184 @@ nonisolated enum BattleReplay {
                            + "banner→offer \(delays)\(taps)", lines)
                 + section("Our shield drops with no prompt", tracker.unexplainedDrops.map { BattleReplay.format($0) })
                 + section("Opponent shields used", tracker.opponentShieldsUsed.map { BattleReplay.format($0) })
+                + "\n"
+        }
+    }
+
+    /// Runs `EnergyTracker` beside the readers and checks it against the recorded clicks. Players spam
+    /// taps on a charged button while charging (a tap anywhere is a fast move), so the move goes off at the
+    /// first tap after it's ready: a tap the tracker calls ready must be followed by the buttons hiding
+    /// for our throw, and one it calls not ready by nothing. Also compares the energy before and after
+    /// each hide (our throw: down by the cost; theirs: unchanged).
+    private struct EnergyCheck {
+        var tracker: EnergyTracker
+        private var open: [Tap] = []
+        private var taps: [Tap] = []
+        private var hides: [Hide] = []
+        /// A hide waiting for the energy to be read again after the buttons are back.
+        private var pendingHide: Int?
+        /// A hide that looks like our throw, until it's clear it wasn't the opponent's.
+        private var pendingThrow: Int?
+
+        struct Tap {
+            var t: Double
+            var slot: Int
+            var move: String
+            var cost: Int?
+            /// The tracker's calls at the tap: the ready ring, and enough energy.
+            var ready: Bool
+            var charged: Bool
+            var energy: Double?
+            var fill: Double?
+            var outcome: Outcome?
+        }
+
+        enum Outcome { case threw, theirThrow, nothing, unclear }
+
+        struct Hide {
+            var t: Double
+            /// The moves on the buttons, to check the same Pokémon is out when they're back.
+            var moves: [String]
+            var energyBefore: Double?
+            /// Every button was full: the energy before was at least `energyBefore`.
+            var beforeIsFloor = false
+            /// The tap that threw, if it was ours.
+            var tap: Tap?
+            var theirs = false
+            var energyAfter: Double?
+        }
+
+        /// The buttons go 0.3–1.4 s after the tap that throws (the button stays swollen ~0.5 s, then the
+        /// text pass needs a few frames to see the names go), so the throw is a tap at least `minDelay`
+        /// before the hide and no more than `maxDelay`.
+        static let minDelay = 0.3
+        static let maxDelay = 1.5
+        /// Taps this soon before the throwing one, or after it, may have been it instead (taps come every
+        /// ~0.17 s): they aren't scored.
+        static let unclearBefore = 0.5
+        /// A shield prompt this soon after the hide means it was the opponent's move.
+        static let theirWindow = 3.0
+
+        init(costs: [String: Int]) {
+            tracker = EnergyTracker(costs: costs)
+        }
+
+        mutating func click(x: Double, y: Double, at t: Double) {
+            guard tracker.showing(at: t) else { return }
+            // Within a ready (swollen) button's radius of its centre: 0.0975 of the width, ~0.045 of the height.
+            guard abs(y - ChargedButtonReader.centreY) < 0.045,
+                  let move = tracker.moves.min(by: { abs($0.x - x) < abs($1.x - x) }),
+                  abs(move.x - x) < 0.0975 else { return }
+            open.append(Tap(t: t, slot: move.slot, move: move.name, cost: move.cost, ready: tracker.isReady(move.slot),
+                            charged: tracker.isCharged(move.slot), energy: tracker.energy, fill: tracker.fill[move.slot]))
+        }
+
+        mutating func apply(_ s: BattleSnapshot, at t: Double) {
+            // The energy before only counts if this showing of the buttons measured it (not one carried over).
+            let wasShowing = !tracker.moves.isEmpty, floorOnly = tracker.energyIsLowerBound
+            let before = tracker.estimatedAt == nil ? nil : tracker.energy
+            let movesBefore = tracker.moves.map(\.name)
+            tracker.apply(s, at: t)
+            if wasShowing, tracker.moves.isEmpty {
+                var hide = Hide(t: t, moves: movesBefore, energyBefore: before, beforeIsFloor: floorOnly)
+                // Which tap threw can't be told exactly: the first in the window on a ringed button, else the last.
+                let window = open.filter { t - $0.t >= Self.minDelay && t - $0.t <= Self.maxDelay }
+                let thrower = window.first(where: \.ready) ?? window.last
+                for var tap in open {
+                    if let thrower, tap.t == thrower.t { tap.outcome = .threw; hide.tap = tap }
+                    else if let thrower, tap.t > thrower.t || thrower.t - tap.t < Self.unclearBefore { tap.outcome = .unclear }
+                    else { tap.outcome = .nothing }
+                    taps.append(tap)
+                }
+                open = []
+                hides.append(hide)
+                pendingHide = hides.count - 1
+                if hide.tap != nil { pendingThrow = hides.count - 1 }
+            }
+            // Our throw, as the bot would know it: once it's clear it wasn't theirs (no shield prompt
+            // in time, or the buttons are back), take its cost off.
+            if let i = pendingThrow, hides[i].theirs { pendingThrow = nil }
+            if let i = pendingThrow, t - hides[i].t > Self.theirWindow || !tracker.moves.isEmpty, let tap = hides[i].tap {
+                tracker.noteThrow(slot: tap.slot)
+                pendingThrow = nil
+            }
+            if let prompt = s.shieldPrompt, prompt == .incoming || prompt == .offer || prompt == .noneLeft,
+               let last = hides.indices.last, t - hides[last].t <= Self.theirWindow, !hides[last].theirs {
+                hides[last].theirs = true
+                if let tap = hides[last].tap, let i = taps.lastIndex(where: { $0.t == tap.t }) { taps[i].outcome = .theirThrow }
+            }
+            // The first estimate once the buttons are back, if the same Pokémon (same moves) is still out.
+            if let i = pendingHide, tracker.estimatedAt != nil {
+                let same = tracker.moves.allSatisfy { move in hides[i].moves.contains { EnergyTracker.sameMove($0, move.name) } }
+                if same { hides[i].energyAfter = tracker.energy }
+                pendingHide = nil
+            }
+            let stale = open.filter { t - $0.t > Self.maxDelay }
+            open.removeAll { t - $0.t > Self.maxDelay }
+            taps += stale.map { var tap = $0; tap.outcome = .nothing; return tap }
+        }
+
+        mutating func finish() {
+            taps += open.map { var tap = $0; tap.outcome = .nothing; return tap }
+            open = []
+        }
+
+        func report() -> String {
+            func e(_ v: Double?) -> String { v.map { String(format: "%.0f", $0) } ?? "?" }
+            let scored = taps.filter { $0.outcome == .threw || $0.outcome == .nothing }.sorted { $0.t < $1.t }
+            func line(_ tap: Tap) -> String {
+                "\(BattleReplay.format(tap.t)) \(tap.move) (\(tap.cost.map(String.init) ?? "?")): energy \(e(tap.energy))"
+                    + (tap.fill.map { String(format: ", fill %.2f", $0) } ?? "")
+            }
+            func counts(_ call: (Tap) -> Bool, _ name: String) -> (String, [Tap], [Tap]) {
+                let yesThrew = scored.filter { call($0) && $0.outcome == .threw }.count
+                let yesNothing = scored.filter { call($0) && $0.outcome == .nothing }
+                let noThrew = scored.filter { !call($0) && $0.outcome == .threw }
+                let noNothing = scored.filter { !call($0) && $0.outcome == .nothing }.count
+                return ("\(name): \(yesThrew) yes → threw, \(noNothing) no → nothing, \(yesNothing.count) yes but nothing, \(noThrew.count) no but threw",
+                        yesNothing, noThrew)
+            }
+            let ready = counts(\.ready, "Ready (ring)"), charged = counts(\.charged, "Charged (energy)")
+            // How long before each throw the energy said it was enough.
+            var leads: [String] = []
+            for hide in hides {
+                guard let tap = hide.tap, !hide.theirs else { continue }
+                let same = scored.filter { $0.slot == tap.slot && $0.t <= tap.t && tap.t - $0.t < 20 }.reversed()
+                var first = tap.t
+                for other in same { if other.charged { first = other.t } else { break } }
+                leads.append(String(format: "%.1f", tap.t - first))
+            }
+            var offs: [Double] = []
+            let hideLines = hides.map { hide -> String in
+                var parts = [BattleReplay.format(hide.t)]
+                if hide.theirs { parts.append("their throw") }
+                else if let tap = hide.tap { parts.append("our \(tap.move)\(tap.ready ? "" : " (not ringed)")") }
+                else { parts.append("no tap (switch / faint / missed)") }
+                parts.append("energy \(hide.beforeIsFloor ? "≥" : "")\(e(hide.energyBefore)) → \(e(hide.energyAfter))")
+                if let before = hide.energyBefore, let after = hide.energyAfter, !hide.beforeIsFloor {
+                    let expected = hide.theirs ? before : (hide.tap?.cost).map { max(0, before - Double($0)) }
+                    if let expected {
+                        parts.append(String(format: "expected %.0f, off by %+.0f", expected, after - expected))
+                        offs.append(after - expected)
+                    }
+                }
+                return parts.joined(separator: " · ")
+            }
+            func section(_ title: String, _ items: [String]) -> String {
+                "\n\(title) (\(items.count)):\n" + (items.isEmpty ? "  —" : items.map { "  " + $0 }.joined(separator: "\n"))
+            }
+            let unclear = taps.filter { $0.outcome == .unclear }.count, theirs = taps.filter { $0.outcome == .theirThrow }.count
+            let meanOff = offs.isEmpty ? "—" : String(format: "%+.1f (|mean| %.1f)", offs.reduce(0, +) / Double(offs.count),
+                                                      offs.map(abs).reduce(0, +) / Double(offs.count))
+            return "\nCharged-button taps (\(scored.count) scored; \(unclear) next to a throw and \(theirs) beside theirs not scored):\n"
+                + "  \(ready.0)\n  \(charged.0)\n"
+                + "Charged before each throw by (s): \(leads.isEmpty ? "—" : leads.joined(separator: ", "))\n"
+                + "Energy after a hide vs expected (not counting full buttons before): \(meanOff)"
+                + section("Ringed but nothing", ready.1.map(line))
+                + section("Threw without the ring", ready.2.map(line))
+                + section("Charged but nothing", charged.1.map(line))
+                + section("Threw while not charged", charged.2.map(line))
+                + section("Buttons hidden", hideLines)
                 + "\n"
         }
     }

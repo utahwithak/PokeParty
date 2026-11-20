@@ -49,6 +49,10 @@ struct BattleRecorderView: View {
             .pickerStyle(.segmented)
             .disabled(model.isRecording)
 
+            Toggle("Shadow mode: show what the bot would do", isOn: $model.shadowMode)
+                .disabled(model.isRecording)
+                .help("Reads the battle live while recording and logs the bot's call beside yours at each choice. Nothing is tapped.")
+
             Button {
                 if model.isRecording { model.stop() } else { model.start() }
             } label: {
@@ -66,6 +70,10 @@ struct BattleRecorderView: View {
                     .font(.callout.monospacedDigit())
             }
 
+            if model.isRecording, model.shadowMode {
+                shadowPanel
+            }
+
             if let error = model.errorMessage {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
@@ -77,6 +85,22 @@ struct BattleRecorderView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var shadowPanel: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(model.shadowIntent ?? "Fast moves")
+                .font(.title2.bold())
+                .foregroundStyle(model.shadowIntent == nil ? .secondary : .primary)
+            ForEach(Array(model.shadowCalls.prefix(6).enumerated()), id: \.offset) { _, call in
+                Text(call.line)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(call.agrees == false ? .orange : .secondary)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary, in: .rect(cornerRadius: 8))
     }
 
     private var sessionList: some View {

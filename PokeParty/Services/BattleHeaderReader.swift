@@ -193,8 +193,26 @@ nonisolated struct MoveLabel: Codable, Equatable, Sendable {
     /// How far across the screen the label was (0 left … 1 right).
     var x: Double
 
-    /// Which button: 0 for the left one, 1 for the right.
-    var slot: Int { x < 0.5 ? 0 : 1 }
+    /// Which button: 0 for the left one (or the only one, centred, for a Pokémon with one
+    /// charged move), 1 for the right.
+    var slot: Int { x > 0.6 ? 1 : 0 }
+
+    /// Where its button's centre is across the screen: buttons sit at fixed spots
+    /// (0.31 / 0.69, or 0.5 alone), so the label's OCR jitter is snapped away.
+    var buttonX: Double { x < 0.4 ? 0.31 : (x > 0.6 ? 0.69 : 0.5) }
+
+    /// Whether an OCR line in the button band looks like a move name: names are in capitals
+    /// (the forced-switch prompt's Pokémon names and question aren't), and a garbled
+    /// "SUPER EFFECTIVE" that the effect parser missed, "NOT NOW" or a menu's "CANCEL" isn't one.
+    static func isMoveName(_ text: String) -> Bool {
+        let letters = text.filter(\.isLetter)
+        guard letters.count >= 4 else { return false }
+        let upper = letters.filter(\.isUppercase).count
+        let key = letters.uppercased()
+        // Menu buttons in capitals share the band on the screens around a battle.
+        return Double(upper) / Double(letters.count) >= 0.7 && !key.contains("EFFECTIVE")
+            && !["NOTNOW", "CANCEL", "DONE"].contains(key)
+    }
 }
 
 // MARK: - Battle start
@@ -506,10 +524,8 @@ nonisolated final class BattleTextReader {
             flashY: aboveButtons.first { EffectivenessFlash.parse([$0.text]) != nil }?.y,
             moveEffects: moveEffects,
             moveNames: lines.filter {
-                $0.y >= 0.92 && $0.y <= 0.985 && EffectivenessFlash.parse([$0.text]) == nil
-                    && $0.text.filter(\.isLetter).count >= 4
-                    // The shield prompt's "NOT NOW" sits in the same band.
-                    && $0.text.uppercased().filter(\.isLetter) != "NOTNOW"
+                // Other text shares the band ("NOT NOW", the forced prompt's names): see `isMoveName`.
+                $0.y >= 0.92 && $0.y <= 0.985 && EffectivenessFlash.parse([$0.text]) == nil && MoveLabel.isMoveName($0.text)
             }.map { MoveLabel(name: $0.text, x: $0.x ?? 0.5) }.sorted { $0.x < $1.x },
             go: BattleStartText.isGo(lines),
             switchPrompt: SwitchPromptText.parse(lines),

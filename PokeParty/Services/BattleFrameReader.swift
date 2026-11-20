@@ -106,6 +106,7 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
     /// When a "BLOCKED!" label was last on screen (a shield was used).
     private var lastBlockedSeen: TimeInterval = -100
     private var lastMoveNames: [String] = []
+    private var lastMoveLabels: [MoveLabel] = []
     private var passesWithoutMoveNames = 0
     private var lastPrompt: SwitchPrompt?
     private var passesWithoutPrompt = 0
@@ -290,10 +291,11 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
             func hundredths(_ v: Double) -> Double { (v * 100).rounded() / 100 }
             func fiftieths(_ v: Double) -> Double { (v * 50).rounded() / 50 }
             snapshot.hpBars = timed("hpBars") { HPBarReader.read(pixelBuffer).map { HPBar(x: hundredths($0.x), y: hundredths($0.y), fill: fiftieths($0.fill)) } }
-            // The buttons only count where the text pass has seen a move name under them.
-            let showing = Set(lastMoveNames.compactMap { $0.first.flatMap { Int(String($0)) } })
+            // The buttons only count where the text pass has seen a move name under them, and sit
+            // where those names are (one charged move has a single centred button).
+            let showing = lastMoveLabels.map { (slot: $0.slot, x: $0.buttonX) }
             snapshot.chargedButtons = showing.isEmpty ? [] : timed("buttons") {
-                ChargedButtonReader.read(pixelBuffer).filter { showing.contains($0.slot) }
+                ChargedButtonReader.read(pixelBuffer, centres: showing)
                     .map { ChargedButton(slot: $0.slot, fill: fiftieths($0.fill), ready: $0.ready) }
             }
             snapshot.switchCards = timed("cards") {
@@ -407,12 +409,14 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
             passesWithoutMoveNames += 1
             if passesWithoutMoveNames == Self.clearMoveEffectsAfter, !lastMoveNames.isEmpty {
                 lastMoveNames = []
+                lastMoveLabels = []
                 chargedMoves = []
             }
         } else {
             passesWithoutMoveNames = 0
             if names != lastMoveNames {
                 lastMoveNames = names
+                lastMoveLabels = text.moveNames
                 chargedMoves = text.moveNames
             }
         }

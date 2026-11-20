@@ -1,0 +1,69 @@
+//
+//  ShadowReader.swift
+//  PokeParty
+//
+//  Live reading for the practice battler's shadow mode: crops each captured
+//  Mirroring / Device Hub frame to the phone's screen and runs it through
+//  `BattleFrameReader` (HUD included) on a queue of its own, dropping frames
+//  while it's busy. Snapshots come back on the main actor, timed on the
+//  system uptime clock (the text pass stamps its own events with it).
+//
+//  Non-App Store builds only, like the recorder.
+//
+
+#if os(macOS) && BETA_SCAN
+
+import CoreGraphics
+import Foundation
+
+nonisolated final class ShadowReader: @unchecked Sendable {
+    /// Each snapshot as it's read, with its uptime.
+    var onSnapshot: @MainActor (BattleSnapshot, TimeInterval) -> Void = { _, _ in }
+
+    private let queue = DispatchQueue(label: "ShadowReader", qos: .userInitiated)
+    private let textQueue = DispatchQueue(label: "ShadowReader.text", qos: .userInitiated)
+    private let reader: BattleFrameReader
+    private let cropper: ScreenCropper
+    private let lock = NSLock()
+    /// Guarded by `lock`.
+    private var busy = false
+    private var screen: (rect: CGRect, size: CGSize)?
+
+    init(deviceHub: Bool) {
+        cropper = ScreenCropper(style: deviceHub ? .deviceFrame : .uniformBezel)
+        reader = BattleFrameReader(textMode: .background(queue: textQueue, callbackQueue: queue))
+        reader.requiresBattleHeaderForOpponent = true
+        reader.noHeaderTextInterval = 0.2
+        reader.readsHUD = true
+        reader.onSnapshot = { [weak self] snapshot in
+            let t = ProcessInfo.processInfo.systemUptime
+            Task { @MainActor [weak self] in self?.onSnapshot(snapshot, t) }
+        }
+    }
+
+    /// Reads `image` (a capture of the whole window) unless the last one is still being read.
+    func submit(_ image: CGImage) {
+        lock.lock()
+        guard !busy else { lock.unlock(); return }
+        busy = true
+        lock.unlock()
+        queue.async { [self, frame = image] in
+            defer { lock.withLock { busy = false } }
+            let rect = cropper.screenRect(in: frame)
+            if let rect { lock.withLock { screen = (rect, CGSize(width: frame.width, height: frame.height)) } }
+            let cropped = rect.flatMap { frame.cropping(to: $0) } ?? frame
+            guard let buffer = BattleFrameReader.pixelBuffer(from: cropped) else { return }
+            reader.process(buffer, now: ProcessInfo.processInfo.systemUptime)
+        }
+    }
+
+    /// A point given as fractions of the window, moved onto the phone's screen (nil until a frame
+    /// has shown where the screen is).
+    func screenPoint(windowX x: Double, y: Double) -> (x: Double, y: Double)? {
+        guard let screen = lock.withLock({ screen }) else { return nil }
+        return ((x * screen.size.width - screen.rect.minX) / screen.rect.width,
+                (y * screen.size.height - screen.rect.minY) / screen.rect.height)
+    }
+}
+
+#endif

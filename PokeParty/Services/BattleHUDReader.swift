@@ -208,23 +208,32 @@ nonisolated struct ChargedButton: Codable, Equatable, Sendable {
     var slot: Int
     /// How much of the circle is filled with energy (0…1), from the bottom.
     var fill: Double
-    /// The solid white ring: the move can be thrown.
+    /// The move can be thrown: the swollen button's solid white ring, or its name lit white.
     var ready: Bool
 }
 
 nonisolated enum ChargedButtonReader {
     /// Button centres and radii as fractions of the screen's width / height. A button
     /// swells when its move is ready (and gets the white ring), so the radii differ; a
-    /// larger faint halo ring around both is not the button.
-    private static let centresX = [0.31, 0.69]
-    private static let centreY = 0.897
+    /// larger faint halo ring around both is not the button. A Pokémon with one charged
+    /// move has a single button in the middle (x 0.5).
+    static let centresX = [0.31, 0.69]
+    static let centreY = 0.897
     private static let idleRadius = 0.0725
     private static let readyRadius = 0.0975
+    /// The move's name under each button (rows, and half its width around the button's x), and how
+    /// many white pixels in it (on a 648-pixel-wide screen) mean it's lit.
+    private static let labelBand = 0.94...0.985
+    private static let labelHalfWidth = 0.13
+    private static let labelLitPixels = 40.0
 
-    /// Both buttons' fill and ready state. This can't tell whether the buttons are showing
-    /// at all (they hide while a charged move animates), so the caller gates on the move names
-    /// the text pass reads under them. `yShift` moves the row, as `BattleHeaderReader` does for the header.
-    static func read(_ pixelBuffer: CVPixelBuffer, yShift: Double = 0) -> [ChargedButton] {
+    /// The buttons' fill and ready state, for each button given (slot and centre x; both
+    /// standard ones by default). This can't tell whether the buttons are showing at all (they
+    /// hide while a charged move animates), so the caller gates on the move names the text pass
+    /// reads under them, and takes the centres from there. `yShift` moves the row, as
+    /// `BattleHeaderReader` does for the header.
+    static func read(_ pixelBuffer: CVPixelBuffer, centres: [(slot: Int, x: Double)] = centresX.enumerated().map { ($0.offset, $0.element) },
+                     yShift: Double = 0) -> [ChargedButton] {
         guard CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA else { return [] }
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
@@ -244,7 +253,7 @@ nonisolated enum ChargedButtonReader {
         func luminance(_ c: (r: Int, g: Int, b: Int)) -> Int { (c.r * 3 + c.g * 6 + c.b) / 10 }
 
         var buttons: [ChargedButton] = []
-        for (slot, fraction) in centresX.enumerated() {
+        for (slot, fraction) in centres {
             let cx = fraction * Double(w)
 
             /// The brightest pixel across the swollen ring's width at an angle — the white ring.
@@ -260,44 +269,61 @@ nonisolated enum ChargedButtonReader {
             // Ready: a solid white ring all the way round.
             let around = (0..<24).compactMap { whiteRing(at: Double($0) / 24 * 2 * .pi) }
             let white = around.filter { min($0.r, $0.g, $0.b) >= 225 }.count
-            let ready = around.count >= 20 && Double(white) / Double(around.count) >= 0.7
+            let ringed = around.count >= 20 && Double(white) / Double(around.count) >= 0.7
+            // Or: the move's name under the button turns from dim grey to white (and the swollen button's
+            // rim reaches down into its band). The ring is often broken by the throw prompt's glow and
+            // swipe trails; the name rarely is.
+            var lit = 0
+            for y in Int((labelBand.lowerBound + yShift) * Double(h))..<min(h, Int((labelBand.upperBound + yShift) * Double(h))) {
+                for x in max(0, Int((fraction - labelHalfWidth) * Double(w)))..<min(w, Int((fraction + labelHalfWidth) * Double(w))) {
+                    guard let c = pixel(Double(x), Double(y)) else { continue }
+                    if min(c.r, c.g, c.b) >= 235 { lit += 1 }
+                }
+            }
+            let ready = ringed || Double(lit) >= labelLitPixels * Double(w) / 648
 
             buttons.append(ChargedButton(slot: slot, fill: ready ? 1 : fillLevel(cx: cx, cy: cy, r: idle, pixel: pixel), ready: ready))
         }
         return buttons
     }
 
-    /// How full the circle is. Walks two vertical chords either side of the move's icon;
-    /// along each, the fill's top edge is the biggest step from dark (empty) down to
-    /// bright (filled). No clear step means all one or the other.
+    /// How full the circle is. The fill's top is a straight horizontal edge right across the
+    /// button, brighter below than above; the button's face is translucent, so what's behind it
+    /// (a Pokémon, swipe trails, the tap indicator's rings) makes edges too, but not ones that line
+    /// up across the whole circle. So each row is scored by how many columns step up in brightness
+    /// across it, and the best-supported row is the fill's top. No such row: empty, or full —
+    /// a full button is a solid disc of the move's colour, clearly brighter than the scene around it.
     private static func fillLevel(cx: Double, cy: Double, r: Double,
                                   pixel: (Double, Double) -> (r: Int, g: Int, b: Int)?) -> Double {
-        var levels: [Double] = []
-        for dx in [-0.55 * r, 0.55 * r] {
-            let half = (r * r - dx * dx).squareRoot() * 0.9
-            let ys = Array(stride(from: cy - half, through: cy + half, by: 1.0))
-            let lums = ys.compactMap { y in pixel(cx + dx, y).map { ($0.r * 3 + $0.g * 6 + $0.b) / 10 } }
-            guard lums.count >= 20 else { continue }
-
-            // Best split into a darker top and a brighter bottom.
-            var prefix = [0]
-            for l in lums { prefix.append(prefix.last! + l) }
-            var bestStep = 0.0, bestSplit = 0
-            for split in 4..<(lums.count - 4) {
-                let above = Double(prefix[split]) / Double(split)
-                let below = Double(prefix[lums.count] - prefix[split]) / Double(lums.count - split)
-                if below - above > bestStep { bestStep = below - above; bestSplit = split }
+        func luminance(_ x: Double, _ y: Double) -> Int? { pixel(x, y).map { ($0.r * 3 + $0.g * 6 + $0.b) / 10 } }
+        let columns = stride(from: -0.8, through: 0.8, by: 0.2).map { $0 * r }
+        let gap = max(2.0, r * 0.05)
+        var best = (support: 0.0, y: cy + r)
+        for y in stride(from: cy - r * 0.92, through: cy + r * 0.92, by: 1.0) {
+            // Only the columns inside the circle at this height (and clear of its rim).
+            let halfWidth = (r * r - (y - cy) * (y - cy)).squareRoot() * 0.85
+            let inside = columns.filter { abs($0) <= halfWidth }
+            guard inside.count >= 3 else { continue }
+            var steps = 0
+            for dx in inside {
+                guard let above = luminance(cx + dx, y - gap), let below = luminance(cx + dx, y + gap) else { continue }
+                if below - above >= 20 { steps += 1 }
             }
-            if bestStep >= 40 {
-                // The circle's bottom is at cy + r; the chord's last sample is `half` below the centre.
-                let fillTop = (cy - half) + Double(bestSplit)
-                levels.append(min(1, max(0, (cy + r - fillTop) / (2 * r))))
-            } else {
-                levels.append(Double(prefix[lums.count]) / Double(lums.count) > 85 ? 1 : 0)
-            }
+            let support = Double(steps) / Double(inside.count)
+            if support > best.support { best = (support, y) }
         }
-        guard !levels.isEmpty else { return 0 }
-        return levels.reduce(0, +) / Double(levels.count)
+        guard best.support >= 0.6 else {
+            // Inside: a ring of points between the icon and the rim. Outside: just beyond the rim.
+            let angles = stride(from: 0.0, to: 2 * .pi, by: .pi / 6)
+            let inside = angles.compactMap { luminance(cx + 0.6 * r * cos($0), cy + 0.6 * r * sin($0)) }
+            let outside = angles.compactMap { luminance(cx + 1.25 * r * cos($0), cy + 1.25 * r * sin($0)) }
+            guard inside.count >= 8, outside.count >= 8 else { return 0 }
+            // The tap indicator's rings and the button's halo light up parts of the outside, and the icon
+            // or a swipe parts of the inside: compare the inside's median with the outside's darker quarter.
+            let inner = inside.sorted(), outer = outside.sorted()
+            return inner[inner.count / 2] - outer[outer.count / 4] >= 30 ? 1 : 0
+        }
+        return min(1, max(0, (cy + r - best.y) / (2 * r)))
     }
 }
 

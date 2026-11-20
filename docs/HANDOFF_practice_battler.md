@@ -1,4 +1,4 @@
-# Practice battler — handoff (2026-11-20)
+# Practice battler — handoff (2026-11-20, updated after the energy module + shadow mode v0)
 
 Read `docs/PLAN_practice_battler.md` first (plan + measured findings: switching, shields, windows/phones). This is
 where things stand and what to do next. Branch: `feature/practice-battler` (nothing committed yet; the diff also carries the
@@ -55,8 +55,51 @@ older uncommitted Gift Sender / coach work that was on `main`).
   (15 s cap). A bot must not re-tap or assume a miss inside that window.
 - Taps during the banner aren't counted (they're fast-move taps where the icon will be).
 
+## Energy module (2026-11-20)
+- **Buttons**: one charged move ⇒ a single button **centred at x 0.5** (the reader sampled 0.31, so single-move Pokémon read
+  garbage before). Centres now come from the move-name labels (`MoveLabel.buttonX` snaps to 0.31 / 0.5 / 0.69;
+  `slot` is 0 unless x > 0.6). Move names must be in capitals (`MoveLabel.isMoveName`): drops the forced prompt's names,
+  garbled "SUPER EFFECTIVE", "NOT NOW", "CANCEL", "DONE".
+- **Fill** (`ChargedButtonReader.fillLevel`): the fill's top is a straight horizontal edge, so each row is scored by how many of
+  9 columns step up in brightness across it; the best-supported row wins. No such row ⇒ empty, or full when the disc's inside is
+  ≥ 30 brighter than the darker quarter of the scene around it. Outliers vs the 5-frame median fell from ~14% to ~4% of readings
+  (`bin/buttons`). Fill is linear in energy: 9-energy plateaus read .24/.46/.68 on a 40-cost button, .18/.34/.50 on a 55.
+- **Ready** = the white ring **or the move name turning white** (≥ 40 white px in its band, y 0.94–0.985, on a 648-px-wide
+  screen). The ring alone missed 12 of 65 throws (glow / swipe trails break it).
+- **A full button isn't ready yet**: it sits full for up to ~1 s before the name lights and the button swells; taps in that
+  gap only fast-move (seen on Keldeo, 20.0–20.7 s of 012920).
+- **EnergyTracker** (Engine/EnergyTracker.swift): per-slot median of the last 5 frames, energy = fill × cost (costs by name,
+  fuzzy), a full button only a floor (dropped when an unfilled cheaper one is beside it), never falls while the buttons show,
+  `isReady` (latched ring/name, until the buttons hide), `isCharged` (energy ≥ cost — up to ~1 s ahead of ready),
+  `energyIsLowerBound` (all buttons full: energy above the dearest cost doesn't show), `noteThrow(slot:)` (caller knows it threw).
+  Energy is kept **per Pokémon by its move set** — the buttons change at a switch at once; the header name lags up to 4 s.
+- **Validated on all 14 sessions** (taps on a charged button; players spam them while charging so the throw is the first
+  tap after ready): **ready 65/65 at the throw, 0 false in 320 taps that did nothing**. Energy after a hide vs expected
+  (our throw: −cost; theirs: unchanged) +7 on average ≈ one fast move landing before the first re-read; bigger gaps are fast
+  moves landing on frames with no header. Which tap threw is ambiguous within ~0.5 s (the buttons go 0.3–1.4 s after it).
+- Opponent energy is not done (needs their fast move; `TempoTracker` is only the switch timer).
+
+## Shadow mode v0 (2026-11-20)
+- **ShadowBattler** (Engine/ShadowBattler.swift): owns the three trackers, decides at each choice and logs a `Call` with what
+  the human did (charge: tap on a ready button; shield: icon / NOT NOW / nothing; forced switch: the option tapped).
+  Policy is the plan's dumb bot (cheapest ready move at once, shield while shields last, first option after a faint) —
+  `decideThrow` / `decideShield` / `decidePick` are where `ShieldPolicyNet` / `BattleCoach` go next.
+- Runs in replays (summary section "Shadow calls") and **live**: Battle Recorder → "Shadow mode" toggle. `ShadowReader`
+  (Store/ShadowReader.swift) reads each captured frame on its own queue (drops frames while busy); the panel shows the
+  current intent and the latest calls; `shadow.txt` is saved in the session folder. **Built, never run live.**
+- Over the 14 recordings (dumb policy vs the human): charge 87 calls — the human threw 68 (42 the same move, 26 the other one,
+  usually the dearer, e.g. Rock Slide over Body Slam) and held 19 until the buttons went; shield 17 of 36 agree (always-shield
+  vs the human's choices); forced switch 4 of 8. The human threw a median ~0.3–1 s after ready when spamming, 1–4 s on the
+  11-19 sessions. Disagreements are policy, not perception: every call lines up with a recorded tap or a hide.
+- Full replays after these changes: switches still 24/24, shields 36/36, ready 65/65 (0 false in 321).
+
 ## Tools
-`tools/practice-battler/build.sh` → `bin/replay <session>` (writes readings.jsonl / replay-summary.txt), `bin/hud`, `bin/view`.
+`tools/practice-battler/build.sh` → `bin/replay <session>` (writes readings.jsonl / replay-summary.txt), `bin/hud`, `bin/view`,
+`bin/buttons <session> [from to]` (re-reads only the charged buttons, prints fills + an outlier score).
+`bin/replay --rescore [--buttons] <session>` re-runs only the trackers / checks / shadow over the saved readings.jsonl
+(and with `--buttons` re-reads the buttons from the frames) — ~1 s instead of ~6 min; use it to tune trackers.
+**Run full replays one at a time**: with two replay processes at once Vision returns no text at all (no error), and the
+readings.jsonl it writes then have no move names / prompts — that silently broke rescoring once.
 Note zsh doesn't word-split unquoted variables: pass frame numbers directly or use `${=VAR}`.
 
 ## Key finding for the switch module (validated on every recorded card tap)
@@ -73,9 +116,11 @@ not start the cooldown (measured, see below).
 ## Next steps (in order)
 1. ~~Party roster reader~~ and 2. ~~SwitchTracker~~ — done, see above. Not yet wired into a live model (shadow mode will).
 3. **Better cooldown/readiness**: measure the clock-wipe angle with a ring of probes per card instead of margins.
-4. ~~Shield module~~ — perception + tracker done (above); the `ShieldPolicyNet` decision comes with shadow mode.
-5. **Energy / charge readiness** from `chargedButtons` (fill, ready) gated by `chargedMoves`; opponent energy via `TempoTracker`.
-6. Then the bot loop: shadow mode first (show intended action beside the human's), then drive.
+4. ~~Shield module~~ — perception + tracker done (above).
+5. ~~Energy / charge readiness~~ — done (above). Opponent energy still open.
+6. **Shadow mode**: v0 built (above). Next: run it live once and compare `shadow.txt` with a replay of the same session;
+   then real decisions — feed the roster + opponent (OpponentStripReader name/CP) into `BattleCoachModel`-style state and use
+   `ShieldPolicyNet` for shields, `BattleCoach` for switches, `ChargeTiming`/bait for throws. Then drive (phase 5).
 
 ## Known weaknesses
 - HP-bar green-fill fallback (used when the outline is hidden by a white Pokémon) can be fooled by green effects; require a bar

@@ -247,6 +247,7 @@ struct ContentView: View {
         case .battleRecorder:
             if entitlements.isUnlocked {
                 BattleRecorderView(model: battleRecorder)
+                    .task(id: store.movesById.count) { battleRecorder.setMoves(store.movesById.values) }
             } else {
                 PaywallView()
             }

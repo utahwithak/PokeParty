@@ -128,6 +128,14 @@ final class BattleRecorderModel {
     /// changed, so a static screen costs nothing.
     var framesPerSecond = 10
 
+    /// Shadow mode (phase 4 of the practice battler): read the battle live while recording and show
+    /// what the bot would do at each choice, beside what you did. Nothing is tapped.
+    var shadowMode = false
+    /// What the shadow battler would do right now ("Throw PSYSHOCK"); nil: fast moves.
+    private(set) var shadowIntent: String?
+    /// Its calls so far this session, newest first.
+    private(set) var shadowCalls: [ShadowBattler.Call] = []
+
     private(set) var isRecording = false
     private(set) var frameCount = 0
     private(set) var clickCount = 0
@@ -142,6 +150,8 @@ final class BattleRecorderModel {
     private(set) var replayFrame: BattleReplay.LiveFrame?
     /// The last replay's summary (also saved as replay-summary.txt in the session).
     private(set) var replaySummary: (session: Session.ID, text: String)?
+    /// Charged-move energy costs by name, for the replay's energy check (see `EnergyTracker.costs`).
+    private var chargedMoveCosts: [String: Int] = [:]
 
     /// The tap-to-screen latency test (see `LatencyProbe`); it uses the window chosen here.
     let probe = LatencyProbeModel()
@@ -150,6 +160,8 @@ final class BattleRecorderModel {
     private var task: Task<Void, Never>?
     private var replayTask: Task<Void, Never>?
     private var clickMonitor: Any?
+    private var shadowReader: ShadowReader?
+    private var shadow: ShadowBattler?
     private var writer: RecordingWriter?
     private var startUptime: TimeInterval = 0
     /// The window's frame in global display coordinates (top-left origin),
@@ -189,6 +201,7 @@ final class BattleRecorderModel {
         self.writer = writer
         startUptime = ProcessInfo.processInfo.systemUptime
         isRecording = true
+        startShadow()
 
         let fps = Int32(framesPerSecond), source = source
         task = Task { [weak self] in
@@ -200,6 +213,7 @@ final class BattleRecorderModel {
                 let frames = try await scanner.startFrameStream(framesPerSecond: fps)
                 for try await image in frames {
                     let t = ProcessInfo.processInfo.systemUptime - startUptime
+                    shadowReader?.submit(image)
                     // The stream keeps only the newest frame, so a slow write
                     // drops frames instead of falling behind.
                     if await writer.write(image, at: t) {
@@ -232,6 +246,12 @@ final class BattleRecorderModel {
         }
     }
 
+    /// Takes the charged moves' costs from the game master, so replays can score energy.
+    func setMoves(_ moves: some Collection<Move>) {
+        chargedMoveCosts = Dictionary(moves.filter { $0.energy > 0 }.map { (EnergyTracker.key($0.name), $0.energy) },
+                                      uniquingKeysWith: { a, _ in a })
+    }
+
     /// Runs `session` back through `BattleFrameReader` (see `BattleReplay`).
     func replay(_ session: Session) {
         guard replaying == nil else { return }
@@ -240,11 +260,11 @@ final class BattleRecorderModel {
         replayFrame = nil
         replaySummary = nil
         errorMessage = nil
-        let folder = session.folder
+        let folder = session.folder, costs = chargedMoveCosts
         replayTask = Task {
             let result = await Task.detached(priority: .userInitiated) {
                 Result {
-                    try BattleReplay.run(folder) { frame in
+                    try BattleReplay.run(folder, chargedMoveCosts: costs) { frame in
                         Task { @MainActor [weak self] in
                             self?.replayFrame = frame
                             self?.replayProgress = frame.progress
@@ -277,7 +297,12 @@ final class BattleRecorderModel {
         stopClickMonitor()
         if let writer {
             _ = await writer.finish(at: Date())
+            if let shadow {
+                try? shadow.report().write(to: writer.folder.appending(path: "shadow.txt"), atomically: true, encoding: .utf8)
+            }
         }
+        shadowReader = nil
+        shadow = nil
         writer = nil
         task = nil
         isRecording = false
@@ -325,6 +350,32 @@ final class BattleRecorderModel {
         let t = ProcessInfo.processInfo.systemUptime - startUptime
         clickCount += 1
         Task { await writer.logClick(kind: kind, x: x, y: y, at: t) }
+        if kind == "down", let point = shadowReader?.screenPoint(windowX: x, y: y) {
+            shadow?.click(x: point.x, y: point.y, at: t)
+            publishShadow()
+        }
+    }
+
+    private func startShadow() {
+        shadowIntent = nil
+        shadowCalls = []
+        guard shadowMode else { return }
+        let reader = ShadowReader(deviceHub: source == .deviceHub)
+        reader.onSnapshot = { [weak self] snapshot, t in
+            guard let self, shadow != nil else { return }
+            // On the recording's clock, so shadow.txt lines up with its clicks and a replay.
+            shadow?.apply(snapshot, at: t - startUptime)
+            publishShadow()
+        }
+        shadow = ShadowBattler(costs: chargedMoveCosts)
+        shadowReader = reader
+    }
+
+    private func publishShadow() {
+        guard let shadow else { return }
+        if shadowIntent != shadow.intent { shadowIntent = shadow.intent }
+        let calls = Array(shadow.calls.reversed())
+        if shadowCalls != calls { shadowCalls = calls }
     }
 
     private func reloadSessions() {
