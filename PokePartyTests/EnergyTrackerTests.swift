@@ -88,6 +88,27 @@ import Testing
         #expect(abs((tracker.energy ?? 0) - (before - 40)) < 0.5)
     }
 
+    @Test() func energiesListTheBenchedAndTheActivePokemon() {
+        var tracker = Self.tracker(frames: Array(repeating: [(0, 0.9, false), (1, 0.82, false)], count: 5))
+        tracker.apply(Self.labels([("SECRET SWORD", 0.5)]), at: 3)
+        for i in 0..<5 { tracker.apply(Self.buttons([(0, 0.6, false)]), at: 3.3 + Double(i) * 0.1) }
+        let energies = tracker.energies
+        #expect(energies.count == 2)
+        let togekiss = energies.first { $0.moves.contains("PSYSHOCK") }
+        #expect(abs((togekiss?.energy ?? 0) - 40.5) < 1)
+        let keldeo = energies.first { $0.moves == ["SECRETSWORD"] }
+        #expect(abs((keldeo?.energy ?? 0) - 21) < 1)
+    }
+
+    @Test() func aNewBattleClearsTheBankedEnergy() {
+        var tracker = Self.tracker(frames: Array(repeating: [(0, 0.9, false), (1, 0.82, false)], count: 5))
+        var go = BattleSnapshot(myIcons: [])
+        go.battleStarted = true
+        tracker.apply(go, at: 5)
+        #expect(tracker.energies.isEmpty)
+        #expect(tracker.energy == nil)
+    }
+
     @Test() func moveNamesAreCapitalsAndNotLabels() {
         #expect(MoveLabel.isMoveName("PSYSHOCK"))
         #expect(MoveLabel.isMoveName("PSYSHOEK"))

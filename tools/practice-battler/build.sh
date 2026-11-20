@@ -20,4 +20,5 @@ swiftc -O -o bin/hud hud/main.swift replay/stub.swift "${READERS[@]}"
 swiftc -O -o bin/view view/main.swift $S/ScreenCrop.swift
 swiftc -O -o bin/buttons buttons/main.swift replay/stub.swift "${READERS[@]}"
 swiftc -O -o bin/taps taps/main.swift replay/stub.swift "${READERS[@]}"
-echo "Built tools/practice-battler/bin/{replay,hud,view,buttons,taps}"
+swiftc -O -o bin/hp hp/main.swift replay/stub.swift ../../PokeParty/Engine/HPTracker.swift "${READERS[@]}"
+echo "Built tools/practice-battler/bin/{replay,hud,view,buttons,taps,hp}"

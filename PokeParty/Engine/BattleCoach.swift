@@ -38,6 +38,11 @@ nonisolated enum BattleCoach {
         /// `myTeam` / `opponentRevealed`. Unlisted Pokémon are at full HP.
         var myHP: [Int: Double] = [:]
         var opponentHP: [Int: Double] = [:]
+        /// Energy banked (0…100) for Pokémon whose energy is known, by index into `myTeam` /
+        /// `opponentRevealed` — benched ones keep theirs, so a switch-in may come in charged.
+        /// Unlisted Pokémon have none.
+        var myEnergy: [Int: Int] = [:]
+        var opponentEnergy: [Int: Int] = [:]
 
         /// A stable hash of the situation (FNV-1a), used to seed the opponent-team
         /// sampling. The same situation then always draws the same teams, so the
@@ -61,6 +66,11 @@ nonisolated enum BattleCoach {
             for value in [myActive, myShields, opponentActive, opponentShields, opponentTeamSize] { mix(UInt64(value)) }
             mix(myHP)
             mix(opponentHP)
+            // Bucketed to tens, like HP to tenths, so a reading's jitter isn't a new situation.
+            for energy in [myEnergy, opponentEnergy] {
+                for key in energy.keys.sorted() { mix(UInt64(key)); mix(UInt64((energy[key] ?? 0) / 10)) }
+                mix(0xFD)
+            }
             return hash
         }
     }
@@ -162,6 +172,8 @@ nonisolated enum BattleCoach {
                         battle.teamASwitchLockedAtStart = true
                         battle.startingHpFractionA = state.myHP
                         battle.startingHpFractionB = state.opponentHP
+                        battle.startingEnergyA = state.myEnergy
+                        battle.startingEnergyB = state.opponentEnergy
                         if let switchNet { battle.switchDecisionHook = { switchNet.decide($0) } }
                         battle.applyFarmNet(farmNet)
                         let r = battle.run()

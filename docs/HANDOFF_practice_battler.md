@@ -117,10 +117,23 @@ older uncommitted Gift Sender / coach work that was on `main`).
   top of the coaching column. Built, **not run live**. The live replay vs live `shadow.txt` check on two user sessions: same
   calls within 0.05 s.
 
+## HP bars and banked energy (2026-11-20, latest)
+- **HP bars** (`Engine/HPTracker.swift`, `bin/hp <session>`): our bar starts at the left edge, theirs right of it at x ≈ 0.50–0.65
+  (camera / Pokémon size; the camera swings on throws, so position is only a guide). Fixed the reader dropping a bar right
+  after a hit: the HP just lost shows as a bright orange segment that drains away (now skipped; the fill alone is HP).
+  Found on 50–90% of normal-view frames. **Fast-move cadence from bar drops doesn't work at 10 fps**: 68% of gaps fit a
+  0.5 s grid vs ~60% by chance. Instead: phase from the charged-move resume (both sides' fast moves restart when the buttons
+  come back), and their fast-move count from HP lost ÷ the sim's fast-move damage. Not built yet.
+- **Banked energy in the coach**: `BattleCoach.State` / `BattleCoachModel.Inputs` have per-Pokémon energy, seeded into the 3v3
+  rollouts (`ThreeVThreeBattle.startingEnergyA/B`, which used to reset everyone to 0). The HUD's Read Screen feeds ours from
+  `EnergyTracker.energies` (matched to team members by charged-move names), so a benched Pokémon with a full move counts in a
+  switch call (the user's case). Opponent energy is still unknown (left empty). EnergyTracker clears on "GO".
+
 ## Tools
 `tools/practice-battler/build.sh` → `bin/replay <session>` (writes readings.jsonl / replay-summary.txt), `bin/hud`, `bin/view`,
 `bin/buttons <session> [from to]` (re-reads only the charged buttons, prints fills + an outlier score),
-`bin/taps <session> [from to]` (touch rings → taps, scored against the recorded clicks).
+`bin/taps <session> [from to]` (touch rings → taps, scored against the recorded clicks),
+`bin/hp <session> [from to]` (HP bars re-read at full precision, drops per side, cadence fit per opponent stint).
 `bin/replay --rescore [--buttons] [--video-taps | --no-taps] <session>` re-runs only the trackers / checks / shadow over the saved readings.jsonl
 (and with `--buttons` re-reads the buttons from the frames) — ~1 s instead of ~6 min; use it to tune trackers.
 **Run full replays one at a time**: with two replay processes at once Vision returns no text at all (no error), and the

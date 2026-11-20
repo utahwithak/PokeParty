@@ -194,9 +194,19 @@ nonisolated enum HPBarReader {
         while end <= right, distance(rgb(end, y), start) <= 55 { end += 1 }
         let fillWidth = end - left
         if fillWidth >= width - 2 { return 1 }
-        // Everything after the fill should be track: clearly darker than it.
-        let track = (end...right).filter { luminance(rgb($0, y)) + 40 < luminance(start) && saturation(rgb($0, y)) < 60 }.count
-        guard Double(track) / Double(right - end + 1) >= 0.85 else { return nil }
+        // Just after a hit, the HP it took shows as a bright segment (orange / yellow) that drains away
+        // over a moment; the fill alone is the HP left. Skip that segment before the track.
+        func isTrack(_ c: (r: Int, g: Int, b: Int)) -> Bool { luminance(c) + 40 < luminance(start) && saturation(c) < 60 }
+        var trackStart = end
+        while trackStart <= right, !isTrack(rgb(trackStart, y)), luminance(rgb(trackStart, y)) >= 110 { trackStart += 1 }
+        // Everything after should be track: clearly darker than the fill. (A ghost reaching the bar's
+        // end leaves a few dim, still-tinted pixels of its fade, too few to judge.)
+        if right - trackStart >= 6 {
+            let track = (trackStart...right).filter { isTrack(rgb($0, y)) }.count
+            guard Double(track) / Double(right - trackStart + 1) >= 0.85 else { return nil }
+        } else if trackStart == end {
+            return nil
+        }
         return Double(fillWidth) / Double(width)
     }
 }

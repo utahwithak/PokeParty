@@ -84,6 +84,19 @@ nonisolated struct EnergyTracker: Sendable {
 
     // MARK: - Reading
 
+    /// Every Pokémon's energy as last known, each by its charged moves (names as in `costs`): the one
+    /// out now and the ones benched since. Energy stays on a benched Pokémon, so this is what a switch
+    /// would bring in.
+    var energies: [(moves: [String], energy: Double)] {
+        var all = saved.map { (moves: $0.key.split(separator: "|").map(String.init), energy: $0.value) }
+        let current = moves.isEmpty ? lastMoves : moves
+        if let energy, !current.isEmpty {
+            all.removeAll { entry in entry.moves.contains { name in current.contains { Self.sameMove($0.name, name) } } }
+            all.append((current.map(\.name), energy))
+        }
+        return all
+    }
+
     /// Whether the move in `slot` can be thrown: the game swells the button and rings it in white.
     /// A full button isn't enough — it can sit full for up to a second before it turns ready
     /// (measured; taps in that gap only fast-move) — so this is the ring. The ring flickers once the
@@ -124,6 +137,12 @@ nonisolated struct EnergyTracker: Sendable {
     }
 
     mutating func apply(_ s: BattleSnapshot, at time: TimeInterval) {
+        // A new battle: everyone starts with none.
+        if s.battleStarted == true {
+            saved = [:]
+            energy = nil
+            lastMoves = []
+        }
         if let name = s.myName, !name.isEmpty { myName = name }
         if let labels = s.chargedMoves {
             if labels.isEmpty {

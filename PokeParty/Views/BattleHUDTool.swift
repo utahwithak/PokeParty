@@ -411,6 +411,8 @@ struct BattleHUDDetailView: View {
                     CoachConnectionRow(phoneLink: phoneLink, store: store)
                     #if os(macOS) && BETA_SCAN
                     ScreenCoachRow(source: screenSource) {
+                        // Banked energy goes to the coach, so a switch-in that's charged counts as such.
+                        screenSource.onEnergy = { energies in coach.setMyEnergy(energies, team: model.members, store: store) }
                         screenSource.start(into: phoneLink, moves: store.movesById.values)
                     }
                     #endif

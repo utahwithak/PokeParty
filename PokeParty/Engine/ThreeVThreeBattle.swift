@@ -135,6 +135,10 @@ nonisolated struct ThreeVThreeBattle {
     /// Pokémon not listed starts at full HP.
     var startingHpFractionA: [Int: Double] = [:]
     var startingHpFractionB: [Int: Double] = [:]
+    /// Energy (0…100) each Pokémon starts with, by team index — what a live battle has banked on
+    /// them, the active one's and benched ones' alike (energy stays while benched). Unlisted start at 0.
+    var startingEnergyA: [Int: Int] = [:]
+    var startingEnergyB: [Int: Int] = [:]
 
     /// Team A begins with its switch timer already running, so it can't swap out
     /// of `leadA` at turn 0. The live coach sets it: its "stay" option means
@@ -242,6 +246,8 @@ nonisolated struct ThreeVThreeBattle {
         for (i, fraction) in startingHpFractionB where teamB.indices.contains(i) {
             teamB[i].startHp = max(1, Int((min(max(fraction, 0), 1) * Double(teamB[i].stats.hp)).rounded()))
         }
+        for (i, energy) in startingEnergyA where teamA.indices.contains(i) { teamA[i].startEnergy = min(max(energy, 0), 100) }
+        for (i, energy) in startingEnergyB where teamB.indices.contains(i) { teamB[i].startEnergy = min(max(energy, 0), 100) }
 
         var teamAShields = shieldsA
         var teamBShields = shieldsB

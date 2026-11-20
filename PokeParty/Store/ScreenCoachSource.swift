@@ -30,6 +30,8 @@ final class ScreenCoachSource {
     private(set) var shadowIntent: String?
     /// Its calls this session, newest first.
     private(set) var shadowCalls: [ShadowBattler.Call] = []
+    /// Our Pokémon's energy as read off the buttons, each by its charged moves (see `EnergyTracker.energies`).
+    @ObservationIgnored var onEnergy: (([(moves: [String], energy: Double)]) -> Void)?
 
     private let scanner = ScreenScanner()
     private var task: Task<Void, Never>?
@@ -54,6 +56,9 @@ final class ScreenCoachSource {
             guard let self else { return }
             shadow?.apply(snapshot, at: t - startUptime)
             publish()
+            if snapshot.chargedButtons != nil || snapshot.chargedMoves != nil, let energies = shadow?.energy.energies {
+                onEnergy?(energies)
+            }
         }
         reader.onOpponent = { [weak link] reading, icons in
             link?.receiveLocally(.opponent(name: reading.name, cp: reading.cp, icons: icons))

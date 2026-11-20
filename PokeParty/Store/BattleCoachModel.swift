@@ -33,6 +33,10 @@ final class BattleCoachModel {
         /// index. Kept after a Pokémon swaps out. Unlisted ones are assumed full.
         var myHP: [Int: Double] = [:]
         var opponentHP: [Int: Double] = [:]
+        /// Energy banked (0…100) on each Pokémon, by team / revealed-opponent index, when it's
+        /// known (read off the charged-move buttons; kept while benched). In steps of 5.
+        var myEnergy: [Int: Int] = [:]
+        var opponentEnergy: [Int: Int] = [:]
 
         /// The same state in the form the battle log reads.
         var observation: BattleObservation {
@@ -264,6 +268,23 @@ final class BattleCoachModel {
     // MARK: - Phone snapshots
 
     /// Applies a battle snapshot from the phone to the inputs.
+    /// Energy read for our Pokémon, each known by its charged moves (`EnergyTracker.energies`): matched
+    /// to team members by those moves' names, so a benched Pokémon's banked energy counts in a switch.
+    func setMyEnergy(_ readings: [(moves: [String], energy: Double)], team: [TeamMember], store: RankingsStore) {
+        var energy: [Int: Int] = [:]
+        for (index, member) in team.enumerated() {
+            let names = member.chargedMoveIds.compactMap { store.movesById[$0]?.name }
+            let best = readings.max { a, b in
+                a.moves.filter { m in names.contains { EnergyTracker.sameMove($0, m) } }.count
+                    < b.moves.filter { m in names.contains { EnergyTracker.sameMove($0, m) } }.count
+            }
+            guard let best, best.moves.contains(where: { m in names.contains { EnergyTracker.sameMove($0, m) } }) else { continue }
+            // Steps of 5: every fast move shouldn't re-run the coach.
+            energy[index] = Int(best.energy / 5) * 5
+        }
+        if inputs.myEnergy != energy { inputs.myEnergy = energy }
+    }
+
     func apply(_ snapshot: BattleSnapshot, team: [TeamMember], opponents: [TeamMember], store: RankingsStore) {
         hasPhoneData = true
         var updated = inputs
@@ -279,6 +300,8 @@ final class BattleCoachModel {
             updated.opponentFainted = []
             updated.myHP = [:]
             updated.opponentHP = [:]
+            updated.myEnergy = [:]
+            updated.opponentEnergy = [:]
             observedFastMoves = [:]
             // This block runs on every snapshot while both sides are still at three, so
             // the timers and the shield call are only cleared as the battle starts.
@@ -678,6 +701,8 @@ final class BattleCoachModel {
                 opponentTeamSize: max(inputs.opponentAlive, opponentTeam.count))
             state.myHP = myHP
             state.opponentHP = opponentHP
+            for (position, original) in alive.enumerated() { state.myEnergy[position] = inputs.myEnergy[original] }
+            for (position, original) in opponentAlive.enumerated() { state.opponentEnergy[position] = inputs.opponentEnergy[original] }
             // The last tip for this same pairing carries over, so a close call
             // doesn't flip back and forth (see `BattleCoach.advice`).
             var standing: BattleCoach.Option.Action?
