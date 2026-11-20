@@ -398,6 +398,19 @@ struct BattleHUDDetailView: View {
 
     /// Left column: connection, battle inputs, and both teams. In a narrow
     /// window the coaching content sits on top, since there's no room beside it.
+    #if os(macOS) && BETA_SCAN
+    /// The Read Screen shadow battler's shield calls for this team (see `ShieldAdvisor`).
+    private var shieldAdvisor: ShieldAdvisor? {
+        guard let built = TeamBuilderModel.buildTeam(model.members, store: store) else { return nil }
+        let team = zip(built.combatants, built.stats).compactMap { c, stats in
+            MatchupSimulator.makeBattlePokemon(c, stats: stats, movesById: store.movesById, shields: 2)
+                .map { (battler: $0, speciesName: c.species.speciesName) }
+        }
+        return ShieldAdvisor(team: team, pokemon: store.allPokemon, rankings: store.entries,
+                             moves: Array(store.movesById.values), cpCap: store.format.cp)
+    }
+    #endif
+
     private var mainPanel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -414,7 +427,8 @@ struct BattleHUDDetailView: View {
                         // Banked energy goes to the coach, so a switch-in that's charged counts as such.
                         screenSource.onEnergy = { energies in coach.setMyEnergy(energies, team: model.members, store: store) }
                         screenSource.onOpponentEnergy = { estimates in coach.setOpponentEnergy(estimates, opponents: opponents, store: store) }
-                        screenSource.start(into: phoneLink, moves: store.movesById.values, catalog: store.opponentCatalog)
+                        screenSource.start(into: phoneLink, moves: store.movesById.values, catalog: store.opponentCatalog,
+                                           shieldAdvisor: shieldAdvisor, team: model.members)
                     }
                     #endif
                     BattleHistorySection(coach: coach, store: store, team: model.members, selectedId: $selectedBattleId,

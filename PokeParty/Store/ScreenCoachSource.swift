@@ -54,8 +54,10 @@ final class ScreenCoachSource {
     private let clicks = WindowClickMonitor()
 
     /// Starts reading the window into `link`. `moves` gives the charged moves' costs and powers;
-    /// `catalog` the opponent model's species and damage.
-    func start(into link: PhoneLinkServer, moves: some Collection<Move>, catalog: OpponentCatalog?) {
+    /// `catalog` the opponent model's species and damage; `shieldAdvisor` the shield calls for the
+    /// HUD's team. `team` is saved with a recording (team.json), for scoring it offline.
+    func start(into link: PhoneLinkServer, moves: some Collection<Move>, catalog: OpponentCatalog?,
+               shieldAdvisor: ShieldAdvisor? = nil, team: [TeamMember] = []) {
         guard !isRunning else { return }
         errorMessage = nil
         shadowIntent = nil
@@ -66,6 +68,7 @@ final class ScreenCoachSource {
             costs: Dictionary(charged.map { (EnergyTracker.key($0.name), $0.energy) }, uniquingKeysWith: { a, _ in a }),
             powers: Dictionary(charged.map { (EnergyTracker.key($0.name), $0.power) }, uniquingKeysWith: { a, _ in a }),
             catalog: catalog)
+        if let shieldAdvisor { shadow?.shieldAdvisor = { shieldAdvisor.advise($0) } }
         let reader = ShadowReader(deviceHub: source == .deviceHub)
         startUptime = ProcessInfo.processInfo.systemUptime
         recordedFrames = 0
@@ -77,6 +80,9 @@ final class ScreenCoachSource {
                                              name: "HUD", started: started, source: source.rawValue)
             } catch {
                 errorMessage = "Couldn't create the recording folder: \(error.localizedDescription)"
+            }
+            if let writer, let data = try? JSONEncoder().encode(team) {
+                try? data.write(to: writer.folder.appending(path: "team.json"))
             }
         }
         reader.onSnapshot = { [weak self, weak link] snapshot, t in

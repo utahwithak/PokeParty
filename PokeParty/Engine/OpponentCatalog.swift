@@ -64,21 +64,27 @@ nonisolated struct OpponentCatalog: Sendable {
         name.lowercased().filter { $0.isLetter && $0.isASCII }
     }
 
-    /// The species an opponent's name (as read) is: exact, else the closest within the tracker's tolerance.
+    /// The species an opponent's name (as read) is: exact, else the closest within the tracker's tolerance,
+    /// else one whose name starts with it — forms show without theirs ("Gourgeist" is "Gourgeist (Average)").
     private func entry(opponent name: String) -> Entry? {
         let k = Self.key(name)
         if let e = entries[k] { return e }
         let close = entries.keys.filter { SwitchTracker.matches($0, k) }
-        return close.min { (ranked.contains($0) ? 0 : 1, FaintedMessage.editDistance($0, k)) < (ranked.contains($1) ? 0 : 1, FaintedMessage.editDistance($1, k)) }
-            .flatMap { entries[$0] }
+        if let best = close.min(by: { (ranked.contains($0) ? 0 : 1, FaintedMessage.editDistance($0, k)) < (ranked.contains($1) ? 0 : 1, FaintedMessage.editDistance($1, k)) }) {
+            return entries[best]
+        }
+        return entry(prefix: k)
     }
 
     /// Our Pokémon by the name shown (a nickname is often the species' first letters).
     private func entry(mine name: String) -> Entry? {
-        if let e = entry(opponent: name) { return e }
-        let k = Self.key(name)
-        guard k.count >= 4 else { return nil }
-        return entries.keys.filter { $0.hasPrefix(k) }
+        entry(opponent: name)
+    }
+
+    /// The species whose name starts with `key`, ranked ones first, then the shortest name.
+    private func entry(prefix key: String) -> Entry? {
+        guard key.count >= 4 else { return nil }
+        return entries.keys.filter { $0.hasPrefix(key) }
             .min { (ranked.contains($0) ? 0 : 1, $0.count) < (ranked.contains($1) ? 0 : 1, $1.count) }
             .flatMap { entries[$0] }
     }

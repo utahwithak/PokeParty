@@ -42,6 +42,23 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
 - Not used yet: the coach's effectiveness-label inference (`observedFastMoves`) as evidence; shadow / IVs / buffs; the
   opponent's own switch timer; a voluntary switch by us doesn't pause their fast moves (right) but our forced-switch prompt does.
 
+## Shield calls + HUD recording (2026-11-20, late)
+- **Battle HUD records**: Read Screen → "Record" saves a normal Battle Recorder session (frames, clicks, shadow.txt, and
+  **team.json** = the HUD team) into the recordings folder (folder name ends "-HUD"). `WindowClickMonitor` is shared.
+- **`Engine/ShieldAdvisor.swift`** (HUD only; the recorder keeps "shield while shields last"): the incoming move is inferred —
+  their charged moves (seen this battle, else the rankings' moveset) that `OpponentTracker.energyBeforeLastThrow()` says they
+  could afford — and each goes through `ThrowAlert.incoming` (lethal / `wouldShield`). All agree → that; mixed → shield only if
+  a shield-worthy one is lethal, else let it through (likely bait). Calls carry a reason ("Rage Fist would faint you",
+  "take it: Body Slam 26% / Shadow Ball 31%"), shown in the intent and shadow lines.
+- Scored with `replay --rescore --no-taps --hp` (team from team.json, else party-screen / header names + button move names;
+  `--no-advisor` for the old rule): **36/58 agree with the human vs 29/58 for always-shield** over 21 sessions; 11/18 vs 8/18
+  on the 4 HUD sessions. 230858 136 s: bot said "Rage Fist would faint you", human took it and lost the Pokémon 7 s later.
+- The user saw "shield" calls with no shields left: not in the shadow battler on these recordings (no calls at the 5
+  "none left" prompts). Possibly the HUD coach's own shield card (`BattleCoachModel.alertIncoming`, iPhone-era shield count) — check.
+- Perception gap seen (230858): the battle header wasn't found for ~10 s after the battle started (Device Hub), so no move
+  labels / GO → the opponent's clock started late (first throw 27–37 energy short; clamps at the throw).
+- Opponent names now fall back to a prefix ("Gourgeist" → "Gourgeist (Average)"), in the catalog and the advisor.
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

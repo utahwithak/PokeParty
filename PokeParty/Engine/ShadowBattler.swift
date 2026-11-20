@@ -31,6 +31,8 @@ nonisolated struct ShadowBattler: Sendable {
         /// When the choice came up (a move turned ready, the shield offer, the prompt).
         var t: TimeInterval
         var intended: String
+        /// Why, when the decision had one ("Hydro Cannon would faint you").
+        var reason: String?
         /// For a charge call, the move it would throw (a bait or not); what the human threw is compared with it.
         var move: String?
         /// What the human did, once it's known; nil while open.
@@ -42,7 +44,7 @@ nonisolated struct ShadowBattler: Sendable {
         var line: String {
             let delay = humanAt.map { String(format: " +%.2fs", $0 - t) } ?? ""
             let verdict = agrees.map { $0 ? "agree" : "DIFFER" } ?? "open"
-            return String(format: "%7.2fs ", t) + "\(kind.rawValue): would \(intended); you \(human ?? "…")\(delay) · \(verdict)"
+            return String(format: "%7.2fs ", t) + "\(kind.rawValue): would \(intended)\(reason.map { " (\($0))" } ?? ""); you \(human ?? "…")\(delay) · \(verdict)"
         }
     }
 
@@ -147,8 +149,53 @@ nonisolated struct ShadowBattler: Sendable {
         return (nuke, false)
     }
 
-    func decideShield() -> Bool {
-        (shields.myShields ?? 0) > 0
+    /// What a shield decision knows: who's throwing, how much they could have had, and the state.
+    struct ShieldContext: Sendable {
+        var opponent: String
+        /// The most the opponent could have had before this throw (nil: not tracked).
+        var opponentEnergy: Double?
+        /// Their believed fast move, and the charged moves seen from them this battle.
+        var opponentFastMove: String?
+        var opponentSeenMoves: [String]
+        /// Our Pokémon, by name and by the charged moves on its buttons (nicknames hide the species).
+        var myName: String?
+        var myMoves: [String]
+        var myShields: Int?
+        var opponentShields: Int?
+        /// HP as a share of the bar (nil: not read).
+        var myHP: Double?
+        var opponentHP: Double?
+    }
+
+    struct ShieldAdvice: Equatable, Sendable {
+        var shield: Bool
+        var reason: String
+    }
+
+    /// Decides a shield from the battle state (the HUD builds one from the team and the engine's shield
+    /// logic). Nil, or nil returned: the plain rule below.
+    var shieldAdvisor: (@Sendable (ShieldContext) -> ShieldAdvice?)?
+    /// The advice for the throw it was asked about (the tracker's index), so it's worked out once.
+    private var shieldAdvice: (throwIndex: Int, advice: ShieldAdvice)?
+
+    /// Shield or not, and why. Without an advisor (or with no team to go on): shield while shields last.
+    func decideShield() -> ShieldAdvice {
+        if let shieldAdvice, shieldAdvice.throwIndex == shields.throwsAtUs.count - 1 { return shieldAdvice.advice }
+        let left = shields.myShields ?? 0
+        return ShieldAdvice(shield: left > 0, reason: left > 0 ? "shields left" : "no shields left")
+    }
+
+    private mutating func adviseShield() {
+        let index = shields.throwsAtUs.count - 1
+        guard let shieldAdvisor, index >= 0, shieldAdvice?.throwIndex != index else { return }
+        let them = opponent.active.map { opponent.pokemon[$0] }
+        let context = ShieldContext(
+            opponent: them?.name ?? "", opponentEnergy: opponent.energyBeforeLastThrow(),
+            opponentFastMove: them?.ranked.first?.move.name, opponentSeenMoves: them?.seenMoves ?? [],
+            myName: switches.activeName, myMoves: (energy.moves.isEmpty ? energy.lastMoves : energy.moves).map(\.name),
+            myShields: shields.myShields, opponentShields: shields.opponentShields,
+            myHP: hp.mine.level, opponentHP: hp.theirs.level)
+        if let advice = shieldAdvisor(context) { shieldAdvice = (index, advice) }
     }
 
     func decidePick(_ prompt: SwitchPrompt) -> SwitchOption? {
@@ -343,7 +390,9 @@ nonisolated struct ShadowBattler: Sendable {
         if shieldCall == nil, shields.awaitingDecision, shields.throwsAtUs.last.map({ $0.offerAt != nil }) ?? false,
            !calls.contains(where: { $0.kind == .shield && $0.t == shields.throwsAtUs.last?.offerAt }) {
             let offer = shields.throwsAtUs.last?.offerAt ?? t
-            calls.append(Call(kind: .shield, t: offer, intended: decideShield() ? "shield" : "not shield"))
+            adviseShield()
+            let advice = decideShield()
+            calls.append(Call(kind: .shield, t: offer, intended: advice.shield ? "shield" : "not shield", reason: advice.reason))
             shieldCall = (calls.count - 1, shields.throwsAtUs.count - 1)
         }
         // Forced switch: the prompt is up.
@@ -363,7 +412,8 @@ nonisolated struct ShadowBattler: Sendable {
         if thrownSlot == nil, let (move, bait) = decideThrow() {
             intent = bait ? "Bait with \(move.name)" : "Throw \(move.name)"
         } else if shields.awaitingDecision {
-            intent = decideShield() ? "Shield" : "Don't shield"
+            let advice = decideShield()
+            intent = (advice.shield ? "Shield" : "Don't shield") + " — \(advice.reason)"
         } else if let prompt = switches.prompt, let pick = decidePick(prompt) {
             intent = "Pick \(pick.name)"
         } else {

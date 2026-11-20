@@ -208,7 +208,8 @@ nonisolated enum BattleReplay {
     /// read off the frames' touch rings (`TouchRingReader`) instead of the recorded mouse clicks; with
     /// `noTaps`, none at all (what the human did then comes only from what the game shows).
     static func rescore(_ folder: URL, chargedMoveCosts: [String: Int] = [:], chargedMovePowers: [String: Int] = [:],
-                        catalog: OpponentCatalog? = nil, rereadButtons: Bool = false, rereadHP: Bool = false,
+                        catalog: OpponentCatalog? = nil, shieldAdvisor: ShieldAdvisor? = nil,
+                        rereadButtons: Bool = false, rereadHP: Bool = false,
                         videoTaps: Bool = false, noTaps: Bool = false) throws -> String {
         struct SavedLine: Decodable {
             var i: Int
@@ -245,6 +246,7 @@ nonisolated enum BattleReplay {
 
         var switches = SwitchCheck(), shields = ShieldCheck(), energy = EnergyCheck(costs: chargedMoveCosts)
         var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
+        if let shieldAdvisor { shadow.shieldAdvisor = { shieldAdvisor.advise($0) } }
         // The taps: the recorded mouse clicks moved onto the phone's screen, or (`videoTaps`) the
         // touch rings read off the frames, as a recording made on the phone itself would only have.
         var taps: [(t: Double, x: Double, y: Double)] = clicks.map {

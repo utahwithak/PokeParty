@@ -298,6 +298,18 @@ nonisolated struct OpponentTracker: Sendable {
                         energy: expected, energyRange: p.candidates.isEmpty ? 0...0 : min(low, high)...high)
     }
 
+    /// The most energy the opponent could have had just before their latest throw (the upper count of
+    /// every candidate fast move that's still likely), for working out which move it can be.
+    func energyBeforeLastThrow() -> Double? {
+        guard let item = throwsAtUs.last,
+              let p = pokemon.first(where: { SwitchTracker.matches($0.name, item.pokemon) }), !p.candidates.isEmpty else { return nil }
+        let probability = Dictionary(p.ranked.map { ($0.move.name, $0.probability) }, uniquingKeysWith: { a, _ in a })
+        let best = p.ranked.first?.move.name
+        return zip(p.candidates, item.highs)
+            .filter { c, _ in (probability[c.move.name] ?? 0) >= Self.rangeCutoff || c.move.name == best }
+            .map(\.1).max()
+    }
+
     // MARK: - Internals
 
     /// A candidate's energy now: banked plus the moves of the running stretch (upper counts the one in flight).
