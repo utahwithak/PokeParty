@@ -259,6 +259,19 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   buttons have been up `buttonsSettle` 0.4 s (`EnergyTracker.shownFor`).
 - No fast-move taps while a throw's minigame is pending (only the stroke touches the screen); stroke limit 8.5 s.
 
+## Get Ready start, Cramorant, sticky steering (2026-11-21)
+- **Stroke starts on "Get Ready!"** (read ~200× in the recordings), 0.4 s after it; 2.5 s fallback after the tap / their
+  prompt with buttons gone and no prompt. No taps while waiting (except a shield answer or forced pick). Fixes spinning in
+  the middle when they won the tie or the tap didn't take (the old 0.6 s timer).
+- **Cramorant** (user: should have farmed it down; it threw into the catch and fainted): `ShadowBattler.preyHeld` from their
+  "used Surf/Dive" banner (cleared after our unshielded hit, ~8 s later by the shield count); the advisor builds the opponent
+  with `startGulpMissileForm`, and holds "Cramorant's catch would faint you: farm it down" when 15% max HP + 1 ≥ our HP,
+  they have no shield, and they wouldn't KO us first. 170606 at 154.6 s now holds (the bot threw and fainted).
+- **First steering logs** (170129, 170606): chasing a target 60–85% of a stroke on water/ice, but the cursor stayed
+  0.11–0.15 away — it re-picked the nearest every step and skipped anything within 0.08 of the cursor, turning away just
+  short. Now **sticky**: one bubble until within 0.05 (a hit; ignored 0.5 s), our trail excluded by the cursor's path over
+  the last 0.5 s (not a fixed radius). Ratings in those two sessions: 5/9 EXCELLENT (GREAT otherwise).
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

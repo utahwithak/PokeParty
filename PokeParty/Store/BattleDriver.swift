@@ -291,12 +291,14 @@ final class BattleDriver {
 }
 
 /// The minigame's bubbles as the stroke should see them (window fractions): the reader's detections minus white
-/// patches that don't move (3 of the last 5 frames within 0.025) and our own finger (the trail head and touch
-/// ring follow the cursor) — each led by `lead` along its motion, since a frame is ~0.1 s old when read and a
-/// move takes ~0.14 s to show.
+/// patches that don't move and our own swipe trail (where the cursor was in the last `trailFor`) — each led by
+/// `lead` along its motion, since a frame is ~0.05 s old when read and a move takes ~0.14 s to show. The stroke
+/// sticks with one bubble until it reaches it (`target(near:)`).
 nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lock`
     static let lead: TimeInterval = 0.25
-    static let fingerRadius = 0.08
+    static let fingerRadius = 0.05
+    /// The trail shows the cursor's path this far back (capture + display lag).
+    static let trailFor: TimeInterval = 0.5
     /// A target older than this is dropped (the bubble popped or flew off).
     static let maxAge: TimeInterval = 0.3
 
@@ -329,18 +331,46 @@ nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lo
         }
     }
 
-    /// The nearest live target to the cursor that isn't the finger itself.
+    /// The bubble the stroke is going for: it sticks with one (the nearest live target to where that one was)
+    /// until the cursor reaches it — then it's taken as hit and the next nearest is chosen — or it's lost.
+    /// Choosing the nearest afresh every step had the cursor turn away just short of each bubble.
     func target(near cursor: CGPoint) -> CGPoint? {
         lock.withLock {
             let now = ProcessInfo.processInfo.systemUptime
-            let live = targets.filter { now - $0.t <= Self.maxAge }
-            let chosen = live.filter { hypot($0.point.x - cursor.x, $0.point.y - cursor.y) > Self.fingerRadius }
-                .min { hypot($0.point.x - cursor.x, $0.point.y - cursor.y) < hypot($1.point.x - cursor.x, $1.point.y - cursor.y) }?.point
-            // Every ~50 ms: where the cursor was and what it went for, for judging the steering afterwards.
-            if now - (log.last?.t ?? -1) >= 0.05 { log.append((now, cursor, chosen, live.count)) }
-            return chosen
+            func d(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x - b.x, a.y - b.y) }
+            popped.removeAll { now - $0.t > Self.poppedFor }
+            // Reached the one it was going for: that's a hit.
+            if let reached = current, d(reached, cursor) < Self.reach {
+                popped.append((reached, now))
+                current = nil
+            }
+            trail.append((cursor, now))
+            trail.removeAll { now - $0.t > Self.trailFor }
+            // Not our own swipe trail / touch ring (it shows where the cursor was a moment ago), and not a bubble
+            // just hit.
+            let live = targets.filter { target in
+                now - target.t <= Self.maxAge
+                    && !trail.contains { d($0.point, target.point) < Self.fingerRadius }
+                    && !popped.contains { d($0.point, target.point) < Self.sameBubble }
+            }.map(\.point)
+            if let current, let next = live.min(by: { d($0, current) < d($1, current) }), d(next, current) < Self.sameBubble {
+                self.current = next
+            } else {
+                current = live.min { d($0, cursor) < d($1, cursor) }
+            }
+            if now - (log.last?.t ?? -1) >= 0.05 { log.append((now, cursor, current, live.count)) }
+            return current
         }
     }
+
+    /// Within this of the cursor a target counts as reached (the swipe passes through the bubble); a later
+    /// detection this close to a reached one is the same bubble, ignored for `poppedFor`.
+    static let reach = 0.05
+    static let sameBubble = 0.1
+    static let poppedFor: TimeInterval = 0.5
+    private var current: CGPoint?
+    private var popped: [(point: CGPoint, t: TimeInterval)] = []
+    private var trail: [(point: CGPoint, t: TimeInterval)] = []
 
     /// The stroke's log (uptime, cursor, target or nil, live targets), as JSON lines in window fractions.
     private var log: [(t: TimeInterval, cursor: CGPoint, target: CGPoint?, live: Int)] = []
