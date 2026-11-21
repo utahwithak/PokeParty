@@ -377,7 +377,9 @@ nonisolated struct ShadowBattler: Sendable {
                 let intended = String(calls[i].intended.dropFirst("switch to ".count))
                 close(i, human: "switched to \(into)", at: last, agrees: Self.samePokemon(intended, into))
                 voluntaryCall = nil
-            } else if let advice = switchAdvice, advice.advice.switchTo == nil, last - advice.t < Self.switchCallWindow {
+            } else if let advice = switchAdvice, advice.advice.switchTo == nil, last - advice.t < Self.switchCallWindow,
+                      // Advice within a reaction time of the switch showing came after the tap (the header lags it).
+                      last - advice.t >= Self.reactionTime {
                 calls.append(Call(kind: .switch, t: advice.t, intended: "stay", reason: advice.advice.reason))
                 close(calls.count - 1, human: "switched to \(into)", at: last, agrees: false)
             }
