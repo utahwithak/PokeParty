@@ -64,6 +64,14 @@ nonisolated final class ShadowReader: @unchecked Sendable {
         }
     }
 
+    /// A point on the phone's screen (fractions), as fractions of the window — where to tap (nil until a frame
+    /// has shown where the screen is). The inverse of `screenPoint(windowX:y:)`.
+    func windowPoint(screenX x: Double, y: Double) -> (x: Double, y: Double)? {
+        guard let screen = lock.withLock({ screen }), screen.size.width > 0, screen.size.height > 0 else { return nil }
+        return ((screen.rect.minX + x * screen.rect.width) / screen.size.width,
+                (screen.rect.minY + y * screen.rect.height) / screen.size.height)
+    }
+
     /// A point given as fractions of the window, moved onto the phone's screen (nil until a frame
     /// has shown where the screen is).
     func screenPoint(windowX x: Double, y: Double) -> (x: Double, y: Double)? {

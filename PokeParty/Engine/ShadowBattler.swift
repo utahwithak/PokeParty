@@ -118,6 +118,85 @@ nonisolated struct ShadowBattler: Sendable {
         opponent = OpponentTracker(catalog: { name in catalog?.species(name) })
     }
 
+    // MARK: - Driving
+
+    /// One tap (or the charge-up stroke after it) the bot would make now. Screen fractions.
+    enum Action: Equatable, Sendable {
+        /// Tap open field: queues a fast move.
+        case fastMove
+        /// Tap a ready charged-move button; the charge-up minigame follows.
+        case charge(slot: Int, x: Double, move: String)
+        case shield(Bool)
+        /// A forced-switch pick: the option under `x`.
+        case pick(x: Double, name: String)
+        /// A voluntary switch: tap the bench card (0 upper, 1 lower).
+        case switchTo(card: Int, name: String)
+
+        /// What it does, without where (a prompt option's x drifts between reads): for not repeating it.
+        var key: String {
+            switch self {
+            case .fastMove: "fast"
+            case .charge(let slot, _, _): "charge \(slot)"
+            case .shield(let shield): "shield \(shield)"
+            case .pick(_, let name): "pick \(name)"
+            case .switchTo(let card, _): "switch \(card)"
+            }
+        }
+
+        /// Where it taps (screen fractions, top-left origin).
+        var target: (x: Double, y: Double) {
+            switch self {
+            case .fastMove: ShadowBattler.fieldTap
+            case .charge(_, let x, _): (x, ChargedButtonReader.centreY)
+            case .shield(let shield): ShieldTracker.tapTarget(shield: shield)
+            case .pick(let x, _): (x, ShadowBattler.pickY)
+            case .switchTo(let card, _): (ShadowBattler.cardX, card == 0 ? ShadowBattler.cardY.upper : ShadowBattler.cardY.lower)
+            }
+        }
+    }
+
+    /// Open field for fast-move taps: clear of the buttons (y ≥ 0.85), the switch cards (x ≥ 0.84) and the header.
+    static let fieldTap = (x: 0.45, y: 0.5)
+    /// The forced prompt's portraits sit just above the names (y ≈ 0.915).
+    static let pickY = 0.87
+    /// Switch card centres (measured, plan "Switching").
+    static let cardX = 0.906
+    static let cardY = (upper: 0.608, lower: 0.698)
+    /// A forced pick waits this long for the rollouts' choice, then takes the quick one.
+    static let pickWait: TimeInterval = 1.5
+
+    /// What the bot would do now, from the same decisions as the calls: a shield answer while the offer is up,
+    /// the forced pick, a throw, a switch, else fast moves while the buttons show. Nil: nothing to do (an
+    /// animation, the minigame, a menu, not in battle).
+    func plannedAction(at t: TimeInterval) -> Action? {
+        guard switches.inBattle else { return nil }
+        if shields.awaitingDecision { return .shield(decideShield().shield) }
+        if let prompt = switches.prompt, !prompt.options.isEmpty {
+            guard let i = switchCall, calls[i].human == nil, calls[i].reason != nil || t - calls[i].t >= Self.pickWait,
+                  case let name = String(calls[i].intended.dropFirst("pick ".count)),
+                  let option = prompt.options.first(where: { Self.samePokemon($0.name, name) }) ?? prompt.options.first
+            else { return nil }
+            return .pick(x: option.x, name: option.name)
+        }
+        guard !energy.moves.isEmpty, thrownSlot == nil else { return nil }
+        // A throw: the advisor's move if it's ready, else (no advisor) the plain choice.
+        if let advice = throwAdvice {
+            if let name = advice.move,
+               let move = energy.moves.first(where: { EnergyTracker.sameMove($0.name, name) && energy.isReady($0.slot) }) {
+                return .charge(slot: move.slot, x: move.x, move: move.name)
+            }
+        } else if let (move, _) = decideThrow() {
+            return .charge(slot: move.slot, x: move.x, move: move.name)
+        }
+        // A switch the advice wants, when the timer allows.
+        if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo,
+           switches.switchReadyIn(at: t) == 0,
+           let slot = switches.bench.first(where: { $0.name.map { Self.samePokemon($0, target) } ?? false }) {
+            return .switchTo(card: slot.card, name: slot.name ?? target)
+        }
+        return .fastMove
+    }
+
     /// What the trackers know that the HUD coach's inputs want (`BattleCoachModel.setTracked`).
     struct Tracked: Equatable, Sendable {
         /// Ours on the field: the header's name and the charged moves on its buttons (nicknames hide the species).

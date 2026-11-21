@@ -157,6 +157,22 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   (mid-animation text like "SPICETI" no longer counts). Stay advice within 1 s of a detected switch isn't scored (header lag).
   Now: forced 4/10, switches 0/7.
 
+## Driving v1 (2026-11-21 — plan phase 6), built, NOT run live yet
+- **`ShadowBattler.plannedAction(at:)`** (Foundation; replays log it under "Bot taps if driving"): shield answer while the offer
+  is up → forced pick (waits ≤ 1.5 s for the rollouts' choice, taps the option's x at y 0.87) → a throw (the advisor's move
+  if ready, else the plain choice) → a voluntary switch the advice wants (card 0.906 × 0.608 / 0.698, timer clear) → else
+  fast moves (open field 0.45 × 0.5) while the buttons show; nil during animations / menus / out of battle.
+- **`Store/BattleDriver.swift`**: Read Screen → **"Drive"** toggle. Session input (`beginInputSession` / `tapInSession`), one
+  action at a time; fast-move taps every 0.2 s; the same action (by `Action.key`, not coordinates — a prompt option's x
+  drifts) not repeated within 2.5 s; every tap is also `shadow.click`ed so the trackers know at once (the window-click
+  monitor's copies are ignored while driving, still logged when recording). **Charge-up minigame**: after the button tap,
+  0.6 s, then one continuous circling stroke (`ScreenScanner.strokeInSession`, centre 0.48 × 0.62, r 0.15 × 0.12, ~0.4 s/lap)
+  until "EXCELLENT…" or "… used …" shows, or 7 s — measured from the human: one 5–6.5 s stroke in x 0.3–0.65, y 0.45–0.8,
+  NICE → GREAT → EXCELLENT ~1.5–2 s apart. **Esc** stops (global key monitor); stops at the result screen; input errors stop it.
+- Unknowns for the first live run: whether a synthetic stroke charges the meter like a human's; tap latency through
+  Device Hub vs Mirroring (Mirroring measured 140 ms); whether fast-move taps on open field ever hit something (they
+  avoid buttons, cards, header); the bot never re-queues the rematch / party select (stops at the result).
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

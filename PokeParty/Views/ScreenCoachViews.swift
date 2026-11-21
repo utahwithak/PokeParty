@@ -30,6 +30,9 @@ struct ScreenCoachRow: View {
                 Toggle("Record", isOn: $source.records)
                     .disabled(source.isRunning)
                     .help("Also save the frames and your clicks as a Battle Recorder session, to replay and score offline.")
+                Toggle("Drive", isOn: $source.drives)
+                    .disabled(source.isRunning)
+                    .help("The bot plays: it taps fast moves, throws, shields and switches on the phone. It takes over the mouse; press Esc to stop.")
                 Spacer()
                 Button {
                     if source.isRunning { source.stop() } else { start() }
@@ -38,6 +41,15 @@ struct ScreenCoachRow: View {
                           systemImage: source.isRunning ? "stop.circle.fill" : "play.circle")
                 }
                 .help("Reads the battle from this window instead of the iPhone app: shields, Pokémon left, opponents, energy and prompts.")
+            }
+            if let status = source.driverStatus {
+                Label(status, systemImage: "hand.tap")
+                    .font(.caption)
+                    .foregroundStyle(status.hasPrefix("Stopped") ? .orange : .green)
+            } else if source.drives, !source.isRunning {
+                Text("Drive takes over the mouse and taps on the phone. Press Esc to stop. Use a practice account.")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
             }
             if source.isRunning, source.records {
                 Label("Recording · \(source.recordedFrames) frames", systemImage: "record.circle")

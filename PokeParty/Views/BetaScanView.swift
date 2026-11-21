@@ -204,6 +204,33 @@ extension ScreenScanner {
         return try await postTimed(at: point, start: start, speed: speed)
     }
 
+    /// Holds the mouse down and drags round `path` (fractions of the session's window, repeated as a loop)
+    /// until `shouldStop` says so or `maxDuration` passes — the practice battler's charge-up minigame, which
+    /// is one long stroke (a human's lasts 5–6.5 s). Uses the window found by `beginInputSession`.
+    func strokeInSession(path: [CGPoint], step: Duration = .milliseconds(16), maxDuration: Duration,
+                         shouldStop: @Sendable () -> Bool) async throws {
+        guard let target = inputTarget, !path.isEmpty else { throw BetaScanError.noInputSession }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid {
+            _ = try await raiseMirroringIfNeeded()
+        }
+        guard let frame = Self.liveFrame(ofWindow: target.windowID) else { throw ScanError.windowNotFound }
+        func place(_ p: CGPoint) -> CGPoint { CGPoint(x: frame.minX + frame.width * p.x, y: frame.minY + frame.height * p.y) }
+        let clock = ContinuousClock(), end = clock.now + maxDuration
+        try await withDetachedCursor { post in
+            try post(.mouseMoved, place(path[0]))
+            try await Task.sleep(for: .milliseconds(10))
+            try post(.leftMouseDown, place(path[0]))
+            var i = 1, last = path[0]
+            while clock.now < end, !shouldStop(), !Task.isCancelled {
+                last = path[i % path.count]
+                try post(.leftMouseDragged, place(last))
+                i += 1
+                try await Task.sleep(for: step)
+            }
+            try post(.leftMouseUp, place(last))
+        }
+    }
+
     /// Where a window is now, in the global display space `CGEventPost` uses.
     private static func liveFrame(ofWindow id: CGWindowID) -> CGRect? {
         guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,

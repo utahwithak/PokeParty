@@ -31,6 +31,10 @@ final class ScreenCoachSource {
     var source = ScreenScanner.CaptureSource.iPhoneMirroring
     /// Also save the session as a Battle Recorder recording.
     var records = false
+    /// The bot taps: the shadow battler's decisions are carried out on the phone (`BattleDriver`).
+    var drives = false
+    /// What the driver did last, or why it stopped.
+    private(set) var driverStatus: String?
     private(set) var isRunning = false
     /// Frames saved this session (when recording).
     private(set) var recordedFrames = 0
@@ -55,6 +59,13 @@ final class ScreenCoachSource {
     private var startUptime: TimeInterval = 0
     private var writer: RecordingWriter?
     private var advisor: BattleAdvisor?
+    @ObservationIgnored private lazy var driver: BattleDriver = {
+        let driver = BattleDriver(scanner: scanner)
+        driver.onChange = { [weak self, unowned driver] in
+            self?.driverStatus = driver.isDriving ? (driver.lastAction.map { "Driving · \($0)" } ?? "Driving") : driver.stopReason.map { "Stopped: \($0)" }
+        }
+        return driver
+    }()
     private let clicks = WindowClickMonitor()
 
     /// Starts reading the window into `link`. `moves` gives the charged moves' costs and powers;
@@ -96,6 +107,9 @@ final class ScreenCoachSource {
             shadow?.apply(snapshot, at: t - startUptime)
             rollOutShield()
             adviseSwitch(at: t - startUptime)
+            if driver.isDriving, shadow != nil, let reader = self.reader {
+                driver.step(&shadow!, snapshot: snapshot, reader: reader, at: t - startUptime)
+            }
             publish()
             if snapshot.chargedButtons != nil || snapshot.chargedMoves != nil, let energies = shadow?.energy.energies {
                 onEnergy?(energies)
@@ -117,6 +131,9 @@ final class ScreenCoachSource {
             guard let self else { return }
             do {
                 await scanner.use(source)
+                if drives {
+                    do { try await driver.start() } catch { errorMessage = "Couldn't take the input: \(error.localizedDescription)" }
+                }
                 if writer != nil { await startClicks() }
                 // 10 fps: the HUD readers need turn-level frames, and the reader drops what it can't keep up with.
                 for try await image in try await scanner.startFrameStream(framesPerSecond: 10) {
@@ -139,6 +156,7 @@ final class ScreenCoachSource {
     }
 
     func stop() {
+        driver.stop()
         task?.cancel()
         task = nil
     }
@@ -198,8 +216,9 @@ final class ScreenCoachSource {
             guard let self, let writer else { return }
             let t = ProcessInfo.processInfo.systemUptime - startUptime
             Task { await writer.logClick(kind: kind, x: x, y: y, at: t) }
-            // Taps through Mirroring tell the shadow battler what you did sooner than the screen does.
-            if kind == "down", let point = reader?.screenPoint(windowX: x, y: y) {
+            // Taps through Mirroring tell the shadow battler what you did sooner than the screen does. (While the
+            // bot drives, these are its own taps, which it has already told the shadow battler about.)
+            if kind == "down", !driver.isDriving, let point = reader?.screenPoint(windowX: x, y: y) {
                 shadow?.click(x: point.x, y: point.y, at: t)
                 publish()
             }

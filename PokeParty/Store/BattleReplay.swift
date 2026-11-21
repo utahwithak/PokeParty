@@ -249,6 +249,7 @@ nonisolated enum BattleReplay {
         if let advisor { shadow.use(advisor) }
         // What the HUD coach would be fed (`ShadowBattler.tracked`), every 10 s.
         var trackedLines: [String] = [], lastTracked = -100.0
+        var tapLines: [String] = [], fastTaps = 0, lastTap: (action: ShadowBattler.Action, t: Double)?
         // Opponent Check's opponents, when the HUD saved them with the recording.
         if let data = try? Data(contentsOf: folder.appending(path: "opponents.json")),
            let known = try? JSONDecoder().decode([ShadowBattler.KnownOpponent].self, from: data) {
@@ -329,6 +330,15 @@ nonisolated enum BattleReplay {
             _ = energy.tracker.takeNotes()
             shadow.apply(snapshot, at: t)
             rollOut(at: t)
+            // What a driving bot would tap (`BattleDriver`'s 2.5 s repeat guard; fast moves only counted).
+            if let action = shadow.plannedAction(at: t) {
+                if action == .fastMove {
+                    fastTaps += 1
+                } else if lastTap.map({ $0.action.key != action.key || t - $0.t >= 2.5 }) ?? true {
+                    lastTap = (action, t)
+                    tapLines.append(String(format: "%7.2fs ", t) + "\(action)")
+                }
+            }
             if t - lastTracked >= 10, shadow.switches.inBattle {
                 lastTracked = t
                 let k = shadow.tracked
@@ -342,6 +352,7 @@ nonisolated enum BattleReplay {
         energy.finish()
         return switches.report() + shields.report() + energy.report() + shadow.report() + opponentReport(shadow, catalog: catalog)
             + "\nTracked state for the HUD coach (every 10 s):\n" + trackedLines.map { "  " + $0 }.joined(separator: "\n") + "\n"
+            + "\nBot taps if driving (\(fastTaps) snapshots with a fast-move tap due):\n" + tapLines.map { "  " + $0 }.joined(separator: "\n") + "\n"
     }
 
     /// The opponent model at each of their throws: every candidate fast move's energy (upper count)
