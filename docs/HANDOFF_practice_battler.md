@@ -284,6 +284,14 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   theirs** (74% → 4.5%). `HPTracker.theirBarX` now starts at 0.40, and a bar there that matches our level (±0.015) and is
   far from theirs (> 0.1) is ours.
 
+## Learned shield net vs the rules (2026-11-21) — rules kept
+- `replay --shield-net` (`BattleAdvisor(shieldsByNet:)`): the bundled `ShieldPolicyNet` (trained in rl/ on the sim's
+  ShieldSearch oracle) decides per affordable move on the state after their throw (`ShieldObservation.capture`, battle clock
+  set from "GO", opportunity = throws at us so far), combined with `throwOdds` (shield if the shield-worthy odds ≥ 50%).
+- On the 20 hand-played HUD sessions: **rules 61/90 (68%), net 54/90 (60%)**; rules + 3v3 rollouts 60/90, net with
+  rollouts 54/90. Where they disagree the rules matched the human 12×, the net 5×; the net also shields the doomed Crustle
+  (180233, 137.3 s). The net never saw these situations' misreads or the "save the shield" judgement. Not used live.
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

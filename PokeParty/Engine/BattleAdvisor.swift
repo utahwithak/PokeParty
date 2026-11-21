@@ -45,14 +45,19 @@ nonisolated struct BattleAdvisor: Sendable {
     private let pool: [TeamFinder.Candidate]
     /// The learned policies the rollouts play with (the app's bundled ones; a CLI loads its own).
     private let nets: (shield: ShieldPolicyNet?, switch: SwitchPolicyNet?, farm: FarmPolicyNet?)
+    /// Shield calls from the learned shield policy (`ShieldPolicyNet`, trained on the sim's oracle) instead of
+    /// the rules — an experiment, scored on the recordings (`replay --shield-net`).
+    private let shieldsByNet: Bool
 
     /// `team` already built for battle (`TeamBuilderModel.buildTeam`), with each one's species name.
     init(team: [(battler: BattlePokemon, speciesName: String)], pokemon: [Pokemon], rankings: [RankingEntry],
          moves: [Move], cpCap: Int, pool: [TeamFinder.Candidate] = [],
          nets: (shield: ShieldPolicyNet?, switch: SwitchPolicyNet?, farm: FarmPolicyNet?) =
-            (ShieldPolicyNet.bundled, SwitchPolicyNet.bundled, FarmPolicyNet.bundled)) {
+            (ShieldPolicyNet.bundled, SwitchPolicyNet.bundled, FarmPolicyNet.bundled),
+         shieldsByNet: Bool = false) {
         self.pool = pool
         self.nets = nets
+        self.shieldsByNet = shieldsByNet
         self.team = team.map { Member(battler: $0.battler, names: [$0.speciesName]) }
         pokemonByName = Dictionary(pokemon.filter { !$0.isShadow }.map { (OpponentCatalog.key($0.speciesName), $0) },
                                    uniquingKeysWith: { a, _ in a })
@@ -103,6 +108,9 @@ nonisolated struct BattleAdvisor: Sendable {
         func share(_ v: Verdict) -> String { "\(v.name) \(Int((v.share * 100).rounded()))%" }
         let moves = affordable.isEmpty ? all : affordable
         let odds = Self.throwOdds(moves, me: me, them: them, c)
+        if shieldsByNet, let net = nets.shield {
+            return netShield(net, me: me, them: them, moves: moves, odds: odds, c)
+        }
         // Done for even if shielded — it faints before reaching a move, and its fast moves would barely
         // scratch them — while others are still to come: let it go, the shield is for them.
         if 3 - c.myFainted.count > 1, let doomed = doomedEvenShielded(me, them, moves) {
@@ -139,6 +147,26 @@ nonisolated struct BattleAdvisor: Sendable {
             return .init(shield: true, reason: "likely \(shield.map(\.name).joined(separator: " / ")): \(detail)")
         }
         return .init(shield: false, reason: "likely \(take.map(\.name).joined(separator: " / ")): \(detail)")
+    }
+
+    /// The learned shield policy's call: for each move they could afford, its decision on the state the game
+    /// would be in (their energy already spent on it); shield when the moves it would shield are at least half
+    /// as likely as `throwOdds` makes them. The battle clock (which a fresh `Battle` doesn't have) is put in by hand.
+    private func netShield(_ net: ShieldPolicyNet, me: BattlePokemon, them: BattlePokemon, moves: [BattleMove],
+                           odds: [Double], _ c: ShadowBattler.Situation) -> ShadowBattler.ShieldAdvice {
+        let timeIndex = ShieldObservation.featureNames.firstIndex(of: "time_frac")
+        var shieldOdds = 0.0, parts: [String] = []
+        for (move, p) in zip(moves, odds) {
+            var attacker = them
+            attacker.energy = max(0, them.energy - move.energy)
+            let battle = Battle(me, attacker)
+            var features = ShieldObservation.capture(battle: battle, defenderIndex: 0, opportunity: c.shieldOpportunity, move: move)
+            if let timeIndex, let elapsed = c.battleElapsed { features[timeIndex] = min(elapsed / 240, 1) }
+            let logit = net.logit(features)
+            if logit > 0 { shieldOdds += p }
+            parts.append("\(move.name) \(logit > 0 ? "shield" : "take") (\(Int((p * 100).rounded()))%)")
+        }
+        return .init(shield: shieldOdds >= 0.5, reason: "net: " + parts.joined(separator: " / "))
     }
 
     /// A hit at least this big (share of current HP) is shielded while both shields are left.

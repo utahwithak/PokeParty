@@ -293,6 +293,8 @@ nonisolated struct ShadowBattler: Sendable {
         if opponent.active != before { hp.reset(.theirs); opponentEnteredAt = t }
     }
 
+    /// When "GO" showed (the battle clock's zero).
+    private var battleStartedAt: TimeInterval?
     /// When their Pokémon on the field came in, and the latest update's time.
     private var opponentEnteredAt: TimeInterval?
     private var lastUpdate: TimeInterval = 0
@@ -370,6 +372,9 @@ nonisolated struct ShadowBattler: Sendable {
         var promptOptions: [String] = []
         /// Their Pokémon on the field holds prey (Cramorant): true Arrokuda, false Pikachu, nil none.
         var opponentPrey: Bool?
+        /// Seconds since "GO", and how many charged moves they've thrown at us before this one (for the shield net).
+        var battleElapsed: TimeInterval?
+        var shieldOpportunity = 0
     }
 
     /// An opponent as the HUD's Opponent Check has it (picked, detected, or guessed from the rankings).
@@ -599,6 +604,8 @@ nonisolated struct ShadowBattler: Sendable {
         s.opponentInFor = opponentEnteredAt.map { (t ?? lastUpdate) - $0 }
         s.promptOptions = switches.prompt?.options.map(\.name) ?? []
         s.opponentPrey = them.flatMap { preyHeld[$0.name] }
+        s.battleElapsed = battleStartedAt.map { (t ?? lastUpdate) - $0 }
+        s.shieldOpportunity = max(0, shields.throwsAtUs.count - 1)
         return s
     }
 
@@ -645,6 +652,7 @@ nonisolated struct ShadowBattler: Sendable {
     /// prompt for us), move banners, and our HP-bar drops (their fast moves landing).
     private mutating func trackOpponent(_ s: BattleSnapshot, at t: TimeInterval) {
         if s.battleStarted == true {
+            battleStartedAt = t
             opponent.reset()
             hp = HPTracker()
             dropsSeen = 0

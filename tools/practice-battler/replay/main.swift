@@ -122,8 +122,9 @@ if !CommandLine.arguments.contains("--no-advisor"), let gm = try? JSONDecoder().
         let nets = (shield: try? ShieldPolicyNet(contentsOf: resources.appending(path: "shield_policy.json")),
                     switch: try? SwitchPolicyNet(contentsOf: resources.appending(path: "switch_policy.json")),
                     farm: try? FarmPolicyNet(contentsOf: resources.appending(path: "farm_policy.json")))
+        // --shield-net: shield calls from the learned shield policy instead of the rules (an experiment).
         advisor = BattleAdvisor(team: team, pokemon: gm.pokemon, rankings: rankings, moves: gm.moves, cpCap: cap,
-                                pool: pool, nets: nets)
+                                pool: pool, nets: nets, shieldsByNet: CommandLine.arguments.contains("--shield-net"))
         print("Shield advisor team: " + team.map { "\($0.speciesName) (\($0.battler.chargedMoves.map(\.name).joined(separator: ", ")))" }.joined(separator: "; "))
     }
 }
