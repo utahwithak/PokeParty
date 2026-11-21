@@ -10,7 +10,7 @@ Split discipline: train/validation are split by MATCHUP KEY (species pair), so
 every decision from a held-out matchup is unseen — accuracy measures
 generalization to new matchups, not memorization of replayed battles.
 
-Usage: venv/bin/python train_shield.py [data/shield_dataset.jsonl]
+Usage: venv/bin/python train_shield.py [data/shield_dataset.jsonl] [out.json]
 Writes: data/shield_policy.json (weights + feature names + val metrics)
 """
 
@@ -22,8 +22,10 @@ from pathlib import Path
 import numpy as np
 
 DATA = Path(sys.argv[1] if len(sys.argv) > 1 else "data/shield_dataset.jsonl")
-META = DATA.parent / "shield_meta.json"
-OUT = DATA.parent / "shield_policy.json"
+# The metadata beside the dataset: shield3_dataset.jsonl → shield3_meta.json (1v1 features + 3v3 context).
+META = DATA.parent / DATA.name.replace("_dataset.jsonl", "_meta.json")
+# Output path: a second argument, else shield_policy.json beside the data.
+OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else DATA.parent / "shield_policy.json"
 
 HIDDEN = 64
 EPOCHS = 30

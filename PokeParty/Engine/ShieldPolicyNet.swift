@@ -23,15 +23,27 @@ nonisolated struct ShieldPolicyNet {
 
     typealias LoadError = PolicyMLP.LoadError
 
+    /// Trained with the 3v3 context features too (`ShieldObservation.contextNames`).
+    let usesContext: Bool
+
     init(contentsOf url: URL) throws {
-        mlp = try PolicyMLP(contentsOf: url, expectedFeatures: ShieldObservation.featureNames)
+        if let mlp = try? PolicyMLP(contentsOf: url, expectedFeatures: ShieldObservation.featureNames + ShieldObservation.contextNames) {
+            self.mlp = mlp
+            usesContext = true
+        } else {
+            mlp = try PolicyMLP(contentsOf: url, expectedFeatures: ShieldObservation.featureNames)
+            usesContext = false
+        }
     }
 
-    /// Raw score; > 0 means shield.
-    func logit(_ x: [Double]) -> Double { mlp.forward(x)[0] }
+    /// Raw score; > 0 means shield. `context` (`ShieldObservation.context`) is used by a net trained with it;
+    /// without it, a 1v1 (nothing behind either side).
+    func logit(_ x: [Double], context: [Double]? = nil) -> Double {
+        mlp.forward(usesContext ? x + (context ?? [0, 0, 0]) : x)[0]
+    }
 
     /// The policy's shield decision for one observation.
-    func decide(_ x: [Double]) -> Bool { logit(x) > 0 }
+    func decide(_ x: [Double], context: [Double]? = nil) -> Bool { logit(x, context: context) > 0 }
 }
 
 nonisolated extension ShieldPolicyNet {

@@ -9,9 +9,13 @@
 set -e
 cd "$(dirname "$0")"
 
+# The practice battler's screen trackers and advisor (Engine/) read the app's screen readers (Services/,
+# Vision/CoreVideo) — not part of the battle engine, so left out.
+setopt extended_glob
+ENGINE=(../PokeParty/Engine/*.swift~*/(ShadowBattler|SwitchTracker|ShieldTracker|EnergyTracker|BattleAdvisor|OpponentTracker|OpponentCatalog|HPTracker).swift)
 swiftc -O -o generate \
     main.swift \
-    ../PokeParty/Engine/*.swift \
+    "${ENGINE[@]}" \
     ../PokeParty/Engine/Meta/*.swift \
     ../PokeParty/Models/*.swift \
     ../PokeParty/Services/IVCalculator.swift

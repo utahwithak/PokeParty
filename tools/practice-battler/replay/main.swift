@@ -6,7 +6,7 @@ import Foundation
 let rescore = CommandLine.arguments.contains("--rescore"), rereadButtons = CommandLine.arguments.contains("--buttons")
 let rereadHP = CommandLine.arguments.contains("--hp")
 let videoTaps = CommandLine.arguments.contains("--video-taps"), noTaps = CommandLine.arguments.contains("--no-taps")
-let folder = URL(fileURLWithPath: CommandLine.arguments.dropFirst().first { !$0.hasPrefix("--") } ?? ".")
+let folder = URL(fileURLWithPath: CommandLine.arguments.dropFirst().last { !$0.hasPrefix("--") } ?? ".")
 // Charged-move costs for the energy check, from the app's bundled game master.
 // The binary is tools/practice-battler/bin/replay.
 let gamemaster = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().deletingLastPathComponent()
@@ -119,7 +119,11 @@ if !CommandLine.arguments.contains("--no-advisor"), let gm = try? JSONDecoder().
                                   switchesScore: entry.switchesScore, closerScore: entry.closerScore))
             }
         }
-        let nets = (shield: try? ShieldPolicyNet(contentsOf: resources.appending(path: "shield_policy.json")),
+        // --shield-weights <path>: a candidate shield net instead of the shipped one.
+        let shieldPath = CommandLine.arguments.firstIndex(of: "--shield-weights").flatMap { i in
+            i + 1 < CommandLine.arguments.count ? URL(fileURLWithPath: CommandLine.arguments[i + 1]) : nil
+        } ?? resources.appending(path: "shield_policy.json")
+        let nets = (shield: try? ShieldPolicyNet(contentsOf: shieldPath),
                     switch: try? SwitchPolicyNet(contentsOf: resources.appending(path: "switch_policy.json")),
                     farm: try? FarmPolicyNet(contentsOf: resources.appending(path: "farm_policy.json")))
         // --shield-net: shield calls from the learned shield policy instead of the rules (an experiment).

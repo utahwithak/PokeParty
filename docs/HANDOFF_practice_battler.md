@@ -292,6 +292,25 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   rollouts 54/90. Where they disagree the rules matched the human 12×, the net 5×; the net also shields the doomed Crustle
   (180233, 137.3 s). The net never saw these situations' misreads or the "save the shield" judgement. Not used live.
 
+## Shield net v2: 3v3 rollout labels + back-line context — shipped (2026-11-21)
+- Why: the old net copied ShieldSearch (1v1, full info, no value for later Pokémon) — so it shielded doomed Pokémon,
+  and Party Finder's "AI play" sims assumed opponents shield like a 1v1 oracle (a likely part of "team suggestions don't
+  work live").
+- `rl/generate --shield3-gen N [--seed s] [--shield-weights base] [--min-gap 10]`: every shield decision in a 3v3
+  (`ThreeVThreeBattle.shieldDecisionHook`) is replayed forced shield / no shield; label = the better final rating for that
+  side; gaps < 10 dropped (~29% of decisions kept, ~50/50 balance vs the old oracle's 76/24). 300 teams: 241k decisions,
+  70k labels in ~50 s. `train_shield.py <dataset> [out]` reads `<name>_meta.json`.
+- Features: the 24 1v1 ones + `ShieldObservation.contextNames` (others alive each side, our others' HP), passed by
+  `ThreeVThreeBattle` and the live advisor; zeros in a 1v1. `ShieldPolicyNet` loads either layout (`usesContext`).
+- Expert iteration, 3 rounds (base = previous net). `--shield3-eval` (80 held-out teams, 6320 games, each side both ways)
+  vs the old net: round 1 (no context) 51.0%; with context 53.4% / 54.9% / **56.0% (mean rating 559.7)**; round 3 vs 2: 51.1%.
+- Human agreement (20 hand-played HUD sessions, 90 shield calls): old net 54, rules 61, round 1 52, round 2 57,
+  **round 3 63 (70%)**; + the doomed rule 63; + the two-shields big-hit rule 58 (that rule is off with the net).
+- Shipped: round 3 → `Resources/shield_policy.json` (also used by Party Finder's learned shields, the HUD coach and 3v3
+  sims; old one kept as `rl/data/shield_policy_v1.json`). The live HUD shields by the net after the doomed rule
+  (`BattleAdvisor(shieldsByNet: true)`; no 3v3 shield rollouts then). Seed Bomb at 180233 22.4 s: the net takes it.
+- rl/build.sh leaves out the practice battler's Engine files (they need the app's screen readers).
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

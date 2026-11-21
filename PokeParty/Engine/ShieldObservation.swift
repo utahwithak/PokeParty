@@ -48,6 +48,19 @@ nonisolated enum ShieldObservation {
 
     static var featureCount: Int { featureNames.count }
 
+    /// The 3v3 context a shield net may also take (after `featureNames`): what's left behind each side's
+    /// active Pokémon. A shield's worth depends on it — saving one for the last Pokémon — and the 1v1 features
+    /// can't see it. In a 1v1 (no back line) it's all zeros.
+    static let contextNames: [String] = [
+        "def_others_alive",       // defender's Pokémon left besides the active one (/2)
+        "att_others_alive",       // attacker's Pokémon left besides the active one (/2)
+        "def_others_hp",          // the defender's others' HP, summed as fractions of max (/2)
+    ]
+
+    static func context(defenderOthers: Int, attackerOthers: Int, defenderOthersHP: Double) -> [Double] {
+        [min(Double(defenderOthers), 2) / 2, min(Double(attackerOthers), 2) / 2, min(defenderOthersHP, 2) / 2]
+    }
+
     /// Builds the feature vector for a shield decision. Call from a
     /// `Battle.shieldDecisionObserver` closure — i.e. after the attacker's energy
     /// was debited for `move` (the "energy after throw" convention below).

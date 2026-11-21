@@ -100,6 +100,10 @@ nonisolated struct ThreeVThreeBattle {
     /// (0 = team A, 1 = team B). Both by default; evaluation harnesses restrict
     /// it to one side so improvements can be attributed fairly.
     var learnedShieldSides: Set<Int> = [0, 1]
+    /// Sees every shield decision in the real segment battles (side, `ShieldObservation` features, its 3v3
+    /// context) and may force it (nil: the usual brain decides). For labelling shield decisions by playing the
+    /// rest of the 3v3 out both ways (rl/ `--shield3-gen`).
+    var shieldDecisionHook: ((Int, [Double], [Double]) -> Bool?)?
     /// Sides (0 = team A, 1 = team B) that shield every charged move while they
     /// have a shield — a novice's play. Takes precedence over every other shield
     /// brain for that side; the other side is unaffected. Used by skill-tier
@@ -468,6 +472,17 @@ nonisolated struct ThreeVThreeBattle {
                         || (bEnd > 0 && ($0.time >= bEnd || $0.pokemon[0].energy >= bThreat))
                 }
             }
+            // Each side's back line for the shield net's context: alive besides the active, and their HP.
+            func backLine(_ team: [BattlePokemon], _ fainted: Set<Int>, _ active: Int) -> (count: Int, hp: Double) {
+                let others = team.indices.filter { $0 != active && !fainted.contains($0) }
+                let hp = others.map { i in team[i].startHp > 0 ? Double(team[i].startHp) / Double(max(team[i].stats.hp, 1)) : 1 }
+                return (others.count, hp.reduce(0, +))
+            }
+            let backA = backLine(teamA, faintedA, activeA), backB = backLine(teamB, faintedB, activeB)
+            let shieldContext: [[Double]] = [
+                ShieldObservation.context(defenderOthers: backA.count, attackerOthers: backB.count, defenderOthersHP: backA.hp),
+                ShieldObservation.context(defenderOthers: backB.count, attackerOthers: backA.count, defenderOthersHP: backB.hp),
+            ]
             var shieldSolution: ShieldSearch.Solution?
             if optimalShields {
                 let sol = ShieldSearch.optimalSolution(teamA[activeA], teamB[activeB])
@@ -476,15 +491,18 @@ nonisolated struct ThreeVThreeBattle {
                     defenderIndex == 0 ? sol.policyA.contains(opportunity) : sol.policyB.contains(opportunity)
                 }
             } else if let net = learnedShieldNet {
-                if learnedShieldSides == [0, 1] {
-                    battle.useLearnedShieldPolicy(net)
-                } else {
-                    let sides = learnedShieldSides
-                    battle.shieldPolicy = { [unowned battle] d, o, move in
-                        guard sides.contains(d) else { return nil }   // heuristic side
-                        return net.decide(ShieldObservation.capture(
-                            battle: battle, defenderIndex: d, opportunity: o, move: move))
-                    }
+                let sides = learnedShieldSides
+                battle.shieldPolicy = { [unowned battle] d, o, move in
+                    guard sides.contains(d) else { return nil }   // heuristic side
+                    return net.decide(ShieldObservation.capture(battle: battle, defenderIndex: d, opportunity: o, move: move),
+                                      context: shieldContext[d])
+                }
+            }
+            if let hook = shieldDecisionHook {
+                let prior = battle.shieldPolicy
+                battle.shieldPolicy = { [unowned battle] d, o, move in
+                    let x = ShieldObservation.capture(battle: battle, defenderIndex: d, opportunity: o, move: move)
+                    return hook(d, x, shieldContext[d]) ?? prior?(d, o, move)
                 }
             }
             if !alwaysShieldSides.isEmpty {

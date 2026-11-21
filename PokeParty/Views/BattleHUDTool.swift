@@ -376,7 +376,7 @@ struct BattleHUDDetailView: View {
         let pool = TeamFinderModel.buildPool(entries: store.entries, poolSize: 40, cpCap: store.format.cp,
                                              pokemonById: store.pokemonById)
         return BattleAdvisor(team: team, pokemon: store.allPokemon, rankings: store.entries,
-                             moves: Array(store.movesById.values), cpCap: store.format.cp, pool: pool)
+                             moves: Array(store.movesById.values), cpCap: store.format.cp, pool: pool, shieldsByNet: true)
     }
     #endif
 

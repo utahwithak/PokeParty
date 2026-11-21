@@ -45,8 +45,9 @@ nonisolated struct BattleAdvisor: Sendable {
     private let pool: [TeamFinder.Candidate]
     /// The learned policies the rollouts play with (the app's bundled ones; a CLI loads its own).
     private let nets: (shield: ShieldPolicyNet?, switch: SwitchPolicyNet?, farm: FarmPolicyNet?)
-    /// Shield calls from the learned shield policy (`ShieldPolicyNet`, trained on the sim's oracle) instead of
-    /// the rules — an experiment, scored on the recordings (`replay --shield-net`).
+    /// Shield calls from the learned shield policy (`ShieldPolicyNet` with its 3v3 context, trained on 3v3
+    /// rollout labels by rl/ `--shield3-gen`) after the doomed-Pokémon rule, instead of the rules. The live HUD
+    /// uses it: on the recordings it matched the human 63/90 against the rules' 61/90 (`replay --shield-net`).
     private let shieldsByNet: Bool
 
     /// `team` already built for battle (`TeamBuilderModel.buildTeam`), with each one's species name.
@@ -86,6 +87,8 @@ nonisolated struct BattleAdvisor: Sendable {
 
     /// Whether `shieldByRollout` has a meta to fill unrevealed opponents from.
     var canRollOut: Bool { !pool.isEmpty }
+    /// Shield calls come from the learned net (then the 3v3 shield rollouts aren't used).
+    var usesShieldNet: Bool { shieldsByNet && nets.shield != nil }
 
     func shield(_ c: ShadowBattler.Situation) -> ShadowBattler.ShieldAdvice? {
         if let left = c.myShields, left <= 0 { return .init(shield: false, reason: "no shields left") }
@@ -108,9 +111,6 @@ nonisolated struct BattleAdvisor: Sendable {
         func share(_ v: Verdict) -> String { "\(v.name) \(Int((v.share * 100).rounded()))%" }
         let moves = affordable.isEmpty ? all : affordable
         let odds = Self.throwOdds(moves, me: me, them: them, c)
-        if shieldsByNet, let net = nets.shield {
-            return netShield(net, me: me, them: them, moves: moves, odds: odds, c)
-        }
         // Done for even if shielded — it faints before reaching a move, and its fast moves would barely
         // scratch them — while others are still to come: let it go, the shield is for them.
         if 3 - c.myFainted.count > 1, let doomed = doomedEvenShielded(me, them, moves) {
@@ -118,11 +118,16 @@ nonisolated struct BattleAdvisor: Sendable {
         }
         // Both shields left and a likely big hit (≥ 40% of what's left) on a Pokémon that still matters: shield.
         // (The 1v1 sim, which doesn't value this one's HP for later, would often take it.)
-        if (c.myShields ?? 0) >= 2 {
+        // (Not with the net: on the recordings this rule disagreed with the human more than the net did.)
+        if !shieldsByNet, (c.myShields ?? 0) >= 2 {
             let big = zip(verdicts, odds).filter { $0.0.share >= Self.bigHit }
             if big.map(\.1).reduce(0, +) >= 0.5, let worst = big.max(by: { $0.0.share < $1.0.share })?.0 {
                 return .init(shield: true, reason: "two shields: \(share(worst)) is too much to take")
             }
+        }
+        // Otherwise the learned shield net, when it's the one in use.
+        if shieldsByNet, let net = nets.shield {
+            return netShield(net, me: me, them: them, moves: moves, odds: odds, c)
         }
         let shield = verdicts.filter(\.shield), take = verdicts.filter { !$0.shield }
         if take.isEmpty {
@@ -162,7 +167,11 @@ nonisolated struct BattleAdvisor: Sendable {
             let battle = Battle(me, attacker)
             var features = ShieldObservation.capture(battle: battle, defenderIndex: 0, opportunity: c.shieldOpportunity, move: move)
             if let timeIndex, let elapsed = c.battleElapsed { features[timeIndex] = min(elapsed / 240, 1) }
-            let logit = net.logit(features)
+            // What's left behind each side (alive besides the active, our bench's HP).
+            let mineLeft = max(0, 3 - c.myFainted.count - 1), theirsLeft = max(0, (c.opponentAlive ?? 3) - 1)
+            let benchHP = Double(mineLeft) - c.myBenchHP.values.reduce(0) { $0 + (1 - $1) }
+            let logit = net.logit(features, context: ShieldObservation.context(defenderOthers: mineLeft, attackerOthers: theirsLeft,
+                                                                                 defenderOthersHP: max(0, benchHP)))
             if logit > 0 { shieldOdds += p }
             parts.append("\(move.name) \(logit > 0 ? "shield" : "take") (\(Int((p * 100).rounded()))%)")
         }
@@ -862,7 +871,8 @@ nonisolated extension ShadowBattler {
     mutating func use(_ advisor: BattleAdvisor) {
         shieldAdvisor = { advisor.shield($0) }
         throwAdvisor = { advisor.charge($0) }
-        wantsShieldRollouts = advisor.canRollOut
+        // The learned shield net (with its 3v3 context) decides shields on its own; measured without rollouts.
+        wantsShieldRollouts = advisor.canRollOut && !advisor.usesShieldNet
         wantsSwitchAdvice = advisor.canRollOut
     }
 }

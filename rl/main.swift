@@ -14,6 +14,10 @@
 //    ./generate <data-dir> [poolSize] [outDir] --eval    play the trained net
 //        (outDir/shield_policy.json) against the built-in heuristic on the
 //        held-out validation matchups and report battle outcomes.
+//    ./generate <data-dir> [poolSize] [outDir] --shield3-gen N [--min-gap 10]
+//        shield labels from playing the rest of each 3v3 out shielded and not
+//    ./generate <data-dir> [poolSize] [outDir] --shield3-eval N [--candidate p]
+//        a candidate shield net vs the current one in 3v3s on held-out teams
 //
 
 import Foundation
@@ -456,6 +460,127 @@ if CommandLine.arguments.contains("--switch-gen") {
                              sampleCount: samples.count, teams: trios.count))
         .write(to: URL(fileURLWithPath: "\(outDir)/switch_meta.json"))
     print("Wrote \(outDir)/\(outName) and switch_meta.json")
+    exit(0)
+}
+
+// MARK: - --shield3-gen: shield labels from playing the rest of the 3v3 out both ways
+
+/// One 3v3 with the given shield nets per side (nil: the engine's heuristic), seeing every shield decision
+/// (call index across the game, side, features) and forcing call `forceAt` to `forced`.
+func playShieldGame(
+    _ tA: [Int], _ tB: [Int], nets: (ShieldPolicyNet?, ShieldPolicyNet?),
+    forceAt: Int = -1, forced: Bool = false,
+    observe: ((Int, Int, [Double]) -> Void)? = nil
+) -> TeamBattleResult? {
+    // `observe` gets the 1v1 features with the 3v3 context appended (what a context net is trained on).
+    guard let a = makeTrio(tA), let b = makeTrio(tB) else { return nil }
+    var battle = ThreeVThreeBattle(teamA: a, teamB: b, optimalShields: false, voluntarySwitching: true,
+                                   learnedShieldNet: nets.0 ?? nets.1)
+    final class Counter { var n = 0 }
+    let counter = Counter()
+    battle.shieldDecisionHook = { side, x, context in
+        defer { counter.n += 1 }
+        observe?(counter.n, side, x + context)
+        if counter.n == forceAt { return forced }
+        let net = side == 0 ? nets.0 : nets.1
+        return net.map { $0.decide(x, context: context) }
+    }
+    return battle.run()
+}
+
+let shieldWeightsPath = stringFlag("--shield-weights") ?? "\(outDir)/shield_policy.json"
+
+if CommandLine.arguments.contains("--shield3-gen") {
+    // Base policy: the current shield net on both sides (and the engine's switching). Each shield decision
+    // the game reaches is replayed shielded and not; the label is the better final rating for that side.
+    // Near-ties (under `--min-gap` rating points apart) are dropped: either choice is fine there, and they
+    // only add noise.
+    let teamCount = flagValue("--shield3-gen", default: 80)
+    let seed = UInt64(flagValue("--seed", default: 0x5E1D))
+    let minGap = flagValue("--min-gap", default: 10)
+    let trios = buildTrios(count: teamCount, seed: seed)
+    let baseNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: shieldWeightsPath))
+    var games: [(Int, Int)] = []
+    for i in 0..<trios.count { for j in (i + 1)..<trios.count { games.append((i, j)) } }
+    print("Shield3-gen: \(trios.count) teams (seed \(seed)), \(games.count) games, base: \(shieldWeightsPath)")
+
+    let cores = ProcessInfo.processInfo.activeProcessorCount
+    let chunks = cores * 4
+    nonisolated(unsafe) var chunkOut = [[Sample]](repeating: [], count: chunks)
+    nonisolated(unsafe) var chunkSeen = [Int](repeating: 0, count: chunks)
+    let t0 = ContinuousClock.now
+    DispatchQueue.concurrentPerform(iterations: chunks) { c in
+        var local: [Sample] = [], seen = 0
+        var k = c
+        while k < games.count {
+            let (ti, tj) = games[k]
+            let key = "\(trioKey(trios[ti])) vs \(trioKey(trios[tj]))"
+            struct Point { let call: Int; let side: Int; let x: [Double] }
+            var points: [Point] = []
+            guard playShieldGame(trios[ti], trios[tj], nets: (baseNet, baseNet), observe: { call, side, x in
+                points.append(Point(call: call, side: side, x: x))
+            }) != nil else { k += chunks; continue }
+            for p in points {
+                seen += 1
+                guard let yes = playShieldGame(trios[ti], trios[tj], nets: (baseNet, baseNet), forceAt: p.call, forced: true),
+                      let no = playShieldGame(trios[ti], trios[tj], nets: (baseNet, baseNet), forceAt: p.call, forced: false)
+                else { continue }
+                let vYes = p.side == 0 ? yes.ratingA : 1000 - yes.ratingA
+                let vNo = p.side == 0 ? no.ratingA : 1000 - no.ratingA
+                guard abs(vYes - vNo) >= minGap else { continue }
+                local.append(Sample(m: key, sa: 2, sb: 2, side: p.side, o: p.call, x: p.x, y: vYes > vNo ? 1 : 0))
+            }
+            k += chunks
+        }
+        chunkOut[c] = local
+        chunkSeen[c] = seen
+    }
+    let samples = chunkOut.flatMap { $0 }
+    let dt = ContinuousClock.now - t0
+    print(String(format: "Shield3-gen: %d decisions seen, %d labeled (gap ≥ %d) in %.1fs",
+                 chunkSeen.reduce(0, +), samples.count, minGap,
+                 Double(dt.components.seconds) + Double(dt.components.attoseconds) / 1e18))
+    printBalance(samples)
+    try writeJSONL(samples, to: "\(outDir)/shield3_dataset.jsonl")
+    struct Shield3Meta: Encodable { let featureNames: [String]; let sampleCount: Int }
+    let me = JSONEncoder(); me.outputFormatting = [.prettyPrinted, .sortedKeys]
+    try me.encode(Shield3Meta(featureNames: ShieldObservation.featureNames + ShieldObservation.contextNames, sampleCount: samples.count))
+        .write(to: URL(fileURLWithPath: "\(outDir)/shield3_meta.json"))
+    print("Wrote \(outDir)/shield3_dataset.jsonl and shield3_meta.json (1v1 features + 3v3 context)")
+    exit(0)
+}
+
+// MARK: - --shield3-eval: a shield net vs another in full 3v3s, held-out teams
+
+if CommandLine.arguments.contains("--shield3-eval") {
+    // --candidate (default data/shield3_policy.json) vs --shield-weights (default data/shield_policy.json):
+    // every pair of held-out teams played twice, each net on each side; the candidate's mean rating and wins.
+    let teamCount = flagValue("--shield3-eval", default: 60)
+    let seed = UInt64(flagValue("--seed", default: 0xE7A1))
+    let trios = buildTrios(count: teamCount, seed: seed)
+    let candidate = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: stringFlag("--candidate") ?? "\(outDir)/shield3_policy.json"))
+    let incumbent = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: shieldWeightsPath))
+    var games: [(Int, Int)] = []
+    for i in 0..<trios.count { for j in (i + 1)..<trios.count { games.append((i, j)) } }
+    let cores = ProcessInfo.processInfo.activeProcessorCount
+    nonisolated(unsafe) var results = [(rating: Int, win: Double)?](repeating: nil, count: games.count * 2)
+    DispatchQueue.concurrentPerform(iterations: cores * 4) { c in
+        var k = c
+        while k < games.count * 2 {
+            let (ti, tj) = games[k / 2]
+            let candidateFirst = k % 2 == 0
+            if let r = playShieldGame(trios[ti], trios[tj], nets: candidateFirst ? (candidate, incumbent) : (incumbent, candidate)) {
+                let rating = candidateFirst ? r.ratingA : 1000 - r.ratingA
+                let win: Double = switch r.winner { case .tie: 0.5; case .teamA: candidateFirst ? 1 : 0; case .teamB: candidateFirst ? 0 : 1 }
+                results[k] = (rating, win)
+            }
+            k += cores * 4
+        }
+    }
+    let done = results.compactMap { $0 }
+    let wins = done.map(\.win).reduce(0, +), mean = Double(done.map(\.rating).reduce(0, +)) / Double(max(done.count, 1))
+    print(String(format: "Shield3-eval: %d games, candidate wins %.1f%%, mean rating %.1f (500 = even)",
+                 done.count, 100 * wins / Double(max(done.count, 1)), mean))
     exit(0)
 }
 
