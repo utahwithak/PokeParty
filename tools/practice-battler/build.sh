@@ -15,7 +15,7 @@ set -e
 cd "$(dirname "$0")"
 S=../../PokeParty/Services
 mkdir -p bin
-READERS=($S/BattleFrameReader.swift $S/BattleHeaderReader.swift $S/OpponentStripReader.swift $S/OpponentTypeReader.swift $S/ShieldReadingFilter.swift $S/PhoneLink.swift $S/ScreenCrop.swift $S/BattleHUDReader.swift $S/TouchRingReader.swift)
+READERS=($S/BubbleReader.swift $S/BattleFrameReader.swift $S/BattleHeaderReader.swift $S/OpponentStripReader.swift $S/OpponentTypeReader.swift $S/ShieldReadingFilter.swift $S/PhoneLink.swift $S/ScreenCrop.swift $S/BattleHUDReader.swift $S/TouchRingReader.swift)
 E=../../PokeParty/Engine M=../../PokeParty/Models
 # The opponent model's catalog needs the game-master models, the type chart and the IV math.
 OPPONENT=($E/OpponentTracker.swift $E/OpponentCatalog.swift $E/HPTracker.swift $E/TypeChart.swift $M/Pokemon.swift $M/Move.swift $M/RankingEntry.swift $S/IVCalculator.swift $E/ChargeTiming.swift)
@@ -28,5 +28,6 @@ swiftc -O -o bin/hud hud/main.swift replay/stub.swift "${READERS[@]}"
 swiftc -O -o bin/view view/main.swift $S/ScreenCrop.swift
 swiftc -O -o bin/buttons buttons/main.swift replay/stub.swift "${READERS[@]}"
 swiftc -O -o bin/taps taps/main.swift replay/stub.swift "${READERS[@]}"
+swiftc -O -o bin/bubbles bubbles/main.swift replay/stub.swift "${READERS[@]}"
 swiftc -O -o bin/hp hp/main.swift replay/stub.swift ../../PokeParty/Engine/HPTracker.swift "${READERS[@]}"
-echo "Built tools/practice-battler/bin/{replay,hud,view,buttons,taps,hp}"
+echo "Built tools/practice-battler/bin/{replay,hud,view,buttons,taps,hp,bubbles}"

@@ -44,6 +44,9 @@ final class BattleDriver {
     /// A throw still waiting for its minigame is given up after this long (the buttons came back, or it was lost).
     static let pendingLimit: TimeInterval = 20
 
+    /// Charged moves' types by `EnergyTracker.key(name)`, for picking the recorded gesture (set by the host).
+    var moveTypes: [String: String] = [:]
+
     private(set) var isDriving = false
     /// What it did last ("Threw Ice Beam", "Shielded"), for the HUD.
     private(set) var lastAction: String?
@@ -61,6 +64,8 @@ final class BattleDriver {
     /// A throw of ours whose minigame isn't done: when it was tapped, and whether a stroke is running for it.
     private var pendingCharge: (move: String, t: TimeInterval)?
     private var stroking = false
+    /// The pending throw is lethal even undercharged: the minigame stops at the first rating.
+    private var undercharging = false
     /// When their shield prompt was last seen (a CMP loss: our minigame resumes after it).
     private var promptSeenAt: TimeInterval = -100
 
@@ -100,6 +105,7 @@ final class BattleDriver {
         // lost CMP tie isn't ours: the name before " used " must be our Pokémon's.)
         if let lines = snapshot.screenText, lines.contains(where: { line in
             if line.text.uppercased().hasPrefix("EXCELLENT") { return true }
+            if undercharging, line.text.uppercased().hasPrefix("NICE") { return true }
             guard let r = line.text.range(of: " used ", options: .caseInsensitive), let mine = shadow.switches.activeName else { return false }
             return ShadowBattler.samePokemon(String(line.text[..<r.lowerBound]), mine)
         }) {
@@ -121,7 +127,7 @@ final class BattleDriver {
         // Our minigame back after their move: stroke again.
         if let pending = pendingCharge, !busy, shadow.shields.prompt == nil, shadow.energy.moves.isEmpty,
            t - promptSeenAt >= Self.resumeDelay, promptSeenAt > pending.t {
-            runStroke(reader: reader, delay: .zero)
+            runStroke(reader: reader, delay: .zero, move: pending.move, fromTap: false)
             return
         }
         guard !busy, let action = shadow.plannedAction(at: t) else { return }
@@ -146,24 +152,42 @@ final class BattleDriver {
             }
             guard let self else { return }
             busy = false
-            if case .charge(_, _, let move) = action, isDriving {
+            if case .charge(_, _, let move, let under) = action, isDriving {
                 pendingCharge = (move, t)
-                runStroke(reader: reader, delay: Self.minigameDelay)
+                undercharging = under
+                runStroke(reader: reader, delay: Self.minigameDelay, move: move, fromTap: true)
             }
         }
     }
 
-    /// The charge-up stroke, until the minigame ends, their prompt interrupts, or the time's up.
-    private func runStroke(reader: ShadowReader, delay: Duration) {
+    /// The charge-up minigame, until it ends, their prompt interrupts, or the time's up: the human's recorded
+    /// gesture for the move's type (`MinigameGestures`, replayed from the button tap — or from its first stroke
+    /// when resuming after their move), then the circle for whatever time is left; the circle alone for a type
+    /// with no recording.
+    private func runStroke(reader: ShadowReader, delay: Duration, move: String, fromTap: Bool) {
         busy = true
         stroking = true
         minigameOver.reset()
         let scanner = scanner, flag = minigameOver
+        let gesture = moveTypes[EnergyTracker.key(move)].flatMap { MinigameGestures.shared[$0] }
+            .map { points -> [ScreenScanner.GesturePoint] in
+                // Resuming: start at its first stroke, not after the human's wait for "Get Ready!".
+                let shift = fromTap ? 0 : (points.first?.t ?? 0)
+                return points.compactMap { p in
+                    reader.windowPoint(screenX: p.x, y: p.y).map { ScreenScanner.GesturePoint(t: p.t - shift, x: $0.x, y: $0.y, down: p.down) }
+                }
+            }
         Task { [weak self] in
             do {
-                try await Task.sleep(for: delay)
-                let path = Self.strokePath(reader: reader)
-                try await scanner.strokeInSession(path: path, maxDuration: Self.minigameLimit) { flag.isSet }
+                if let gesture, !gesture.isEmpty {
+                    try await scanner.gestureInSession(gesture) { flag.isSet }
+                } else {
+                    try await Task.sleep(for: delay)
+                }
+                if !flag.isSet {
+                    let path = Self.strokePath(reader: reader)
+                    try await scanner.strokeInSession(path: path, maxDuration: Self.minigameLimit) { flag.isSet }
+                }
             } catch {
                 self?.stop(reason: "input failed: \(error.localizedDescription)")
             }
@@ -185,13 +209,29 @@ final class BattleDriver {
     private static func describe(_ action: ShadowBattler.Action) -> String {
         switch action {
         case .fastMove: "Fast move"
-        case .charge(_, _, let move): "Threw \(move)"
+        case .charge(_, _, let move, let under): under ? "Threw \(move) (undercharged)" : "Threw \(move)"
         case .shield(let shield): shield ? "Shielded" : "Not now"
         case .pick(_, let name): "Picked \(name)"
         case .switchTo(_, let name): "Switched to \(name)"
         }
     }
 
+}
+
+/// The human's charge-up gestures, one per move type (Resources/minigame_strokes.json, extracted from the
+/// Mirroring recordings by `tools/practice-battler/bin/bubbles --strokes`: each the quickest to EXCELLENT).
+/// Points are seconds since the button tap and screen fractions.
+nonisolated enum MinigameGestures {
+    struct Point: Sendable { var t: Double; var x: Double; var y: Double; var down: Bool }
+
+    static let shared: [String: [Point]] = {
+        guard let url = Bundle.main.url(forResource: "minigame_strokes", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] else { return [:] }
+        return json.compactMapValues { entry in
+            (entry["points"] as? [[Double]])?.compactMap { p in p.count == 4 ? Point(t: p[0], x: p[1], y: p[2], down: p[3] > 0) : nil }
+        }
+    }()
 }
 
 /// A flag the charge-up stroke polls from another task.

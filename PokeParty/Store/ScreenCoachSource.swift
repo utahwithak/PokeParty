@@ -85,6 +85,7 @@ final class ScreenCoachSource {
             catalog: catalog)
         if let advisor { shadow?.use(advisor) }
         self.advisor = advisor
+        driver.moveTypes = Dictionary(charged.map { (EnergyTracker.key($0.name), $0.type) }, uniquingKeysWith: { a, _ in a })
         let reader = ShadowReader(deviceHub: source == .deviceHub)
         startUptime = ProcessInfo.processInfo.systemUptime
         recordedFrames = 0

@@ -127,7 +127,7 @@ nonisolated struct ShadowBattler: Sendable {
         /// Tap open field: queues a fast move.
         case fastMove
         /// Tap a ready charged-move button; the charge-up minigame follows.
-        case charge(slot: Int, x: Double, move: String)
+        case charge(slot: Int, x: Double, move: String, undercharge: Bool = false)
         case shield(Bool)
         /// A forced-switch pick: the option under `x`.
         case pick(x: Double, name: String)
@@ -138,7 +138,7 @@ nonisolated struct ShadowBattler: Sendable {
         var key: String {
             switch self {
             case .fastMove: "fast"
-            case .charge(let slot, _, _): "charge \(slot)"
+            case .charge(let slot, _, _, _): "charge \(slot)"
             case .shield(let shield): "shield \(shield)"
             case .pick(_, let name): "pick \(name)"
             case .switchTo(let card, _): "switch \(card)"
@@ -149,7 +149,7 @@ nonisolated struct ShadowBattler: Sendable {
         var target: (x: Double, y: Double) {
             switch self {
             case .fastMove: ShadowBattler.fieldTap
-            case .charge(_, let x, _): (x, ChargedButtonReader.centreY)
+            case .charge(_, let x, _, _): (x, ChargedButtonReader.centreY)
             case .shield(let shield): ShieldTracker.tapTarget(shield: shield)
             case .pick(let x, _): (x, ShadowBattler.pickY)
             case .switchTo(let card, _): (ShadowBattler.cardX, card == 0 ? ShadowBattler.cardY.upper : ShadowBattler.cardY.lower)
@@ -185,7 +185,7 @@ nonisolated struct ShadowBattler: Sendable {
         if let advice = throwAdvice {
             if let name = advice.move,
                let move = energy.moves.first(where: { EnergyTracker.sameMove($0.name, name) && energy.isReady($0.slot) }) {
-                return .charge(slot: move.slot, x: move.x, move: move.name)
+                return .charge(slot: move.slot, x: move.x, move: move.name, undercharge: advice.undercharge)
             }
         } else if let (move, _) = decideThrow() {
             return .charge(slot: move.slot, x: move.x, move: move.name)
@@ -354,6 +354,9 @@ nonisolated struct ShadowBattler: Sendable {
     struct ThrowAdvice: Equatable, Sendable {
         var move: String?
         var reason: String
+        /// The move knocks them out even undercharged: stop the minigame at the first rating (NICE!), and
+        /// get back to fast moves (energy for the next one) sooner.
+        var undercharge = false
     }
 
     /// Decides a shield from the battle state (the HUD builds one from the team and the engine's shield

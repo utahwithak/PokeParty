@@ -231,6 +231,43 @@ extension ScreenScanner {
         }
     }
 
+    /// One point of a recorded gesture: when (seconds from its start), where (fractions of the session's
+    /// window) and whether the finger is down there (false: lifted).
+    struct GesturePoint: Sendable {
+        var t: Double
+        var x: Double
+        var y: Double
+        var down: Bool
+    }
+
+    /// Plays `points` back on their own timing (a human's recorded charge-up gesture, lifts and all) until
+    /// `shouldStop` says so or it runs out. Uses the window found by `beginInputSession`.
+    func gestureInSession(_ points: [GesturePoint], shouldStop: @Sendable () -> Bool) async throws {
+        guard let target = inputTarget, !points.isEmpty else { throw BetaScanError.noInputSession }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid {
+            _ = try await raiseMirroringIfNeeded()
+        }
+        guard let frame = Self.liveFrame(ofWindow: target.windowID) else { throw ScanError.windowNotFound }
+        func place(_ p: GesturePoint) -> CGPoint { CGPoint(x: frame.minX + frame.width * p.x, y: frame.minY + frame.height * p.y) }
+        let clock = ContinuousClock(), begin = clock.now
+        try await withDetachedCursor { post in
+            var pressed = false, last = place(points[0])
+            for p in points {
+                if shouldStop() || Task.isCancelled { break }
+                let due = begin + .milliseconds(Int(p.t * 1000))
+                if due > clock.now { try await Task.sleep(until: due, clock: clock) }
+                last = place(p)
+                if p.down {
+                    if pressed { try post(.leftMouseDragged, last) } else { try post(.mouseMoved, last); try post(.leftMouseDown, last); pressed = true }
+                } else if pressed {
+                    try post(.leftMouseUp, last)
+                    pressed = false
+                }
+            }
+            if pressed { try post(.leftMouseUp, last) }
+        }
+    }
+
     /// Where a window is now, in the global display space `CGEventPost` uses.
     private static func liveFrame(ofWindow id: CGWindowID) -> CGRect? {
         guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]])?.first,

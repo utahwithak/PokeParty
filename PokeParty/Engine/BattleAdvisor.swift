@@ -214,6 +214,10 @@ nonisolated struct BattleAdvisor: Sendable {
                             theirHP: theirHP, theirEnergy: theirEnergy, theirActive: theirActive, theirSize: theirSize)
     }
 
+    /// The share of a charged move's damage an undercharged throw (stopped at NICE!) is taken to deal. A guess:
+    /// the game doesn't show the multiplier.
+    static let underchargeShare = 0.5
+
     /// Opponent teams sampled per rollout, and how much better (blended score, see `BattleCoach.Option`)
     /// shielding must come out to spend the shield. Both guesses.
     static let rolloutSamples = 32
@@ -587,6 +591,10 @@ nonisolated struct BattleAdvisor: Sendable {
         let damage = DamageCalculator.damage(me, them, move)
         let reason: String
         if them.shields == 0, damage >= them.hp {
+            // Lethal with room to spare: undercharge (see `ThrowAdvice.undercharge`).
+            if Double(damage) * Self.underchargeShare >= Double(them.hp) {
+                return .init(move: move.name, reason: "lethal even undercharged", undercharge: true)
+            }
             reason = "lethal"
         } else if theyKO(me, them) {
             reason = "you'd faint first"
