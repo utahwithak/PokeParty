@@ -164,6 +164,9 @@ nonisolated struct ShadowBattler: Sendable {
     /// Switch card centres (measured, plan "Switching").
     static let cardX = 0.906
     static let cardY = (upper: 0.608, lower: 0.698)
+    /// The shield offer is answered this long after it shows, and a throw waits this long after the buttons do.
+    static let offerSettle: TimeInterval = 0.35
+    static let buttonsSettle: TimeInterval = 0.4
     /// A forced pick waits this long for the rollouts' choice, then takes the quick one.
     static let pickWait: TimeInterval = 1.5
 
@@ -172,7 +175,11 @@ nonisolated struct ShadowBattler: Sendable {
     /// animation, the minigame, a menu, not in battle).
     func plannedAction(at t: TimeInterval) -> Action? {
         guard switches.inBattle else { return nil }
-        if shields.awaitingDecision { return .shield(decideShield().shield) }
+        // The shield answer once the offer has settled (its text is read before the icon takes taps).
+        if shields.awaitingDecision {
+            guard let offer = shields.throwsAtUs.last?.offerAt, t - offer >= Self.offerSettle else { return nil }
+            return .shield(decideShield().shield)
+        }
         if let prompt = switches.prompt, !prompt.options.isEmpty {
             guard let i = switchCall, calls[i].human == nil, calls[i].reason != nil || t - calls[i].t >= Self.pickWait,
                   case let name = String(calls[i].intended.dropFirst("pick ".count)),
@@ -186,14 +193,17 @@ nonisolated struct ShadowBattler: Sendable {
         guard !energy.moves.isEmpty else {
             return t - hp.mine.lastSeen < 1 && shields.prompt == nil ? .fastMove : nil
         }
-        // A throw: the advisor's move if it's ready, else (no advisor) the plain choice.
-        if let advice = throwAdvice {
-            if let name = advice.move,
-               let move = energy.moves.first(where: { EnergyTracker.sameMove($0.name, name) && energy.isReady($0.slot) }) {
-                return .charge(slot: move.slot, x: move.x, move: move.name, undercharge: advice.undercharge)
+        // A throw: the advisor's move if it's ready, else (no advisor) the plain choice. Not in the buttons' first
+        // moments — after a switch they show before the game takes a throw (a snipe tapped then doesn't go).
+        if energy.shownFor(at: t) >= Self.buttonsSettle {
+            if let advice = throwAdvice {
+                if let name = advice.move,
+                   let move = energy.moves.first(where: { EnergyTracker.sameMove($0.name, name) && energy.isReady($0.slot) }) {
+                    return .charge(slot: move.slot, x: move.x, move: move.name, undercharge: advice.undercharge)
+                }
+            } else if let (move, _) = decideThrow() {
+                return .charge(slot: move.slot, x: move.x, move: move.name)
             }
-        } else if let (move, _) = decideThrow() {
-            return .charge(slot: move.slot, x: move.x, move: move.name)
         }
         // A switch the advice wants, when the timer allows.
         if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo,

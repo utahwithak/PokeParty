@@ -120,6 +120,11 @@ nonisolated struct EnergyTracker: Sendable {
         shownAt.map { time - $0 >= Self.settleTime } ?? false
     }
 
+    /// How long the buttons have been up in this showing (0 while hidden). A new Pokémon's buttons start afresh.
+    func shownFor(at time: TimeInterval) -> TimeInterval {
+        shownAt.map { max(0, time - $0) } ?? 0
+    }
+
     mutating func takeNotes() -> [String] {
         defer { notes = [] }
         return notes

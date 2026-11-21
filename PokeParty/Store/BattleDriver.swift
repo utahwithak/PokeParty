@@ -36,8 +36,16 @@ final class BattleDriver {
     static let fastMoveInterval: TimeInterval = 0.2
     /// The same shield / pick / switch isn't tapped again this soon (the screen takes a moment to change).
     static let repeatGuard: TimeInterval = 2.5
+    /// A shield answer is retried this often while the offer is still up, at most `shieldTries` taps per offer.
+    static let shieldRetry: TimeInterval = 0.7
+    static let shieldTries = 3
+
+    private static func guardTime(for action: ShadowBattler.Action) -> TimeInterval {
+        if case .shield = action { return shieldRetry }
+        return repeatGuard
+    }
     /// Longest charge-up stroke (a human's lasts 5–6.5 s, ending on EXCELLENT).
-    static let minigameLimit: Duration = .seconds(7)
+    static let minigameLimit: Duration = .milliseconds(8500)
     /// The minigame shows a moment after the button is pressed; the stroke starts after this.
     static let minigameDelay: Duration = .milliseconds(600)
 
@@ -66,6 +74,8 @@ final class BattleDriver {
     private let scanner: ScreenScanner
     private var busy = false
     private var lastFastTap: TimeInterval = -100
+    /// Taps on the current shield offer.
+    private var shieldTries = 0
     private var lastDone: (action: ShadowBattler.Action, t: TimeInterval)?
     private var keyMonitor: Any?
     /// Set from the snapshots while a stroke runs: stop it (the minigame is over, or their shield prompt is up).
@@ -152,15 +162,24 @@ final class BattleDriver {
         }
         guard !busy, let action = shadow.plannedAction(at: t) else { return }
         if action == .fastMove {
-            guard t - lastFastTap >= Self.fastMoveInterval else { return }
+            // No taps while a throw's minigame is still to come or under way: only the stroke touches the screen.
+            guard pendingCharge == nil, t - lastFastTap >= Self.fastMoveInterval else { return }
             lastFastTap = t
-        } else if let done = lastDone, done.action.key == action.key, t - done.t < Self.repeatGuard {
+        } else if let done = lastDone, done.action.key == action.key, t - done.t < Self.guardTime(for: action) {
             return
+        }
+        if case .shield = action {
+            // A shield tap that didn't take is tried again while the offer is still up, a few times. (Taps more
+            // than a few seconds apart are different offers.)
+            let sameOffer = lastDone.map { $0.action.key == action.key && t - $0.t < 3 } ?? false
+            if sameOffer, shieldTries >= Self.shieldTries { return }
+            shieldTries = sameOffer ? shieldTries + 1 : 1
         }
         guard let point = reader.windowPoint(screenX: action.target.x, y: action.target.y) else { return }
         lastDone = (action, t)
-        // The shadow battler hears about the tap now, as if the human had made it.
-        shadow.click(x: action.target.x, y: action.target.y, at: t)
+        // The shadow battler hears about the tap now, as if the human had made it — except a shield answer: that's
+        // only known to have taken when the prompt goes (and the count drops), so the offer keeps asking until then.
+        if case .shield = action {} else { shadow.click(x: action.target.x, y: action.target.y, at: t) }
         if action != .fastMove { lastAction = Self.describe(action); onChange?() }
         busy = true
         let scanner = scanner

@@ -250,6 +250,15 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   fractions) and live targets; each stroke starts with `{"startUptime": …}`. Next: drive with Record on, then measure
   per throw whether targets existed, how close the cursor got, and the rating (`minigame_ratings.py`).
 
+## Tap reliability (2026-11-21)
+- Shield taps sometimes didn't register: the driver tapped once and told the shield tracker, so it never retried; and the
+  offer's text is read before the icon takes taps. Now the answer waits `offerSettle` 0.35 s after the offer, isn't fed
+  to the tracker as a click (it settles from the prompt going / the count), and is retried every 0.7 s while the offer
+  is still up, ≤ 3 taps per offer.
+- Snipe throws right after a switch didn't go (buttons show before the game takes a throw): a throw waits until the
+  buttons have been up `buttonsSettle` 0.4 s (`EnergyTracker.shownFor`).
+- No fast-move taps while a throw's minigame is pending (only the stroke touches the screen); stroke limit 8.5 s.
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:
