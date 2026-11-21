@@ -233,6 +233,12 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   a pointer to Read Screen when off); the matchup coach's `CoachBanner` only where there's no Read Screen (iOS / App
   Store). The team list is back in the list column (always open; the split view's sidebar toggle hides it).
 
+## Device Hub compact layout broke the crop (2026-11-21, fixed)
+- Session 164203: Device Hub in a new compact layout (window 410×879 pt, pure white canvas, phone frame reaching ~96% of
+  the width, frame band ~36 px of 820). `measureFramed` sampled the canvas at 0.95 w (on the phone) and capped the band at
+  4% of the short side — no screen found, so nothing was read and the bot never drove. Now: canvas sampled 4 px from the
+  right edge, band ≤ 6%. Replay: header found on 58% of frames, crop 73/71/146/145 px; older sessions unchanged.
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

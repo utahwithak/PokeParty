@@ -195,16 +195,18 @@ nonisolated final class ScreenCropper {
         let w = image.width, h = image.height
         guard w > 200, h > 200, let data = pixels(image) else { return nil }
         let cx = w / 2, cy = h / 2, unit = min(w, h)
-        let minBand = max(6, Int(0.006 * Double(unit))), maxBand = Int(0.04 * Double(unit))
+        // The frame band is up to ~4.4% of the window's width in Device Hub's compact layout (36 px of 820).
+        let minBand = max(6, Int(0.006 * Double(unit))), maxBand = Int(0.06 * Double(unit))
         let minCanvas = max(12, Int(0.012 * Double(unit)))
 
         func luminance(_ p: (Int, Int)) -> Int {
             let o = (p.1 * w + p.0) * 4
             return (Int(data[o]) * 3 + Int(data[o + 1]) * 6 + Int(data[o + 2])) / 10
         }
-        // The canvas around the phone, measured from the window's right side (the device list, if
-        // shown, is on the left): Device Hub can be in light or dark appearance.
-        let canvasSamples = [0.35, 0.45, 0.55, 0.65].map { luminance((Int(0.95 * Double(w)), Int($0 * Double(h)))) }.sorted()
+        // The canvas around the phone, measured at the window's right edge (the device list, if shown, is on
+        // the left): Device Hub can be in light or dark appearance. At the very edge, a few pixels in — in the
+        // compact layout the phone's frame reaches ~96% of the width, so 95% would sample the phone.
+        let canvasSamples = [0.35, 0.45, 0.55, 0.65].map { luminance((w - 4, Int($0 * Double(h)))) }.sorted()
         let canvas = canvasSamples[canvasSamples.count / 2]
         let darkMode = canvas < 128
         // The phone's frame is black. Against a white canvas anything under `darkLimit` will do; against a dark
