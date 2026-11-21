@@ -221,6 +221,18 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   when no bubble is seen is the circle again (`BattleDriver.followGestures` off). Next: judge on the user's new driving recordings (did the bot reach EXCELLENT?
   "NICE/GREAT/EXCELLENT" per throw is in readings), and a stronger detector (the discs' rims, colour per type).
 
+## Minigame scores by build; per-type ellipse; HUD UI (2026-11-21)
+- `minigame_ratings.py` over the 47 sessions (best rating per throw of ours): **you 92/99 EXCELLENT (93%)**; bot with the
+  plain circle **30/35 (86%)**; bot replaying your gesture **8/13 (62%)** (worse — dropped); **steering: not driven yet**
+  (the sessions after 13:14 UTC were played by hand). Bot misses were mostly Sparkling Aria (water): the bubbles stream in
+  high on the right (y 0.3–0.45) while the circle sat at y 0.62 ± 0.12.
+- The fallback circle is now an **ellipse per type** from the human's strokes (centre, 1.2 × spread; `ellipse` in
+  `minigame_strokes.json`; water 0.55 × 0.59, r 0.20 × 0.16; ground low and flat 0.48 × 0.80, r 0.27 × 0.06); unknown
+  types the old circle. Steering still overrides when bubbles are seen.
+- **HUD UI**: the "Bot would" card is the coaching (first in the bar, action large and tinted by kind, reason under it,
+  a pointer to Read Screen when off); the matchup coach's `CoachBanner` only where there's no Read Screen (iOS / App
+  Store). The team list is back in the list column (always open; the split view's sidebar toggle hides it).
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

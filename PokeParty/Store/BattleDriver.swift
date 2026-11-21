@@ -200,7 +200,7 @@ final class BattleDriver {
         reader.readBubbles { bubbles, t in
             tracker.update(bubbles.compactMap { b in reader.windowPoint(screenX: b.x, y: b.y).map { CGPoint(x: $0.x, y: $0.y) } }, at: t)
         }
-        let circle = Self.strokePath(reader: reader)
+        let circle = Self.strokePath(reader: reader, around: moveTypes[EnergyTracker.key(move)].flatMap { MinigameGestures.ellipses[$0] })
         let path = (gesture ?? []).filter(\.down)
         let useGesture = Self.followGestures
         let base: @Sendable (Double) -> CGPoint = { elapsed in
@@ -228,12 +228,13 @@ final class BattleDriver {
         }
     }
 
-    /// A circle round the middle of the screen (where a human's stroke goes: x 0.3–0.65, y 0.45–0.8), in
-    /// window fractions, about 0.4 s per lap.
-    private static func strokePath(reader: ShadowReader) -> [CGPoint] {
-        (0..<24).compactMap { i in
+    /// An ellipse round where the human swipes for the move's type (`MinigameGestures.ellipses`), else round the
+    /// middle of the screen (x 0.3–0.65, y 0.45–0.8), in window fractions, about 0.4 s per lap.
+    private static func strokePath(reader: ShadowReader, around ellipse: MinigameGestures.Ellipse? = nil) -> [CGPoint] {
+        let e = ellipse ?? MinigameGestures.Ellipse(x: 0.48, y: 0.62, rx: 0.15, ry: 0.12)
+        return (0..<24).compactMap { i in
             let angle = Double(i) / 24 * 2 * .pi
-            return reader.windowPoint(screenX: 0.48 + 0.15 * cos(angle), y: 0.62 + 0.12 * sin(angle))
+            return reader.windowPoint(screenX: e.x + e.rx * cos(angle), y: e.y + e.ry * sin(angle))
                 .map { CGPoint(x: $0.x, y: $0.y) }
         }
     }
@@ -300,14 +301,24 @@ nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lo
 nonisolated enum MinigameGestures {
     struct Point: Sendable { var t: Double; var x: Double; var y: Double; var down: Bool }
 
-    static let shared: [String: [Point]] = {
+    /// Where the human's strokes for a type go: their centre, and 1.2 × their spread (screen fractions).
+    struct Ellipse: Sendable { var x: Double; var y: Double; var rx: Double; var ry: Double }
+
+    /// The resource, read once by each table below (the parsed JSON isn't Sendable, so it isn't kept).
+    private static func load() -> [String: [String: Any]] {
         guard let url = Bundle.main.url(forResource: "minigame_strokes", withExtension: "json"),
               let data = try? Data(contentsOf: url),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] else { return [:] }
-        return json.compactMapValues { entry in
-            (entry["points"] as? [[Double]])?.compactMap { p in p.count == 4 ? Point(t: p[0], x: p[1], y: p[2], down: p[3] > 0) : nil }
-        }
-    }()
+        return json
+    }
+
+    static let shared: [String: [Point]] = load().compactMapValues { entry in
+        (entry["points"] as? [[Double]])?.compactMap { p in p.count == 4 ? Point(t: p[0], x: p[1], y: p[2], down: p[3] > 0) : nil }
+    }
+
+    static let ellipses: [String: Ellipse] = load().compactMapValues { entry in
+        (entry["ellipse"] as? [Double]).flatMap { $0.count == 4 ? Ellipse(x: $0[0], y: $0[1], rx: $0[2], ry: $0[3]) : nil }
+    }
 }
 
 /// A flag the charge-up stroke polls from another task.
