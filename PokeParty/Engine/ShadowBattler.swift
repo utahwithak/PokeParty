@@ -244,6 +244,32 @@ nonisolated struct ShadowBattler: Sendable {
                        opponentName: opponent.active.map { opponent.pokemon[$0].name }, opponentHP: hp.theirs.level)
     }
 
+    /// Opponents holding prey (Cramorant after Surf or Dive), by name: true = Arrokuda (caught above half HP),
+    /// false = Pikachu. An unshielded charged hit on one fires a counter at us (15% of our max HP + 1).
+    private(set) var preyHeld: [String: Bool] = [:]
+    /// Our last banner while one held prey: cleared once we know whether they shielded it.
+    private var ourHitOnPrey: (name: String, t: TimeInterval)?
+
+    private mutating func notePrey(user: String, move: String, at t: TimeInterval) {
+        let key = EnergyTracker.key(move)
+        if let a = opponent.active, SwitchTracker.matches(opponent.pokemon[a].name, user) {
+            // Their Surf / Dive: a catch (only Cramorant's counts — others' are just moves, and harmless to track).
+            if key == "SURF" || key == "DIVE", OpponentCatalog.key(opponent.pokemon[a].name).hasPrefix("cramorant") {
+                preyHeld[opponent.pokemon[a].name] = (hp.theirs.level ?? 1) > 0.5
+            }
+        } else if let mine = switches.activeName, Self.samePokemon(user, mine), let a = opponent.active,
+                  preyHeld[opponent.pokemon[a].name] != nil, ourHitOnPrey == nil {
+            ourHitOnPrey = (opponent.pokemon[a].name, t)
+        }
+    }
+
+    /// Our hit on a prey-holder: shielded (their count dropped around it) keeps the prey, else the counter fired.
+    private mutating func settlePrey(at t: TimeInterval) {
+        guard let hit = ourHitOnPrey, t - hit.t > 8 else { return }
+        if !shields.opponentShieldsUsed.contains(where: { abs($0 - hit.t) < 10 }) { preyHeld[hit.name] = nil }
+        ourHitOnPrey = nil
+    }
+
     /// The opponent model's line for the opponent on the field ("Empoleon: Metal Sound 59% · energy ~35 (25–40)").
     func opponentLine(at t: TimeInterval) -> String? { opponent.estimate(at: t)?.line }
 
@@ -339,6 +365,8 @@ nonisolated struct ShadowBattler: Sendable {
         var knownOpponents: [KnownOpponent] = []
         /// The forced-switch prompt's options (names as read): exactly who's left to pick from.
         var promptOptions: [String] = []
+        /// Their Pokémon on the field holds prey (Cramorant): true Arrokuda, false Pikachu, nil none.
+        var opponentPrey: Bool?
     }
 
     /// An opponent as the HUD's Opponent Check has it (picked, detected, or guessed from the rankings).
@@ -567,6 +595,7 @@ nonisolated struct ShadowBattler: Sendable {
         s.knownOpponents = knownOpponents
         s.opponentInFor = opponentEnteredAt.map { (t ?? lastUpdate) - $0 }
         s.promptOptions = switches.prompt?.options.map(\.name) ?? []
+        s.opponentPrey = them.flatMap { preyHeld[$0.name] }
         return s
     }
 
@@ -619,6 +648,8 @@ nonisolated struct ShadowBattler: Sendable {
             throwsSeen = 0
             rolledShield = [:]
             opponentLastHP = [:]
+            preyHeld = [:]
+            ourHitOnPrey = nil
             myLastHP = [:]
         }
         opponent.setRunning(!energy.moves.isEmpty, at: t)
@@ -636,8 +667,10 @@ nonisolated struct ShadowBattler: Sendable {
         if let level = hp.mine.level, let name = hpFor { myLastHP[name] = level }
         for line in s.screenText ?? [] {
             guard let range = line.text.range(of: " used ", options: .caseInsensitive) else { continue }
-            opponent.moveBanner(user: String(line.text[..<range.lowerBound]),
-                                move: String(line.text[range.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "!. •")), at: t)
+            let user = String(line.text[..<range.lowerBound])
+            let move = String(line.text[range.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "!. •"))
+            opponent.moveBanner(user: user, move: move, at: t)
+            notePrey(user: user, move: move, at: t)
         }
         // Our bar's drops belong to the Pokémon out; a new one starts afresh, and its damage shares with it.
         if let name = switches.activeName, name != hpFor {
@@ -654,6 +687,7 @@ nonisolated struct ShadowBattler: Sendable {
             for drop in hp.mine.drops.dropFirst(dropsSeen) { opponent.ourDrop(drop.amount, at: drop.t) }
             dropsSeen = hp.mine.drops.count
         }
+        settlePrey(at: t)
         opponent.tick(at: t)
         _ = opponent.takeNotes()
     }

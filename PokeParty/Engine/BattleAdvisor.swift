@@ -605,10 +605,19 @@ nonisolated struct BattleAdvisor: Sendable {
         them.startHp = Self.hp(c.opponentHP, of: them)
         me.startEnergy = Int((c.myEnergy ?? 0).rounded())
         them.startEnergy = Int((c.opponentEnergy ?? 0).rounded())
+        // A Cramorant holding prey (seen use Surf / Dive): the engine knows what a charged hit on it costs.
+        if let prey = c.opponentPrey, them.hasGulpMissile { them.startGulpMissileForm = prey ? .gulping : .gorging }
         me.reset(opponent: them)
         them.reset(opponent: me)
         me.index = 0
         them.index = 1
+        // Its counter (15% of our max HP + 1) would faint us: farm it down instead of throwing into it — unless
+        // they'd knock us out first anyway, when a throw is still better than nothing.
+        // (A shield on their side would block the hit and the counter with it.)
+        if them.gulpMissileForm != .none, them.shields == 0, Int((0.15 * Double(me.stats.hp)).rounded(.down)) + 1 >= me.hp,
+           !theyKO(me, them) {
+            return .init(move: nil, reason: "Cramorant's catch would faint you: farm it down")
+        }
         // Throw timing (hold until their fast move lands) needs their fast-move phase: only when the HP bar
         // has locked it (`OpponentTracker.fastMoveRemaining` is nil otherwise).
         me.optimizeMoveTiming = c.opponentCooldown != nil
