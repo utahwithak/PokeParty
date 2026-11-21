@@ -75,6 +75,8 @@ nonisolated struct ShadowBattler: Sendable {
     /// (a shield prompt for us: their move came first; a "… used <move>!" banner: ours).
     private var hiddenCharge: (index: Int, t: TimeInterval, ready: [EnergyTracker.Move], active: Int?, alive: Int?,
                                energy: Double?)?
+    /// The opponent's throw hid the buttons of `hiddenCharge` (ours may still follow it, after a lost CMP tie).
+    private var theirsFirst = false
     /// A forced-switch call whose prompt went with no tap seen: the next Pokémon in is the pick.
     private var pickedAfter: (index: Int, t: TimeInterval, before: String?, options: [String])?
     /// The forced prompt's options seen while it was up (the pick has to be one of them); cleared per prompt.
@@ -191,7 +193,9 @@ nonisolated struct ShadowBattler: Sendable {
         // A switch the advice wants, when the timer allows.
         if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo,
            switches.switchReadyIn(at: t) == 0,
-           let slot = switches.bench.first(where: { $0.name.map { Self.samePokemon($0, target) } ?? false }) {
+           // By name; with one on the bench (names unknown without a party screen) it's that card.
+           let slot = switches.bench.first(where: { $0.name.map { Self.samePokemon($0, target) } ?? false })
+               ?? (switches.bench.count == 1 ? switches.bench.first : nil) {
             return .switchTo(card: slot.card, name: slot.name ?? target)
         }
         return .fastMove
@@ -412,7 +416,8 @@ nonisolated struct ShadowBattler: Sendable {
 
     /// The matchup a switch decision is about: who's out on each side.
     private var matchupKey: String {
-        "\(switches.activeName ?? "?")|\(opponent.active.map { opponent.pokemon[$0].name } ?? "?")"
+        // Our HP in tenths too: a switch can become right as ours runs low (the two-left doomed swap).
+        "\(switches.activeName ?? "?")|\(opponent.active.map { opponent.pokemon[$0].name } ?? "?")|\(hp.mine.level.map { Int($0 * 10) } ?? -1)"
     }
 
     /// A forced pick for the host to work out (`BattleAdvisor.forcedPick`), once per prompt.
@@ -646,15 +651,31 @@ nonisolated struct ShadowBattler: Sendable {
             let index = hidden.index
             // Their throw hides the buttons and brings the prompt within about a second; after ours the
             // minigame and animation run for seconds first, so a prompt later than that is their next move.
-            if s.shieldPrompt == .incoming || s.shieldPrompt == .offer || s.shieldPrompt == .noneLeft, t - hidden.t <= Self.theirThrowWindow {
-                // A hold call agrees (the bot hadn't wanted to throw yet either). A throw call their move beat by
-                // less than a reaction time wasn't the human's choice: unknown.
-                let agrees: Bool? = calls[index].move == nil ? true : (hidden.t - (calls[index].botAt ?? calls[index].t) < Self.reactionTime ? nil : false)
-                close(index, human: "held (their move came first)", at: nil, agrees: agrees)
-                hiddenCharge = nil
+            if s.shieldPrompt == .incoming || s.shieldPrompt == .offer || s.shieldPrompt == .noneLeft,
+               t - hidden.t <= Self.theirThrowWindow, !theirsFirst {
+                // Their move hid the buttons. Either we didn't throw, or we did and lost the charged-move priority
+                // tie (CMP) — then ours still goes, after theirs: wait for its banner or the energy drop.
+                theirsFirst = true
             } else if let thrown {
-                close(index, human: "threw \(thrown.name)", at: hidden.t, agrees: Self.same(calls[index].move, thrown.name))
+                close(index, human: theirsFirst ? "threw \(thrown.name) after theirs (lost CMP)" : "threw \(thrown.name)",
+                      at: hidden.t, agrees: Self.same(calls[index].move, thrown.name))
                 hiddenCharge = nil
+                theirsFirst = false
+            } else if theirsFirst {
+                // Ours would follow their move's shield decision and animation (seconds): judge once the buttons
+                // are back, by the energy.
+                guard energy.estimatedAt != nil || t - hidden.t > Self.energyWindow else { return }
+                if let thrown = thrownByEnergyDrop(hidden.ready, before: hidden.energy) {
+                    close(index, human: "threw \(thrown.name) after theirs (lost CMP)", at: hidden.t,
+                          agrees: Self.same(calls[index].move, thrown.name))
+                } else {
+                    // A hold call agrees (the bot hadn't wanted to throw yet either). A throw call their move beat by
+                    // less than a reaction time wasn't the human's choice: unknown.
+                    let agrees: Bool? = calls[index].move == nil ? true : (hidden.t - (calls[index].botAt ?? calls[index].t) < Self.reactionTime ? nil : false)
+                    close(index, human: "held (their move came first)", at: nil, agrees: agrees)
+                }
+                hiddenCharge = nil
+                theirsFirst = false
             } else if t - hidden.t > Self.outcomeWindow {
                 if switches.active != hidden.active {
                     close(index, human: "switched instead", at: nil, agrees: false)
@@ -762,6 +783,7 @@ nonisolated struct ShadowBattler: Sendable {
             // The buttons went with no tap seen on a ready one: read what happened from what follows.
             let ready = energy.lastMoves.filter { readyAtHide.contains($0.slot) }
             hiddenCharge = (call.index, t, ready, switches.active, myAlive, energyAtHide)
+            theirsFirst = false
             chargeCall = nil
         }
         readyAtHide = Set(energy.moves.map(\.slot).filter { energy.isReady($0) })

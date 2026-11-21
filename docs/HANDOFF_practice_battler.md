@@ -173,6 +173,19 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   Device Hub vs Mirroring (Mirroring measured 140 ms); whether fast-move taps on open field ever hit something (they
   avoid buttons, cards, header); the bot never re-queues the rematch / party select (stops at the result).
 
+## First live driving + fixes (2026-11-21)
+- User drove two battles (113608, 113833): "worked ok". Problems reported and fixed:
+  - **CMP ties**: both throw, they win → their move first. Driver: a pending throw survives their move; the stroke stops
+    when their shield prompt shows, the prompt is answered, and the stroke restarts 1.5 s after it's gone (until our
+    "<our name> used …" banner / EXCELLENT). Shadow: their prompt within 1.5 s no longer closes the call — it waits for our
+    banner or the energy drop: "threw X after theirs (lost CMP)", else "held".
+  - **Doomed swap** (two left, no ready move, they KO ours before it reaches one): switch even into the lock — no farm for
+    them, and its HP comes back as a sac (`BattleAdvisor.doomedSwap`). Switch advice is re-asked as our HP crosses tenths
+    (HP in the matchup key). One bench card → tap it even when the roster names are unknown.
+  - **Not worth waiting**: the engine held Hydro Cannon "to build to Skull Bash" (lower damage per energy); a hold is now
+    overridden when a ready move's DPE (vs this opponent) ≥ the dearer move's.
+- 15 HUD sessions: throws 51/76, shields 41/60, forced 5/13, switches 2/28 (more switch calls now; mostly "would switch, stayed").
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

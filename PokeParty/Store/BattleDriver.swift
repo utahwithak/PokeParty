@@ -10,7 +10,10 @@
 //    fast moves   a tap on open field every `fastMoveInterval`
 //    a throw      a tap on the ready button, then the charge-up minigame: one
 //                 long circling stroke until "EXCELLENT!" or the move's banner
-//                 shows, the buttons come back, or `minigameLimit` passes
+//                 shows, or `minigameLimit` passes. If they threw at the same
+//                 moment and won the priority tie (CMP), their move comes first:
+//                 the stroke stops for their shield prompt, which is answered,
+//                 and starts again once it's gone — ours follows theirs
 //    shields      the shield icon / NOT NOW
 //    switches     the forced prompt's option; a bench card for a voluntary one
 //  Each tap is also handed to the shadow battler as a click, so its trackers
@@ -36,6 +39,11 @@ final class BattleDriver {
     /// The minigame shows a moment after the button is pressed; the stroke starts after this.
     static let minigameDelay: Duration = .milliseconds(600)
 
+    /// After their move's prompt goes, their animation runs before our minigame comes back.
+    static let resumeDelay: TimeInterval = 1.5
+    /// A throw still waiting for its minigame is given up after this long (the buttons came back, or it was lost).
+    static let pendingLimit: TimeInterval = 20
+
     private(set) var isDriving = false
     /// What it did last ("Threw Ice Beam", "Shielded"), for the HUD.
     private(set) var lastAction: String?
@@ -48,8 +56,13 @@ final class BattleDriver {
     private var lastFastTap: TimeInterval = -100
     private var lastDone: (action: ShadowBattler.Action, t: TimeInterval)?
     private var keyMonitor: Any?
-    /// Set from the snapshots while a stroke runs: the minigame is over.
+    /// Set from the snapshots while a stroke runs: stop it (the minigame is over, or their shield prompt is up).
     private let minigameOver = Flag()
+    /// A throw of ours whose minigame isn't done: when it was tapped, and whether a stroke is running for it.
+    private var pendingCharge: (move: String, t: TimeInterval)?
+    private var stroking = false
+    /// When their shield prompt was last seen (a CMP loss: our minigame resumes after it).
+    private var promptSeenAt: TimeInterval = -100
 
     init(scanner: ScreenScanner) {
         self.scanner = scanner
@@ -83,13 +96,32 @@ final class BattleDriver {
     /// Called with each snapshot after the shadow battler has seen it. `t` is the shadow battler's clock.
     func step(_ shadow: inout ShadowBattler, snapshot: BattleSnapshot, reader: ShadowReader, at t: TimeInterval) {
         guard isDriving else { return }
-        // The minigame's end: the rating has topped out, or the move went off.
-        if let lines = snapshot.screenText,
-           lines.contains(where: { $0.text.uppercased().hasPrefix("EXCELLENT") || $0.text.lowercased().contains(" used ") }) {
+        // The minigame's end: the rating has topped out, or our move went off. (Their "… used …" banner after a
+        // lost CMP tie isn't ours: the name before " used " must be our Pokémon's.)
+        if let lines = snapshot.screenText, lines.contains(where: { line in
+            if line.text.uppercased().hasPrefix("EXCELLENT") { return true }
+            guard let r = line.text.range(of: " used ", options: .caseInsensitive), let mine = shadow.switches.activeName else { return false }
+            return ShadowBattler.samePokemon(String(line.text[..<r.lowerBound]), mine)
+        }) {
             minigameOver.set()
+            pendingCharge = nil
+        }
+        // Their charged move came first (they won the tie): stop stroking, answer the shield, resume after.
+        if snapshot.shieldPrompt != nil {
+            promptSeenAt = t
+            if stroking { minigameOver.set() }
+        }
+        if let pending = pendingCharge, t - pending.t > Self.pendingLimit || (!shadow.energy.moves.isEmpty && t - pending.t > 3) {
+            pendingCharge = nil
         }
         if snapshot.result != nil {
             stop(reason: "the battle ended")
+            return
+        }
+        // Our minigame back after their move: stroke again.
+        if let pending = pendingCharge, !busy, shadow.shields.prompt == nil, shadow.energy.moves.isEmpty,
+           t - promptSeenAt >= Self.resumeDelay, promptSeenAt > pending.t {
+            runStroke(reader: reader, delay: .zero)
             return
         }
         guard !busy, let action = shadow.plannedAction(at: t) else { return }
@@ -105,19 +137,37 @@ final class BattleDriver {
         shadow.click(x: action.target.x, y: action.target.y, at: t)
         if action != .fastMove { lastAction = Self.describe(action); onChange?() }
         busy = true
-        let scanner = scanner, flag = minigameOver
+        let scanner = scanner
         Task { [weak self] in
             do {
                 _ = try await scanner.tapInSession(x: point.x, y: point.y)
-                if case .charge = action {
-                    flag.reset()
-                    try await Task.sleep(for: Self.minigameDelay)
-                    let path = Self.strokePath(reader: reader)
-                    try await scanner.strokeInSession(path: path, maxDuration: Self.minigameLimit) { flag.isSet }
-                }
             } catch {
                 self?.stop(reason: "input failed: \(error.localizedDescription)")
             }
+            guard let self else { return }
+            busy = false
+            if case .charge(_, _, let move) = action, isDriving {
+                pendingCharge = (move, t)
+                runStroke(reader: reader, delay: Self.minigameDelay)
+            }
+        }
+    }
+
+    /// The charge-up stroke, until the minigame ends, their prompt interrupts, or the time's up.
+    private func runStroke(reader: ShadowReader, delay: Duration) {
+        busy = true
+        stroking = true
+        minigameOver.reset()
+        let scanner = scanner, flag = minigameOver
+        Task { [weak self] in
+            do {
+                try await Task.sleep(for: delay)
+                let path = Self.strokePath(reader: reader)
+                try await scanner.strokeInSession(path: path, maxDuration: Self.minigameLimit) { flag.isSet }
+            } catch {
+                self?.stop(reason: "input failed: \(error.localizedDescription)")
+            }
+            self?.stroking = false
             self?.busy = false
         }
     }

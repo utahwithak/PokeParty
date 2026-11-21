@@ -230,6 +230,7 @@ nonisolated struct BattleAdvisor: Sendable {
     /// them), as the engine's own switches pay — `BattleCoach.advise` leaves that out, which favours
     /// switching. Slow; run it off the main thread. Nil when the state can't be set up.
     func switchAdvice(_ c: ShadowBattler.Situation) async -> ShadowBattler.SwitchAdvice? {
+        if let doomed = doomedSwap(c) { return doomed }
         guard let s = rolloutState(c), s.mine.count > 1,
               let fields = sampleFields(c, revealed: s.revealed, size: s.theirSize) else { return nil }
         let myShields = c.myShields ?? 1, theirShields = c.opponentShields ?? 1
@@ -259,6 +260,38 @@ nonisolated struct BattleAdvisor: Sendable {
             return .init(switchTo: nil, reason: "stay \(pct(stayScore))" + (best.map { " vs \($0.name) \(pct($0.score))" } ?? ""))
         }
         return .init(switchTo: best.name, reason: "\(best.name) \(pct(best.score)) vs stay \(pct(stayScore))")
+    }
+
+    /// Two left and ours is done for: no charged move ready, and they'd knock it out before it reaches one.
+    /// Then switch to the other even though it locks the switch — it would faint anyway, so they don't get to
+    /// farm energy off it, and it keeps its last HP to come back and take a charged move later (a sac).
+    private func doomedSwap(_ c: ShadowBattler.Situation) -> ShadowBattler.SwitchAdvice? {
+        guard let s = rolloutState(c), s.mine.count == 2 else { return nil }
+        var me = s.mine[s.myActive], them = s.them
+        me.startHp = Self.hp(c.myHP, of: me)
+        them.startHp = Self.hp(c.opponentHP, of: them)
+        me.startEnergy = Int((c.myEnergy ?? 0).rounded())
+        them.startEnergy = Int((c.opponentEnergy ?? 0).rounded())
+        me.startingShields = c.myShields ?? 0
+        me.reset(opponent: them)
+        them.reset(opponent: me)
+        guard !me.chargedMoves.contains(where: { $0.energy <= me.energy }),
+              let cheapest = me.chargedMoves.min(by: { $0.energy < $1.energy }), me.fastMove.energyGain > 0 else { return nil }
+        let ourTime = ceil(Double(cheapest.energy - me.energy) / Double(me.fastMove.energyGain)) * Double(me.fastMove.cooldown) / 1000
+        let fast = max(1, DamageCalculator.damage(them, me, them.fastMove))
+        let theirMove = Double(max(them.fastMove.cooldown, 500)) / 1000
+        var theirTime = ceil(Double(me.hp) / Double(fast)) * theirMove
+        if me.shields == 0, them.fastMove.energyGain > 0 {
+            for m in them.chargedMoves {
+                let needed = max(0, ceil(Double(m.energy - them.energy) / Double(them.fastMove.energyGain)))
+                if Double(fast) * needed + Double(DamageCalculator.damage(them, me, m)) >= Double(me.hp) {
+                    theirTime = min(theirTime, needed * theirMove)
+                }
+            }
+        }
+        guard theirTime < ourTime else { return nil }
+        let other = s.mine[1 - s.myActive].speciesName
+        return .init(switchTo: other, reason: "\(me.speciesName) faints before \(cheapest.name) (~\(Int(theirTime.rounded()))s vs \(Int(ourTime.rounded()))s): swap so they can't farm it; it can come back to take a hit")
     }
 
     /// The forced pick after a faint: whichever of our others plays out best from here (no switch cost —
@@ -548,6 +581,7 @@ nonisolated struct BattleAdvisor: Sendable {
             // Holding for more energy only pays if we live to spend it: when they'd KO us first (they're
             // farming us down), any ready move now beats the big one never thrown.
             if let race = koRace(me, them) { return race }
+            if let better = notWorthWaiting(me, them) { return better }
             return .init(move: nil, reason: holdReason(me, them))
         }
         let damage = DamageCalculator.damage(me, them, move)
@@ -588,6 +622,18 @@ nonisolated struct BattleAdvisor: Sendable {
         }
         guard theirTime <= ourTime else { return nil }
         return .init(move: now.name, reason: "you'd faint before \(target.name) (~\(Int(theirTime.rounded()))s vs \(Int(ourTime.rounded()))s)")
+    }
+
+    /// Holding a ready move for a dearer one that does less damage per energy against this opponent (Blastoise
+    /// waiting on Skull Bash with Hydro Cannon up) only gives them time: throw the ready one. Not when a bait is
+    /// the point — a cheaper ready move while they have shields and the dearer one is the nuke stays a hold.
+    private func notWorthWaiting(_ me: BattlePokemon, _ them: BattlePokemon) -> ShadowBattler.ThrowAdvice? {
+        func dpe(_ m: BattleMove) -> Double { Double(DamageCalculator.damage(me, them, m)) / Double(max(m.energy, 1)) }
+        let ready = me.chargedMoves.filter { $0.energy <= me.energy }
+        guard let best = ready.max(by: { dpe($0) < dpe($1) }),
+              let waiting = me.chargedMoves.filter({ $0.energy > me.energy }).max(by: { $0.energy < $1.energy }),
+              dpe(best) >= dpe(waiting) else { return nil }
+        return .init(move: best.name, reason: "\(best.name) hits harder per energy than \(waiting.name)")
     }
 
     /// Could they faint us before our next fast move lands: a ready charged move through no shield, or fast moves.
