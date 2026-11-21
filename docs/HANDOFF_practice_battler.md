@@ -195,7 +195,9 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   ghost, fairy…) get the circle only. `BubbleReader` (white type icons) finds bubbles but also NICE! letters / glows; on
   human strokes no better than chance as a predictor — not used. Next: per-type gestures for the missing types (record a
   few throws of each through Mirroring), or a better bubble reader (static-blob and rating-text exclusion, motion).
-- **Undercharge**: a lethal throw with half its damage still lethal (`underchargeShare` 0.5, a guess) stops at NICE!.
+- **Undercharge**: a lethal throw with half its damage still lethal (`underchargeShare` 0.5, a guess) stops at NICE! —
+  only when they can't answer: with a charged move ready or one fast move away (a CMP tie, or theirs during our minigame)
+  it's a full charge ("lethal — full charge, they can throw"). On 15 HUD sessions: 13 lethal throws full charge, 1 undercharged.
 - **Fast moves not tapping** (user): a charge tap that didn't throw left `thrownSlot` set (all actions blocked, a 15 s
   stroke) — now buttons still up 1.5 s after the tap ⇒ `throwDidNotGo`; the driver makes the phone's window key at start
   (`focusMirroringWindow`; a click on a non-key Device Hub window can just activate it); fast moves also when only the HP

@@ -628,11 +628,14 @@ nonisolated struct BattleAdvisor: Sendable {
         let damage = DamageCalculator.damage(me, them, move)
         let reason: String
         if them.shields == 0, damage >= them.hp {
-            // Lethal with room to spare: undercharge (see `ThrowAdvice.undercharge`).
-            if Double(damage) * Self.underchargeShare >= Double(them.hp) {
+            // Lethal with room to spare: undercharge (see `ThrowAdvice.undercharge`) — but only when they can't
+            // answer. With a charged move ready, or one fast move away (a CMP tie, or theirs coming while we're in
+            // the minigame), the KO has to be certain: full charge.
+            let theyCanThrow = them.chargedMoves.contains { Double($0.energy) <= Double(them.energy + them.fastMove.energyGain) }
+            if Double(damage) * Self.underchargeShare >= Double(them.hp), !theyCanThrow {
                 return .init(move: move.name, reason: "lethal even undercharged", undercharge: true)
             }
-            reason = "lethal"
+            reason = theyCanThrow ? "lethal — full charge, they can throw" : "lethal"
         } else if theyKO(me, them) {
             reason = "you'd faint first"
         } else if them.shields > 0, let best = me.bestChargedMove, best.moveId != move.moveId, move.energy < best.energy {
