@@ -145,6 +145,14 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   10%/25% HP, holds at 40%/100%); never triggered on the recordings. The HUD coach's no-shields tip got the same caveat.
 - Replay summaries: "phase … drops" histograms and "drop gaps on a whole number of moves".
 
+## Scores so far and a first outcome signal (2026-11-21, overnight)
+- A throw call beaten by their throw within `reactionTime` (1 s) now counts as unknown, not "differ" (the human couldn't act).
+- **11 HUD sessions (10 with a result: 7 wins, 3 losses)** — agreement with the human: throws 32/55 (16 unknown), shields 30/44,
+  forced picks 4/10, voluntary switches 0/14.
+- Agreement by result (before the reaction-time change): throws 33% in losses vs 57% in wins; shields 58% vs 72%. Suggestive
+  that departing from the bot's throws goes with losing, but 10 games is far too few; keep recording with Read Screen → Record.
+- The app container's Recordings folder isn't readable from tools (sandbox): sessions have to be copied into `recordings/`.
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

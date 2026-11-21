@@ -86,6 +86,8 @@ nonisolated struct ShadowBattler: Sendable {
     /// The energy on the last update while the buttons showed (nil when only a floor was known).
     private var energyAtHide: Double?
 
+    /// Less than this between a call and their throw, and the human couldn't have acted on it.
+    static let reactionTime: TimeInterval = 1.0
     /// How long after the buttons hide a move banner is looked for.
     static let outcomeWindow: TimeInterval = 3
     /// A shield prompt this soon after the buttons hide means the opponent's move hid them.
@@ -559,8 +561,10 @@ nonisolated struct ShadowBattler: Sendable {
             // Their throw hides the buttons and brings the prompt within about a second; after ours the
             // minigame and animation run for seconds first, so a prompt later than that is their next move.
             if s.shieldPrompt == .incoming || s.shieldPrompt == .offer || s.shieldPrompt == .noneLeft, t - hidden.t <= Self.theirThrowWindow {
-                // A hold call agrees (the bot hadn't wanted to throw yet either).
-                close(index, human: "held (their move came first)", at: nil, agrees: calls[index].move == nil)
+                // A hold call agrees (the bot hadn't wanted to throw yet either). A throw call their move beat by
+                // less than a reaction time wasn't the human's choice: unknown.
+                let agrees: Bool? = calls[index].move == nil ? true : (hidden.t - (calls[index].botAt ?? calls[index].t) < Self.reactionTime ? nil : false)
+                close(index, human: "held (their move came first)", at: nil, agrees: agrees)
                 hiddenCharge = nil
             } else if let thrown {
                 close(index, human: "threw \(thrown.name)", at: hidden.t, agrees: Self.same(calls[index].move, thrown.name))
