@@ -388,6 +388,25 @@ nonisolated enum BattleReplay {
             text += "\n  drops \(key): \(drops.count), median \(String(format: "%.3f", amounts[amounts.count / 2])) ["
                 + amounts.prefix(14).map { String(format: "%.3f", $0) }.joined(separator: " ") + "] vs " + shares.joined(separator: ", ")
         }
+        // The fast-move phase: each drop's (time since resume) mod the believed move's duration, in tenths.
+        for duration in Set(model.dropPhases.map(\.duration)).sorted() where duration >= 1 {
+            let phases = model.dropPhases.filter { $0.duration == duration }.map { $0.sinceResume.truncatingRemainder(dividingBy: duration) / duration }
+            var bins = [Int](repeating: 0, count: 10)
+            for p in phases { bins[min(9, Int(p * 10))] += 1 }
+            text += String(format: "\n  phase %.1fs moves (%d drops, since resume mod duration, tenths): ", duration, phases.count)
+                + bins.map(String.init).joined(separator: " ")
+        }
+        // Consecutive drops in one stretch (time since resume increasing, same opponent): how many gaps are
+        // within 0.15 s of a whole number of the believed move's duration (chance: 0.3 / duration).
+        var fits = 0, gaps = 0, chance = 0.0
+        for (a, b) in zip(model.dropPhases, model.dropPhases.dropFirst())
+        where a.pokemon == b.pokemon && b.sinceResume > a.sinceResume && a.duration == b.duration && a.duration >= 1 {
+            let gap = b.sinceResume - a.sinceResume, k = (gap / a.duration).rounded()
+            gaps += 1
+            chance += min(1, 0.3 / a.duration)
+            if k >= 1, abs(gap - k * a.duration) <= 0.15 { fits += 1 }
+        }
+        text += "\n  drop gaps on a whole number of moves: \(fits) of \(gaps) (chance \(Int(chance.rounded())))"
         for p in model.pokemon {
             let ranked = p.ranked.prefix(3).map { "\($0.move.name) \(Int(($0.probability * 100).rounded()))%" }
             text += "\n  \(p.name)\(p.species == nil ? " (species not found)" : ""): " + ranked.joined(separator: ", ")

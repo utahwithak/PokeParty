@@ -132,6 +132,19 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   rollouts, = the 1v1 call's best).
 - HP-bar misreads still happen (Marowak 7% then 51% ten seconds later in 000844).
 
+## Throw timing from the HP bar; KO race (2026-11-21, overnight)
+- **Fast-move phase measured**: drop times mod the believed move's duration cluster for 1.0 s moves (139/244 in 0.1–0.4 of
+  the cycle vs ~98 uniform), weakly for 1.5 s, not for 2.0 s; consecutive drops in a stretch fit a whole number of moves
+  105/230 vs ~62 by chance. So `OpponentTracker.fastMoveRemaining` is now **only given when locked** (last two drops a whole
+  number of moves apart, ±0.15 s): time until the next hit from the last drop; otherwise nil, and `BattleAdvisor.charge`
+  turns the engine's throw timing on only then. Fires rarely (3 calls on the HUD sessions); throws still 32/64.
+- **KO race** (user: "farming to a big move when they'd KO you first"): when the engine holds with a move ready,
+  `koRace` compares our time to the dearer move ((moves needed + 1) × cooldown) with their time to KO us (fast moves alone,
+  or with no shield a charged move they'll reach); if they win, throw the hardest ready move: "you'd faint before Rock
+  Wrecker (~0s vs 2s)". Checked on a constructed case (Crustle 40 energy vs Lickilicky at 40 energy, no shields: throws at
+  10%/25% HP, holds at 40%/100%); never triggered on the recordings. The HUD coach's no-shields tip got the same caveat.
+- Replay summaries: "phase … drops" histograms and "drop gaps on a whole number of moves".
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

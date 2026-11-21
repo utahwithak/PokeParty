@@ -146,6 +146,9 @@ nonisolated struct OpponentTracker: Sendable {
     private(set) var throwsAtUs: [Throw] = []
     /// Our HP-bar drops used as evidence: whose, how much, and each candidate's expected share (for reports).
     private(set) var dropsUsed: [(t: TimeInterval, pokemon: String, mine: String?, amount: Double, shares: [Double?])] = []
+    /// For measuring the fast-move phase: each drop's time since the fast moves resumed, with the believed
+    /// fast move's duration then (reports only).
+    private(set) var dropPhases: [(sinceResume: TimeInterval, duration: TimeInterval, pokemon: String)] = []
     /// Our Pokémon's name, for the drop log.
     var mine: String?
     private(set) var notes: [String] = []
@@ -156,6 +159,8 @@ nonisolated struct OpponentTracker: Sendable {
     private var hiddenAt: TimeInterval?
     /// When the fast moves last resumed (after a real stop).
     private var resumedAt: TimeInterval = -100
+    /// Drops on our bar in the current stretch (for the phase lock).
+    private var stretchDrops: [TimeInterval] = []
 
     init(catalog: @escaping @Sendable (String) -> Species? = { _ in nil }) {
         self.catalog = catalog
@@ -171,6 +176,7 @@ nonisolated struct OpponentTracker: Sendable {
         active = nil
         throwsAtUs = []
         dropsUsed = []
+        dropPhases = []
         runningSince = nil
         hiddenAt = nil
         if let lead {
@@ -198,6 +204,7 @@ nonisolated struct OpponentTracker: Sendable {
         }
         // A stretch in progress carries on for the new one (a pending hide resumes it later).
         if running, hiddenAt == nil { runningSince = t }
+        stretchDrops = []
     }
 
     /// Whether the fast moves are running (our charged-move buttons show).
@@ -258,6 +265,8 @@ nonisolated struct OpponentTracker: Sendable {
         let name = pokemon[a].name
         let shares = pokemon[a].candidates.map { hitShare(name, $0.move.name) }
         dropsUsed.append((t, name, mine, amount, shares))
+        stretchDrops.append(t)
+        if let since = runningSince, let move = pokemon[a].ranked.first?.move { dropPhases.append((t - since, move.duration, name)) }
         for (c, share) in shares.enumerated() {
             guard let share, share > 0 else { continue }
             pokemon[a].candidates[c].logWeight += Self.dropWeight * Self.dropLikelihood(amount, share: share)
@@ -317,13 +326,21 @@ nonisolated struct OpponentTracker: Sendable {
             .map(\.1).max()
     }
 
-    /// Seconds left in the opponent's current fast move (believed move), counted from when the stretch
-    /// began; nil while fast moves are stopped. A guide only: the phase isn't seen, it's assumed.
+    /// Seconds until the opponent's next fast move lands, when the phase is locked: the last two drops on our
+    /// bar in this stretch were a whole number of the believed move apart (±`phaseTolerance`), so the last one
+    /// marks the beat. Nil otherwise — measured, consecutive drops fit the grid only ~46% of the time (chance
+    /// ~27%), so the phase is only trusted when the bar has just confirmed it.
     func fastMoveRemaining(at t: TimeInterval) -> TimeInterval? {
-        guard let a = active, let since = runningSince, hiddenAt == nil,
-              let move = pokemon[a].ranked.first?.move, move.duration > 0 else { return nil }
-        return move.duration - max(0, t - since).truncatingRemainder(dividingBy: move.duration)
+        guard let a = active, runningSince != nil, hiddenAt == nil, stretchDrops.count >= 2,
+              let move = pokemon[a].ranked.first?.move, move.duration >= 1 else { return nil }
+        let last = stretchDrops[stretchDrops.count - 1], gap = last - stretchDrops[stretchDrops.count - 2]
+        let k = (gap / move.duration).rounded()
+        guard k >= 1, abs(gap - k * move.duration) <= Self.phaseTolerance else { return nil }
+        return move.duration - max(0, t - last).truncatingRemainder(dividingBy: move.duration)
     }
+
+    /// How close a gap between drops must be to a whole number of moves for the phase to count as locked.
+    static let phaseTolerance: TimeInterval = 0.15
 
     // MARK: - Internals
 
@@ -348,6 +365,7 @@ nonisolated struct OpponentTracker: Sendable {
     private mutating func start(at t: TimeInterval) {
         runningSince = t
         resumedAt = t
+        stretchDrops = []
     }
 
     /// Ends the running stretch at `t`, banking its moves (and the one in flight, for the upper count)

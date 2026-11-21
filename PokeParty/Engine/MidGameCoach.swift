@@ -183,7 +183,7 @@ nonisolated enum MidGameCoach {
         // Rules of thumb for the shield count.
         switch (s.myShields, s.theirShields) {
         case (0, 0):
-            tips.append("Nobody has a shield, so every charged move lands. Energy, HP and move count decide it — farm for the move that wins.")
+            tips.append("Nobody has a shield, so every charged move lands. Energy, HP and move count decide it — farm for the move that wins, but if they'd knock you out first, throw whatever's ready.")
         case (0, _):
             tips.append("You have no shields. Avoid trading charged moves into theirs you can't answer; farm down and let the right Pokémon take their big move.")
         case (_, 0):

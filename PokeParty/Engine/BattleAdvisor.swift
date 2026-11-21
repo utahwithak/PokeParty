@@ -532,16 +532,21 @@ nonisolated struct BattleAdvisor: Sendable {
         them.reset(opponent: me)
         me.index = 0
         them.index = 1
-        // Throw timing (hold until their fast move lands) needs their fast-move phase, which is only
-        // assumed so far (`OpponentTracker.fastMoveRemaining`), so it's off until that's measured.
-        me.optimizeMoveTiming = false
+        // Throw timing (hold until their fast move lands) needs their fast-move phase: only when the HP bar
+        // has locked it (`OpponentTracker.fastMoveRemaining` is nil otherwise).
+        me.optimizeMoveTiming = c.opponentCooldown != nil
         // Mid-move, in whole turns: the engine's timing logic works in 500 ms steps.
         them.cooldown = c.opponentCooldown.map { Int(($0 / 0.5).rounded()) * 500 } ?? 0
         let battle = Battle(me, them)
 
         let action = ActionLogic.decideAction(battle, me, them)
         let move = action.flatMap { a in me.chargedMoves.indices.contains(a.value) ? me.chargedMoves[a.value] : nil }
-        guard let move else { return .init(move: nil, reason: holdReason(me, them)) }
+        guard let move else {
+            // Holding for more energy only pays if we live to spend it: when they'd KO us first (they're
+            // farming us down), any ready move now beats the big one never thrown.
+            if let race = koRace(me, them) { return race }
+            return .init(move: nil, reason: holdReason(me, them))
+        }
         let damage = DamageCalculator.damage(me, them, move)
         let reason: String
         if them.shields == 0, damage >= them.hp {
@@ -554,6 +559,32 @@ nonisolated struct BattleAdvisor: Sendable {
             reason = "\(Int((Double(damage) / Double(max(them.hp, 1)) * 100).rounded()))% of their HP"
         }
         return .init(move: move.name, reason: reason)
+    }
+
+    /// Whether they'd faint us before we reach the move worth holding for (the dearest one, or the best): if so,
+    /// the hardest-hitting ready move now. Their KO time: fast moves alone, or (with no shield left) fast moves
+    /// up to a charged move that finishes us. Ours: fast moves to that move's energy, plus one move's slack.
+    private func koRace(_ me: BattlePokemon, _ them: BattlePokemon) -> ShadowBattler.ThrowAdvice? {
+        let ready = me.chargedMoves.filter { $0.energy <= me.energy }
+        guard let now = ready.max(by: { DamageCalculator.damage(me, them, $0) < DamageCalculator.damage(me, them, $1) }),
+              let target = me.chargedMoves.filter({ $0.energy > me.energy }).max(by: { $0.energy < $1.energy }),
+              me.fastMove.energyGain > 0 else { return nil }
+        let ourMoves = ceil(Double(target.energy - me.energy) / Double(me.fastMove.energyGain))
+        let ourTime = (ourMoves + 1) * Double(me.fastMove.cooldown) / 1000
+
+        let fast = max(1, DamageCalculator.damage(them, me, them.fastMove))
+        let theirMove = Double(max(them.fastMove.cooldown, 500)) / 1000
+        var theirTime = ceil(Double(me.hp) / Double(fast)) * theirMove
+        if me.shields == 0, them.fastMove.energyGain > 0 {
+            for m in them.chargedMoves {
+                let needed = max(0, ceil(Double(m.energy - them.energy) / Double(them.fastMove.energyGain)))
+                if Double(fast) * needed + Double(DamageCalculator.damage(them, me, m)) >= Double(me.hp) {
+                    theirTime = min(theirTime, needed * theirMove)
+                }
+            }
+        }
+        guard theirTime <= ourTime else { return nil }
+        return .init(move: now.name, reason: "you'd faint before \(target.name) (~\(Int(theirTime.rounded()))s vs \(Int(ourTime.rounded()))s)")
     }
 
     /// Could they faint us before our next fast move lands: a ready charged move through no shield, or fast moves.
@@ -569,7 +600,6 @@ nonisolated struct BattleAdvisor: Sendable {
     private func holdReason(_ me: BattlePokemon, _ them: BattlePokemon) -> String {
         let target = ChargeTiming.targetCooldown(pokeFastCooldown: me.fastMove.cooldown, opponentFastCooldown: them.fastMove.cooldown)
         if me.optimizeMoveTiming, target > 0, them.cooldown == 0 || them.cooldown > target {
-            // (Off for now: see `charge`.)
             return "timing: throw as their fast move lands"
         }
         if let best = me.bestChargedMove, me.energy < best.energy, them.shields > 0 {
