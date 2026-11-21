@@ -134,6 +134,12 @@ nonisolated struct OpponentTracker: Sendable {
     /// Share of our current Pokémon's HP bar one hit of `fastMove` by `opponent` takes; nil when unknown.
     var hitShare: @Sendable (_ opponent: String, _ fastMove: String) -> Double? = { _, _ in nil }
 
+    /// Fast moves known for certain (picked by hand in the HUD), by `OpponentCatalog.key` of the species
+    /// name as the screen shows it: that candidate takes all the weight, so its energy count is the estimate.
+    var knownFastMoves: [String: String] = [:] {
+        didSet { for i in pokemon.indices { applyKnown(i) } }
+    }
+
     /// Revealed opponent Pokémon, in order.
     private(set) var pokemon: [Pokemon] = []
     private(set) var active: Int?
@@ -187,6 +193,7 @@ nonisolated struct OpponentTracker: Sendable {
             pokemon.append(Pokemon(name: name, species: species,
                                    candidates: moves.map { Candidate(move: $0, logWeight: log(max($0.prior, 0.01))) }))
             active = pokemon.count - 1
+            applyKnown(pokemon.count - 1)
             if species == nil { note("\(name): species not found") }
         }
         // A stretch in progress carries on for the new one (a pending hide resumes it later).
@@ -319,6 +326,15 @@ nonisolated struct OpponentTracker: Sendable {
     }
 
     // MARK: - Internals
+
+    private mutating func applyKnown(_ i: Int) {
+        let key = OpponentCatalog.key(pokemon[i].name)
+        guard let move = knownFastMoves.first(where: { SwitchTracker.matches($0.key, key) })?.value,
+              pokemon[i].candidates.contains(where: { EnergyTracker.sameMove($0.move.name, move) }) else { return }
+        for c in pokemon[i].candidates.indices {
+            pokemon[i].candidates[c].logWeight = EnergyTracker.sameMove(pokemon[i].candidates[c].move.name, move) ? 0 : -100
+        }
+    }
 
     /// A candidate's energy now: banked plus the moves of the running stretch (upper counts the one in flight).
     private func energy(_ c: Candidate, at t: TimeInterval) -> (high: Double, low: Double) {

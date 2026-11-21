@@ -23,6 +23,8 @@ struct OpponentCheckView: View {
     var observedFastMoves: [String: String] = [:]
     /// Charged moves seen thrown in battle (species id → move ids), put into the matching slots.
     var seenChargedMoves: [String: [String]] = [:]
+    /// Called with the species whose fast move the user picked by hand, whenever that changes.
+    var onConfirmedFastMoves: ((Set<String>) -> Void)?
     /// Called with the species an opponent was just detected or picked as — the one on the field.
     var onActiveOpponent: ((String) -> Void)?
     /// Changing this clears the opponents — lets the host trigger a new battle.
@@ -164,6 +166,7 @@ struct OpponentCheckView: View {
             }
         }
         .onChange(of: seenChargedMoves) { applySeenMoves() }
+        .onChange(of: userSetFastMoves) { _, confirmed in onConfirmedFastMoves?(confirmed) }
         .onChange(of: slots) {
             applySeenMoves()
             refreshRatings()

@@ -94,6 +94,16 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   flipped a call from 88-vs-8 to 9-vs-27). The CLI loads the policy nets from Resources (no app bundle).
 - Next for shields: score by outcomes, not agreement (did the line the bot wanted win?); `rolloutMargin`/samples untuned.
 
+## Opponent Check → shadow coaching (2026-11-20, latest)
+- The HUD passes Opponent Check's opponents to the shadow battler (`ScreenCoachSource.setOpponents` →
+  `ShadowBattler.setKnownOpponents`, `KnownOpponent`): exact species/form, moveset, shadow → the shield / throw / rollout sims
+  build the opponent from it (`BattleAdvisor.opponentPokemon`); a fast move **picked by hand** (`OpponentCheckView`'s
+  `userSetFastMoves`, new `onConfirmedFastMoves` callback) is certain in `OpponentTracker.knownFastMoves` (that candidate takes
+  all the weight, so its energy count is the estimate). Unconfirmed HUD fast moves are only the rankings' default, so the
+  opponent model's belief still wins there. HUD recordings save `opponents.json` (Opponent Check at the end); the replay
+  applies it. Our side already came from the HUD team (with IVs).
+- Not done: the HUD coach's own inputs from the trackers (item 5 below) — the reverse direction.
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

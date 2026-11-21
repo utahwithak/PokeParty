@@ -250,6 +250,8 @@ struct BattleHUDDetailView: View {
     var openTeamBuilder: (() -> Void)?
     @State private var coach: BattleCoachModel
     @State private var opponents: [TeamMember] = []
+    /// Opponent species whose fast move was picked by hand in Opponent Check (trusted over inference).
+    @State private var confirmedFastMoves: Set<String> = []
     /// Listens for opponents sent from the iPhone while this screen is up.
     @State private var phoneLink = PhoneLinkServer()
     /// The opponent most recently detected or picked — the one on the field.
@@ -432,6 +434,7 @@ struct BattleHUDDetailView: View {
                         screenSource.onOpponentEnergy = { estimates in coach.setOpponentEnergy(estimates, opponents: opponents, store: store) }
                         screenSource.start(into: phoneLink, moves: store.movesById.values, catalog: store.opponentCatalog,
                                            advisor: advisor, team: model.members)
+                        screenSource.setOpponents(opponents, confirmedFast: confirmedFastMoves, store: store)
                     }
                     #endif
                     BattleHistorySection(coach: coach, store: store, team: model.members, selectedId: $selectedBattleId,
@@ -445,6 +448,7 @@ struct BattleHUDDetailView: View {
                         onOpponentsChange: { opponents = $0 },
                         observedFastMoves: coach.observedFastMoves,
                         seenChargedMoves: coach.seenOpponentMoves,
+                        onConfirmedFastMoves: { confirmedFastMoves = $0 },
                         onActiveOpponent: { activeOpponentId = $0 },
                         resetToken: resetToken,
                         faintedOpponents: coach.inputs.opponentFainted,
@@ -466,6 +470,11 @@ struct BattleHUDDetailView: View {
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        #if os(macOS) && BETA_SCAN
+        // What Opponent Check knows (movesets, hand-picked fast moves, shadow) beats the screen's guesses.
+        .onChange(of: opponents) { screenSource.setOpponents(opponents, confirmedFast: confirmedFastMoves, store: store) }
+        .onChange(of: confirmedFastMoves) { screenSource.setOpponents(opponents, confirmedFast: confirmedFastMoves, store: store) }
+        #endif
     }
 
     /// Shown instead of the battle controls until a team is loaded.

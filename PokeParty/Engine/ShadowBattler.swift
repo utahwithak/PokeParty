@@ -117,6 +117,16 @@ nonisolated struct ShadowBattler: Sendable {
     /// The opponent model's line for the opponent on the field ("Empoleon: Metal Sound 59% · energy ~35 (25–40)").
     func opponentLine(at t: TimeInterval) -> String? { opponent.estimate(at: t)?.line }
 
+    /// The HUD's opponents. A hand-picked fast move is handed to the opponent model as certain.
+    private(set) var knownOpponents: [KnownOpponent] = []
+
+    mutating func setKnownOpponents(_ known: [KnownOpponent]) {
+        knownOpponents = known
+        opponent.knownFastMoves = Dictionary(
+            known.compactMap { k in k.fastConfirmed ? k.fastMoveName.map { (k.screenKey, $0) } : nil },
+            uniquingKeysWith: { a, _ in a })
+    }
+
     /// The opponent on the field, by the name read off the screen (`OpponentStripReader`).
     mutating func opponentSeen(_ name: String, at t: TimeInterval) {
         let before = opponent.active
@@ -189,6 +199,23 @@ nonisolated struct ShadowBattler: Sendable {
         var opponents: [OpponentState] = []
         var opponentActive: Int?
         var opponentAlive: Int?
+        /// The HUD's opponents (Opponent Check), for their exact movesets.
+        var knownOpponents: [KnownOpponent] = []
+    }
+
+    /// An opponent as the HUD's Opponent Check has it (picked, detected, or guessed from the rankings).
+    struct KnownOpponent: Codable, Sendable, Equatable {
+        var speciesId: String
+        var speciesName: String
+        var fastMoveId: String
+        var fastMoveName: String?
+        /// The fast move was picked by hand: trusted over the opponent model's inference.
+        var fastConfirmed: Bool
+        var chargedMoveIds: [String]
+        var shadow: Bool
+
+        /// The name the screen shows for it: the species without a form in brackets ("Gourgeist (Small)" → Gourgeist).
+        var screenKey: String { OpponentCatalog.key(String(speciesName.prefix { $0 != "(" })) }
     }
 
     /// One revealed opponent as the trackers see it.
@@ -290,6 +317,7 @@ nonisolated struct ShadowBattler: Sendable {
         }
         s.opponentActive = opponent.active
         s.opponentAlive = opponentAlive
+        s.knownOpponents = knownOpponents
         return s
     }
 

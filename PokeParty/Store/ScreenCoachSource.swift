@@ -14,7 +14,8 @@
 //
 //  With `records` on, the frames and your clicks in the window are also saved
 //  as a Battle Recorder session (same folder and format, so it shows in the
-//  recorder's list and replays like any other), plus the shadow calls.
+//  recorder's list and replays like any other), plus the shadow calls, the
+//  team (team.json) and Opponent Check's opponents (opponents.json).
 //
 //  Non-App Store builds only, like the practice battler.
 //
@@ -150,6 +151,20 @@ final class ScreenCoachSource {
         }
     }
 
+    /// The opponents as Opponent Check has them: their movesets and shadow status go to the shield and throw
+    /// sims, and a fast move picked by hand (`confirmedFast`, species ids) replaces the opponent model's guess.
+    func setOpponents(_ opponents: [TeamMember], confirmedFast: Set<String>, store: RankingsStore) {
+        let known = opponents.compactMap { m -> ShadowBattler.KnownOpponent? in
+            guard let species = store.pokemonById[m.speciesId] else { return nil }
+            return ShadowBattler.KnownOpponent(
+                speciesId: m.speciesId, speciesName: species.speciesName,
+                fastMoveId: m.fastMoveId, fastMoveName: store.movesById[m.fastMoveId]?.name,
+                fastConfirmed: confirmedFast.contains(m.speciesId),
+                chargedMoveIds: m.chargedMoveIds, shadow: m.shadow)
+        }
+        shadow?.setKnownOpponents(known)
+    }
+
     // MARK: - Recording
 
     private func startClicks() async {
@@ -178,6 +193,10 @@ final class ScreenCoachSource {
         _ = await writer.finish(at: Date())
         if let shadow {
             try? shadow.report().write(to: writer.folder.appending(path: "shadow.txt"), atomically: true, encoding: .utf8)
+            // What Opponent Check had by the end, so a replay scores with the same knowledge.
+            if let data = try? JSONEncoder().encode(shadow.knownOpponents) {
+                try? data.write(to: writer.folder.appending(path: "opponents.json"))
+            }
         }
         self.writer = nil
     }

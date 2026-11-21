@@ -247,6 +247,11 @@ nonisolated enum BattleReplay {
         var switches = SwitchCheck(), shields = ShieldCheck(), energy = EnergyCheck(costs: chargedMoveCosts)
         var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
         if let advisor { shadow.use(advisor) }
+        // Opponent Check's opponents, when the HUD saved them with the recording.
+        if let data = try? Data(contentsOf: folder.appending(path: "opponents.json")),
+           let known = try? JSONDecoder().decode([ShadowBattler.KnownOpponent].self, from: data) {
+            shadow.setKnownOpponents(known)
+        }
         /// The 3v3 shield rollouts, run inline (the live HUD runs them in the background).
         func rollOut() {
             guard let advisor, let request = shadow.takeRolloutRequest(),

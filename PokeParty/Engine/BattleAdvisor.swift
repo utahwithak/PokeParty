@@ -458,11 +458,29 @@ nonisolated struct BattleAdvisor: Sendable {
 
     /// Theirs at the rankings' stats and moveset, with the believed fast move and the moves seen.
     private func theirPokemon(_ c: ShadowBattler.Situation) -> BattlePokemon? {
-        opponentPokemon(name: c.opponent, fastMove: c.opponentFastMove, seenMoves: c.opponentSeenMoves, shields: c.opponentShields)
+        opponentPokemon(name: c.opponent, fastMove: c.opponentFastMove, seenMoves: c.opponentSeenMoves,
+                        shields: c.opponentShields, known: c.knownOpponents)
     }
 
-    private func opponentPokemon(name: String, fastMove: String?, seenMoves: [String], shields: Int?) -> BattlePokemon? {
+    private func opponentPokemon(name: String, fastMove: String?, seenMoves: [String], shields: Int?,
+                                 known: [ShadowBattler.KnownOpponent] = []) -> BattlePokemon? {
         let key = OpponentCatalog.key(name)
+        // As the HUD has it (exact species and form, moveset, shadow): the believed fast move unless it was
+        // picked by hand, and charged moves seen thrown first.
+        if let k = known.first(where: { $0.screenKey == key || SwitchTracker.matches($0.screenKey, key) }),
+           let species = pokemonByName[OpponentCatalog.key(k.speciesName)] ?? pokemonByName.values.first(where: { $0.speciesId == k.speciesId }) {
+            let fast = k.fastConfirmed ? k.fastMoveId : (fastMove.flatMap { moveIdsByName[EnergyTracker.key($0)] } ?? k.fastMoveId)
+            var charged = seenMoves.compactMap { name in
+                species.chargedMoves.first { id in moves[id].map { EnergyTracker.sameMove($0.name, name) } ?? false }
+            }
+            for id in k.chargedMoveIds where !charged.contains(id) { charged.append(id) }
+            let combatant = MatchupSimulator.Combatant(species: species, shadow: k.shadow, fastMoveId: fast, chargedMoveIds: charged)
+            let entry = entries[k.shadow ? "\(species.speciesId)_shadow" : species.speciesId] ?? entries[species.speciesId]
+            if let stats = entry?.stats.map({ BattlePokemon.Stats(atk: $0.atk, def: $0.def, hp: Int($0.hp)) })
+                ?? MatchupSimulator.optimalStats(for: combatant, cpCap: cpCap) {
+                return MatchupSimulator.makeBattlePokemon(combatant, stats: stats, movesById: moves, shields: shields ?? 1)
+            }
+        }
         // Forms show without theirs ("Gourgeist" is "Gourgeist (Average)"): a ranked one starting with the name.
         guard let species = pokemonByName[key]
                 ?? pokemonByName.first(where: { SwitchTracker.matches($0.key, key) })?.value
