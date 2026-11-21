@@ -198,10 +198,11 @@ nonisolated struct ShadowBattler: Sendable {
         if energy.shownFor(at: t) >= Self.buttonsSettle {
             if let advice = throwAdvice {
                 if let name = advice.move,
-                   let move = energy.moves.first(where: { EnergyTracker.sameMove($0.name, name) && energy.isReady($0.slot) }) {
+                   let move = energy.moves.first(where: { EnergyTracker.sameMove($0.name, name) && energy.isReady($0.slot)
+                       && energy.energyAllows($0.slot) }) {
                     return .charge(slot: move.slot, x: move.x, move: move.name, undercharge: advice.undercharge)
                 }
-            } else if let (move, _) = decideThrow() {
+            } else if let (move, _) = decideThrow(), energy.energyAllows(move.slot) {
                 return .charge(slot: move.slot, x: move.x, move: move.name)
             }
         }
@@ -219,6 +220,8 @@ nonisolated struct ShadowBattler: Sendable {
     /// The driver tapped a charged button but the buttons stayed up: the throw didn't go (not ready after all,
     /// a missed tap). Forget it, so fast moves and the next decision carry on.
     mutating func throwDidNotGo() {
+        // Its "ready" was wrong (a misread ring latches for the whole showing): it must be seen ready again.
+        if let slot = thrownSlot { energy.forgetReady(slot) }
         thrownSlot = nil
     }
 

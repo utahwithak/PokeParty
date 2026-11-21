@@ -101,6 +101,21 @@ nonisolated struct BattleAdvisor: Sendable {
         guard !verdicts.isEmpty else { return nil }
 
         func share(_ v: Verdict) -> String { "\(v.name) \(Int((v.share * 100).rounded()))%" }
+        let moves = affordable.isEmpty ? all : affordable
+        let odds = Self.throwOdds(moves, me: me, them: them, c)
+        // Done for even if shielded — it faints before reaching a move, and its fast moves would barely
+        // scratch them — while others are still to come: let it go, the shield is for them.
+        if 3 - c.myFainted.count > 1, let doomed = doomedEvenShielded(me, them, moves) {
+            return .init(shield: false, reason: doomed)
+        }
+        // Both shields left and a likely big hit (≥ 40% of what's left) on a Pokémon that still matters: shield.
+        // (The 1v1 sim, which doesn't value this one's HP for later, would often take it.)
+        if (c.myShields ?? 0) >= 2 {
+            let big = zip(verdicts, odds).filter { $0.0.share >= Self.bigHit }
+            if big.map(\.1).reduce(0, +) >= 0.5, let worst = big.max(by: { $0.0.share < $1.0.share })?.0 {
+                return .init(shield: true, reason: "two shields: \(share(worst)) is too much to take")
+            }
+        }
         let shield = verdicts.filter(\.shield), take = verdicts.filter { !$0.shield }
         if take.isEmpty {
             return .init(shield: true, reason: shield.first(where: \.lethal).map { "\($0.name) would faint you" }
@@ -117,8 +132,6 @@ nonisolated struct BattleAdvisor: Sendable {
             return .init(shield: true, reason: "\(lethal.name) would faint you")
         }
         // Mixed: which one is it likely to be?
-        let moves = (affordable.isEmpty ? all : affordable)
-        let odds = Self.throwOdds(moves, me: me, them: them, c)
         let shieldOdds = zip(verdicts, odds).filter { $0.0.shield }.map(\.1).reduce(0, +)
         func pct(_ p: Double) -> String { "\(Int((p * 100).rounded()))%" }
         let detail = zip(verdicts, odds).map { "\(share($0.0)) (\(pct($0.1)))" }.joined(separator: " / ")
@@ -126,6 +139,38 @@ nonisolated struct BattleAdvisor: Sendable {
             return .init(shield: true, reason: "likely \(shield.map(\.name).joined(separator: " / ")): \(detail)")
         }
         return .init(shield: false, reason: "likely \(take.map(\.name).joined(separator: " / ")): \(detail)")
+    }
+
+    /// A hit at least this big (share of current HP) is shielded while both shields are left.
+    static let bigHit = 0.4
+    /// Fast-move damage below this share of their HP, before ours faints, isn't worth a shield.
+    static let meaningfulDamage = 0.15
+
+    /// Whether ours is done for even if it shields this throw: shielded (1 HP lost, a shield fewer), they'd still
+    /// knock it out — fast moves alone, or a charged move once no shield is left — before it reaches a charged move
+    /// of its own, and its fast moves meanwhile would do under `meaningfulDamage` of their HP. The reason, if so.
+    private func doomedEvenShielded(_ me: BattlePokemon, _ them: BattlePokemon, _ moves: [BattleMove]) -> String? {
+        guard !me.chargedMoves.contains(where: { $0.energy <= me.energy }),
+              let cheapest = me.chargedMoves.min(by: { $0.energy < $1.energy }), me.fastMove.energyGain > 0,
+              let thrown = moves.min(by: { $0.energy < $1.energy }) else { return nil }
+        let hp = max(1, me.hp - 1), shieldsAfter = me.shields - 1
+        let theirEnergy = max(0, them.energy - thrown.energy)
+        let ourMove = Double(me.fastMove.cooldown) / 1000, theirMove = Double(max(them.fastMove.cooldown, 500)) / 1000
+        let ourTime = ceil(Double(cheapest.energy - me.energy) / Double(me.fastMove.energyGain)) * ourMove
+        let fast = max(1, DamageCalculator.damage(them, me, them.fastMove))
+        var theirTime = ceil(Double(hp) / Double(fast)) * theirMove
+        if shieldsAfter == 0, them.fastMove.energyGain > 0 {
+            for m in them.chargedMoves {
+                let needed = max(0, ceil(Double(m.energy - theirEnergy) / Double(them.fastMove.energyGain)))
+                if Double(fast) * needed + Double(DamageCalculator.damage(them, me, m)) >= Double(hp) {
+                    theirTime = min(theirTime, needed * theirMove)
+                }
+            }
+        }
+        guard theirTime < ourTime else { return nil }
+        let ourDamage = floor(theirTime / ourMove) * Double(DamageCalculator.damage(me, them, me.fastMove))
+        guard ourDamage < Self.meaningfulDamage * Double(them.hp) else { return nil }
+        return "save the shield: \(me.speciesName) faints before \(cheapest.name) even if it shields"
     }
 
     /// How likely each move they could afford is the one coming (same order as `moves`, summing to 1).

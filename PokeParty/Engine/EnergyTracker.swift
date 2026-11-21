@@ -106,6 +106,18 @@ nonisolated struct EnergyTracker: Sendable {
         moves.contains { $0.slot == slot } && ringed.contains(slot)
     }
 
+    /// Whether the energy estimate agrees the move in `slot` is affordable: true when it covers the cost,
+    /// or when there's no estimate (or cost) to go on. Guards against a misread ring latching a move "ready".
+    func energyAllows(_ slot: Int) -> Bool {
+        guard let move = moves.first(where: { $0.slot == slot }), let cost = move.cost, let energy else { return true }
+        return energy >= Double(cost) - 0.5 || energyIsLowerBound
+    }
+
+    /// A throw of `slot` didn't go: its ready ring was a misread (or it wasn't ready yet). It has to be seen again.
+    mutating func forgetReady(_ slot: Int) {
+        ringed.remove(slot)
+    }
+
     /// Whether there's enough energy for the move in `slot` (it's ready, or will be within about a
     /// second). From the energy estimate when the cost is known, else a full button.
     func isCharged(_ slot: Int) -> Bool {

@@ -39,7 +39,8 @@ nonisolated struct HPTracker: Sendable {
 
     /// Where each side's bar starts in the normal view (fractions of the screen width).
     static let myBarX = 0.0...0.2
-    static let theirBarX = 0.35...0.75
+    /// (From 0.40: during a charged move's camera swing our own bar was seen at x 0.35.)
+    static let theirBarX = 0.40...0.75
     /// Frames the level is the median of.
     static let window = 3
     /// The smallest drop counted: about a pixel and a half of a 648-wide screen's bar.
@@ -53,8 +54,16 @@ nonisolated struct HPTracker: Sendable {
     init() {}
 
     mutating func apply(_ bars: [HPBar], at t: TimeInterval) {
-        update(&mine, bars.filter { Self.myBarX.contains($0.x) }, at: t)
-        update(&theirs, bars.filter { Self.theirBarX.contains($0.x) }, at: t)
+        // A bar in their range that reads as our level and nowhere near theirs is ours, moved by the camera.
+        func isOurs(_ bar: HPBar) -> Bool {
+            guard let mine = mine.level, let theirs = theirs.level else { return false }
+            return abs(bar.fill - mine) < 0.015 && abs(bar.fill - theirs) > 0.1
+        }
+        let theirBars = bars.filter { Self.theirBarX.contains($0.x) && !isOurs($0) }
+        var myBars = bars.filter { Self.myBarX.contains($0.x) }
+        if myBars.isEmpty { myBars = bars.filter { Self.theirBarX.contains($0.x) && isOurs($0) } }
+        update(&mine, myBars, at: t)
+        update(&theirs, theirBars, at: t)
     }
 
     /// A new Pokémon on `side` (a switch the caller saw): its bar starts afresh.

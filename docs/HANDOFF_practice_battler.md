@@ -272,6 +272,18 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   short. Now **sticky**: one bubble until within 0.05 (a hit; ignored 0.5 s), our trail excluded by the cursor's path over
   the last 0.5 s (not a fixed radius). Ratings in those two sessions: 5/9 EXCELLENT (GREAT otherwise).
 
+## Session 180233 fixes (2026-11-21)
+- **Stuck on a "ready" move that wasn't**: a misread ring latched for the whole showing, and each retry failed. Now
+  `throwDidNotGo` forgets that slot's ring (`EnergyTracker.forgetReady`) and a throw also needs `energyAllows` (the
+  energy estimate covers the cost, when known).
+- **Seed Bomb not shielded** (22.4 s): with both shields, a likely hit ≥ 40% of current HP (`bigHit`) is shielded
+  ("two shields: Shadow Ball 46% is too much to take") — the 1v1 sim, which doesn't value this Pokémon's HP for later, took it.
+- **Crustle's last shield** (137.3 s, "super red", nothing to do vs Exploud): `doomedEvenShielded` — shielded, they'd still
+  KO it before its cheapest move, and its fast moves would do < 15% of their HP — with others still alive: save the shield.
+  It hadn't fired because Exploud read at 7 HP: **our own bar was seen at x 0.35 during the camera swing and taken as
+  theirs** (74% → 4.5%). `HPTracker.theirBarX` now starts at 0.40, and a bar there that matches our level (±0.015) and is
+  far from theirs (> 0.1) is ours.
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:
