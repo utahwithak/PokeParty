@@ -46,11 +46,6 @@ final class BattleDriver {
     }
     /// Longest charge-up stroke (a human's lasts 5–6.5 s, ending on EXCELLENT).
     static let minigameLimit: Duration = .milliseconds(8500)
-    /// The minigame shows a moment after the button is pressed; the stroke starts after this.
-    static let minigameDelay: Duration = .milliseconds(600)
-
-    /// After their move's prompt goes, their animation runs before our minigame comes back.
-    static let resumeDelay: TimeInterval = 1.5
     /// If the buttons still show this long after a charge tap, it didn't throw.
     static let throwCheck: TimeInterval = 1.5
     /// A throw still waiting for its minigame is given up after this long (the buttons came back, or it was lost).
@@ -87,6 +82,11 @@ final class BattleDriver {
     private var undercharging = false
     /// When their shield prompt was last seen (a CMP loss: our minigame resumes after it).
     private var promptSeenAt: TimeInterval = -100
+    /// When "Get Ready!" was read for the pending throw (our minigame is starting).
+    private var getReadyAt: TimeInterval?
+    /// The stroke starts this long after "Get Ready!" (the bubbles follow it), or after `minigameFallback` with no banner read.
+    static let getReadyLead: TimeInterval = 0.4
+    static let minigameFallback: TimeInterval = 2.5
 
     init(scanner: ScreenScanner) {
         self.scanner = scanner
@@ -154,12 +154,29 @@ final class BattleDriver {
             stop(reason: "the battle ended")
             return
         }
-        // Our minigame back after their move: stroke again.
-        if let pending = pendingCharge, !busy, shadow.shields.prompt == nil, shadow.energy.moves.isEmpty,
-           t - promptSeenAt >= Self.resumeDelay, promptSeenAt > pending.t {
-            runStroke(reader: reader, delay: .zero, move: pending.move, fromTap: false)
-            return
+        // Our minigame starts when "Get Ready!" shows — not on a timer after the tap: if they won the tie their move
+        // comes first (the prompt), and if the tap didn't take nothing comes. Without the banner read, 2.5 s after the
+        // tap (or after their prompt went) with the buttons gone and no prompt up.
+        if pendingCharge != nil, let lines = snapshot.screenText,
+           lines.contains(where: { $0.text.uppercased().filter(\.isLetter).hasPrefix("GETREADY") }) {
+            getReadyAt = t
         }
+        if let pending = pendingCharge, !busy, !stroking, shadow.shields.prompt == nil, snapshot.shieldPrompt == nil,
+           shadow.energy.moves.isEmpty {
+            let since = max(pending.t, promptSeenAt)
+            if let ready = getReadyAt, ready > since - 0.1, t - ready >= Self.getReadyLead {
+                getReadyAt = nil
+                runStroke(reader: reader, move: pending.move, fromTap: promptSeenAt < pending.t)
+                return
+            }
+            if getReadyAt == nil, t - since >= Self.minigameFallback {
+                runStroke(reader: reader, move: pending.move, fromTap: promptSeenAt < pending.t)
+                return
+            }
+        }
+        // Waiting for our minigame: no taps (only a shield answer, if their move came first).
+        if pendingCharge != nil, !stroking, shadow.shields.prompt == nil, snapshot.shieldPrompt == nil,
+           shadow.switches.prompt == nil { return }
         guard !busy, let action = shadow.plannedAction(at: t) else { return }
         if action == .fastMove {
             // No taps while a throw's minigame is still to come or under way: only the stroke touches the screen.
@@ -192,9 +209,10 @@ final class BattleDriver {
             guard let self else { return }
             busy = false
             if case .charge(_, _, let move, let under) = action, isDriving {
+                // The stroke waits for "Get Ready!" (see `step`).
                 pendingCharge = (move, t)
                 undercharging = under
-                runStroke(reader: reader, delay: Self.minigameDelay, move: move, fromTap: true)
+                getReadyAt = nil
             }
         }
     }
@@ -203,7 +221,7 @@ final class BattleDriver {
     /// gesture for the move's type (`MinigameGestures`, replayed from the button tap — or from its first stroke
     /// when resuming after their move), then the circle for whatever time is left; the circle alone for a type
     /// with no recording.
-    private func runStroke(reader: ShadowReader, delay: Duration, move: String, fromTap: Bool) {
+    private func runStroke(reader: ShadowReader, move: String, fromTap: Bool) {
         busy = true
         stroking = true
         minigameOver.reset()
@@ -235,7 +253,6 @@ final class BattleDriver {
         }
         Task { [weak self] in
             do {
-                try await Task.sleep(for: delay)
                 if !flag.isSet {
                     try await scanner.steerInSession(maxDuration: Self.minigameLimit, base: base,
                                                      target: { tracker.target(near: $0) }, shouldStop: { flag.isSet })
