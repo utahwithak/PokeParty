@@ -10,9 +10,8 @@
 //    fast moves   a tap on open field every `fastMoveInterval`
 //    a throw      a tap on the ready button, then the charge-up minigame: one
 //                 held stroke that steers at the bubbles seen on screen
-//                 (`BubbleReader` → `BubbleTracker`), following the human's
-//                 recorded gesture for the move's type (or a circle) when none
-//                 are seen, until "EXCELLENT!" or the move's banner shows, or
+//                 (`BubbleReader` → `BubbleTracker`), circling the middle when
+//                 none are seen, until "EXCELLENT!" or the move's banner shows, or
 //                 `minigameLimit` passes. If they threw at the same
 //                 moment and won the priority tie (CMP), their move comes first:
 //                 the stroke stops for their shield prompt, which is answered,
@@ -49,6 +48,9 @@ final class BattleDriver {
     /// A throw still waiting for its minigame is given up after this long (the buttons came back, or it was lost).
     static let pendingLimit: TimeInterval = 20
 
+    /// Follow the human's recorded gesture for the type when no bubble is seen (else the circle). Off: the circle
+    /// did better live.
+    static let followGestures = false
     /// Charged moves' types by `EnergyTracker.key(name)`, for picking the recorded gesture (set by the host).
     var moveTypes: [String: String] = [:]
 
@@ -200,9 +202,11 @@ final class BattleDriver {
         }
         let circle = Self.strokePath(reader: reader)
         let path = (gesture ?? []).filter(\.down)
+        let useGesture = Self.followGestures
         let base: @Sendable (Double) -> CGPoint = { elapsed in
-            // The gesture's point at this time (it starts after the human's wait for "Get Ready!"), then the circle.
-            if let last = path.last, elapsed <= last.t, let p = path.last(where: { $0.t <= elapsed }) ?? path.first {
+            // The circle — it reached EXCELLENT on all 10 throws of the first two driven battles (water included);
+            // the recorded gesture instead only with `followGestures` (it missed bubbles on water).
+            if useGesture, let last = path.last, elapsed <= last.t, let p = path.last(where: { $0.t <= elapsed }) ?? path.first {
                 return CGPoint(x: p.x, y: p.y)
             }
             if !circle.isEmpty { return circle[Int(elapsed / 0.016) % circle.count] }

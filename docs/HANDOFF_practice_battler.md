@@ -216,7 +216,9 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   `strokeInSession` / `gestureInSession` removed. Rating text (y 0.26–0.34, x 0.3–0.7) is excluded in the reader.
 - Offline (`bin/bubbles`, now scoring only detections away from the human's finger): water 40% of detections on the
   human's next-0.6 s path vs 15% random (real signal); fighting 37% vs 31%; Lapras/Blastoise 013333 17% vs 20% (noise).
-  Looser white thresholds didn't help. Next: judge on the user's new driving recordings (did the bot reach EXCELLENT?
+  Looser white thresholds didn't help. **The first two driven battles (plain circle) got EXCELLENT on all 10 throws**
+  (`tools/practice-battler/minigame_ratings.py <sessions>`: best rating per throw), water included — so the fallback
+  when no bubble is seen is the circle again (`BattleDriver.followGestures` off). Next: judge on the user's new driving recordings (did the bot reach EXCELLENT?
   "NICE/GREAT/EXCELLENT" per throw is in readings), and a stronger detector (the discs' rims, colour per type).
 
 ## What's left (in order) — start a new chat from here
