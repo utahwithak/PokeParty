@@ -247,6 +247,8 @@ nonisolated enum BattleReplay {
         var switches = SwitchCheck(), shields = ShieldCheck(), energy = EnergyCheck(costs: chargedMoveCosts)
         var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
         if let advisor { shadow.use(advisor) }
+        // What the HUD coach would be fed (`ShadowBattler.tracked`), every 10 s.
+        var trackedLines: [String] = [], lastTracked = -100.0
         // Opponent Check's opponents, when the HUD saved them with the recording.
         if let data = try? Data(contentsOf: folder.appending(path: "opponents.json")),
            let known = try? JSONDecoder().decode([ShadowBattler.KnownOpponent].self, from: data) {
@@ -327,10 +329,19 @@ nonisolated enum BattleReplay {
             _ = energy.tracker.takeNotes()
             shadow.apply(snapshot, at: t)
             rollOut(at: t)
+            if t - lastTracked >= 10, shadow.switches.inBattle {
+                lastTracked = t
+                let k = shadow.tracked
+                func pct(_ x: Double?) -> String { x.map { "\(Int(($0 * 100).rounded()))%" } ?? "?" }
+                trackedLines.append(String(format: "%7.1fs ", t) + "you \(k.myName ?? "?") \(pct(k.myHP))"
+                    + (k.myBenchHP.isEmpty ? "" : " (bench " + k.myBenchHP.sorted { $0.key < $1.key }.map { "\($0.key) \(pct($0.value))" }.joined(separator: ", ") + ")")
+                    + " · them \(k.opponentName ?? "?") \(pct(k.opponentHP))")
+            }
         }
         switches.finish()
         energy.finish()
         return switches.report() + shields.report() + energy.report() + shadow.report() + opponentReport(shadow, catalog: catalog)
+            + "\nTracked state for the HUD coach (every 10 s):\n" + trackedLines.map { "  " + $0 }.joined(separator: "\n") + "\n"
     }
 
     /// The opponent model at each of their throws: every candidate fast move's energy (upper count)

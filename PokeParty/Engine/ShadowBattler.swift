@@ -114,6 +114,28 @@ nonisolated struct ShadowBattler: Sendable {
         opponent = OpponentTracker(catalog: { name in catalog?.species(name) })
     }
 
+    /// What the trackers know that the HUD coach's inputs want (`BattleCoachModel.setTracked`).
+    struct Tracked: Equatable, Sendable {
+        /// Ours on the field: the header's name and the charged moves on its buttons (nicknames hide the species).
+        var myName: String?
+        var myMoves: [String]
+        var myHP: Double?
+        /// Benched HP by the roster's names (last bar while it was out, else the cards' median).
+        var myBenchHP: [String: Double]
+        var opponentName: String?
+        var opponentHP: Double?
+    }
+
+    var tracked: Tracked {
+        let s = situation(opponentEnergy: nil, at: nil)
+        var bench: [String: Double] = [:]
+        for (index, hp) in s.myBenchHP where s.myRoster.indices.contains(index) {
+            if let name = s.myRoster[index] { bench[name] = hp }
+        }
+        return Tracked(myName: switches.activeName, myMoves: s.myMoves, myHP: hp.mine.level, myBenchHP: bench,
+                       opponentName: opponent.active.map { opponent.pokemon[$0].name }, opponentHP: hp.theirs.level)
+    }
+
     /// The opponent model's line for the opponent on the field ("Empoleon: Metal Sound 59% · energy ~35 (25–40)").
     func opponentLine(at t: TimeInterval) -> String? { opponent.estimate(at: t)?.line }
 
@@ -285,8 +307,7 @@ nonisolated struct ShadowBattler: Sendable {
     private var opponentLastHP: [String: Double] = [:]
     /// The same for ours, by the header's name.
     private var myLastHP: [String: Double] = [:]
-    /// Each benched Pokémon's switch-card HP reads (by party index) since it went to the bench, for a median.
-    private var cardHP: [Int: [Double]] = [:]
+
 
     /// Shield or not, and why. Without an advisor (or with no team to go on): shield while shields last.
     func decideShield() -> ShieldAdvice {
@@ -406,12 +427,10 @@ nonisolated struct ShadowBattler: Sendable {
             myHP: hp.mine.level, opponentHP: hp.theirs.level)
         s.myRoster = switches.roster
         s.myFainted = switches.fainted
-        // A benched Pokémon's HP: its bar from when it was last out (the switch cards' HP reads are noisy,
-        // 0.3–1.0 for the same Pokémon), else the card.
+        // A benched Pokémon's HP: its bar from when it was last out; one that hasn't been out is full. (The
+        // switch cards' HP reads are biased low — a full Blastoise read 0.34–0.66 — so they aren't used.)
         s.myBenchHP = Dictionary(switches.bench.compactMap { slot in
-            let fromBar = slot.name.flatMap { name in myLastHP.first { SwitchTracker.matches($0.key, name) }?.value }
-            let fromCards = cardHP[slot.partyIndex].flatMap { $0.isEmpty ? nil : EnergyTracker.median($0) }
-            return (fromBar ?? fromCards).map { (slot.partyIndex, $0) }
+            slot.name.flatMap { name in myLastHP.first { SwitchTracker.matches($0.key, name) }?.value }.map { (slot.partyIndex, $0) }
         }, uniquingKeysWith: { a, _ in a })
         s.myEnergies = energy.energies
         let at = t ?? 0
@@ -477,7 +496,6 @@ nonisolated struct ShadowBattler: Sendable {
             rolledShield = [:]
             opponentLastHP = [:]
             myLastHP = [:]
-            cardHP = [:]
         }
         opponent.setRunning(!energy.moves.isEmpty, at: t)
         if shields.throwsAtUs.count < throwsSeen { throwsSeen = 0 }
@@ -490,10 +508,6 @@ nonisolated struct ShadowBattler: Sendable {
         }
         if let alive = s.opponentAlive { opponentAlive = alive }
         if let level = hp.theirs.level, let a = opponent.active { opponentLastHP[opponent.pokemon[a].name] = level }
-        if let active = switches.active { cardHP[active] = nil }
-        if s.switchCards != nil {
-            for slot in switches.bench { if let hp = slot.hp { cardHP[slot.partyIndex, default: []].append(hp) } }
-        }
         // Under the name the bar belongs to (`hpFor`): the header may already show the next one in.
         if let level = hp.mine.level, let name = hpFor { myLastHP[name] = level }
         for line in s.screenText ?? [] {

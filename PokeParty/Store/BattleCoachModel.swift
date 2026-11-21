@@ -285,6 +285,36 @@ final class BattleCoachModel {
         if inputs.myEnergy != energy { inputs.myEnergy = energy }
     }
 
+    /// What the screen trackers see (Battle HUD → Read Screen): HP bars for both actives and our bench, and
+    /// which of ours is out by the charged moves on its buttons (nicknames can't fool that). HP in steps of
+    /// 0.05 so each fast move doesn't re-run the coach.
+    func setTracked(_ t: ShadowBattler.Tracked, team: [TeamMember], opponents: [TeamMember], store: RankingsStore) {
+        var updated = inputs
+        func stepped(_ hp: Double) -> Double { max(0.05, (hp * 20).rounded() / 20) }
+        func moves(of member: TeamMember) -> [String] { member.chargedMoveIds.compactMap { store.movesById[$0]?.name } }
+        func named(_ member: TeamMember, _ name: String) -> Bool {
+            let species = store.name(forSpeciesId: member.speciesId)
+            return ShadowBattler.samePokemon(String(species.prefix { $0 != "(" }), name)
+        }
+        // Ours: the member whose charged moves are on the buttons.
+        let overlap = team.map { m in moves(of: m).filter { name in t.myMoves.contains { EnergyTracker.sameMove($0, name) } }.count }
+        if let best = overlap.indices.max(by: { overlap[$0] < overlap[$1] }), overlap[best] > 0,
+           !updated.fainted.contains(best) {
+            updated.myActive = best
+            myActiveEstablished = true
+        }
+        if let hp = t.myHP, team.indices.contains(updated.myActive) { updated.myHP[updated.myActive] = stepped(hp) }
+        for (name, hp) in t.myBenchHP {
+            if let i = team.indices.first(where: { $0 != updated.myActive && named(team[$0], name) }) { updated.myHP[i] = stepped(hp) }
+        }
+        // Theirs: the slot whose species is the one the screen names.
+        if let name = t.opponentName, let hp = t.opponentHP,
+           let i = opponents.indices.first(where: { named(opponents[$0], name) }), i == updated.opponentActive {
+            updated.opponentHP[i] = stepped(hp)
+        }
+        if updated != inputs { inputs = updated }
+    }
+
     /// The opponent model's energy estimates (`OpponentTracker`), matched to the revealed opponents by
     /// species name. Its expected energy, in steps of 5 like ours.
     func setOpponentEnergy(_ estimates: [OpponentTracker.Estimate], opponents: [TeamMember], store: RankingsStore) {

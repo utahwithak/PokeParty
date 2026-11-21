@@ -432,6 +432,8 @@ struct BattleHUDDetailView: View {
                         // Banked energy goes to the coach, so a switch-in that's charged counts as such.
                         screenSource.onEnergy = { energies in coach.setMyEnergy(energies, team: model.members, store: store) }
                         screenSource.onOpponentEnergy = { estimates in coach.setOpponentEnergy(estimates, opponents: opponents, store: store) }
+                        // HP bars and who's out from the trackers, so the coach needs no hand input for them.
+                        screenSource.onTracked = { tracked in coach.setTracked(tracked, team: model.members, opponents: opponents, store: store) }
                         screenSource.start(into: phoneLink, moves: store.movesById.values, catalog: store.opponentCatalog,
                                            advisor: advisor, team: model.members)
                         screenSource.setOpponents(opponents, confirmedFast: confirmedFastMoves, store: store)

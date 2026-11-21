@@ -43,6 +43,8 @@ final class ScreenCoachSource {
     private(set) var opponentLine: String?
     /// Our Pokémon's energy as read off the buttons, each by its charged moves (see `EnergyTracker.energies`).
     @ObservationIgnored var onEnergy: (([(moves: [String], energy: Double)]) -> Void)?
+    /// HP and who's out, as the trackers see them, for the HUD coach's inputs.
+    @ObservationIgnored var onTracked: ((ShadowBattler.Tracked) -> Void)?
     /// Every revealed opponent's estimated energy (`OpponentTracker`), by the name read off the screen.
     @ObservationIgnored var onOpponentEnergy: (([OpponentTracker.Estimate]) -> Void)?
 
@@ -99,6 +101,7 @@ final class ScreenCoachSource {
                 onEnergy?(energies)
             }
             if let estimates = shadow?.opponent.estimates(at: t - startUptime) { onOpponentEnergy?(estimates) }
+            if let tracked = shadow?.tracked { onTracked?(tracked) }
         }
         reader.onOpponent = { [weak self, weak link] reading, icons, t in
             link?.receiveLocally(.opponent(name: reading.name, cp: reading.cp, icons: icons))

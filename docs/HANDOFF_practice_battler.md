@@ -122,6 +122,16 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   scoring by outcome.
 - Session 235136-HUD has no frames (replay: noFrames).
 
+## HUD coach fed from the trackers (2026-11-21, overnight — item 5)
+- `ShadowBattler.tracked` (our active by name + button moves, our HP bar, benched HP, their active + HP) →
+  `ScreenCoachSource.onTracked` → `BattleCoachModel.setTracked`: our active by charged-move overlap (nickname-proof), HP for
+  both actives and our bench in 0.05 steps (so each hit doesn't re-run the coach). Faints still come from the coach's own
+  "alive drop + new active" fallback. Replay summary: "Tracked state for the HUD coach (every 10 s)".
+- **Benched HP = the HP bar from when it was last out, else full.** The switch cards' HP read is biased low (a full
+  Blastoise read 0.34–0.66), so cards aren't used for HP at all. With that, shields 30/44 on the 11 HUD sessions (KO-only
+  rollouts, = the 1v1 call's best).
+- HP-bar misreads still happen (Marowak 7% then 51% ten seconds later in 000844).
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:
