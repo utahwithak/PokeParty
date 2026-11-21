@@ -72,18 +72,48 @@ struct ScreenCoachRow: View {
     }
 }
 
-/// The shadow battler's call right now, and its last few calls beside what you did.
+/// The shadow battler's call right now — the HUD's coaching — and its last few calls beside what you did.
+/// The call is large and tinted by what it says to do; its reason sits under it.
 struct ShadowCallCard: View {
     let source: ScreenCoachSource
 
+    /// "Throw Hydro Cannon — 58% of their HP" → the action, and why.
+    private var parts: (action: String, reason: String?) {
+        guard let intent = source.shadowIntent else { return ("Fast moves", nil) }
+        guard let range = intent.range(of: " — ") else { return (intent, nil) }
+        return (String(intent[..<range.lowerBound]), String(intent[range.upperBound...]))
+    }
+
+    private var tint: Color {
+        let action = parts.action
+        if action.hasPrefix("Throw") || action.hasPrefix("Bait") { return .orange }
+        if action.hasPrefix("Shield") { return .blue }
+        if action.hasPrefix("Don't shield") { return .teal }
+        if action.hasPrefix("Switch") || action.hasPrefix("Pick") { return .purple }
+        return .secondary
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("Bot would", systemImage: "cpu")
+        VStack(alignment: .leading, spacing: 8) {
+            Label(source.isRunning ? "Coach" : "Coach · not reading the screen", systemImage: "cpu")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            Text(source.shadowIntent ?? "Fast moves")
-                .font(.title2.bold())
-                .foregroundStyle(source.shadowIntent == nil ? .secondary : .primary)
+            if source.isRunning {
+                Text(parts.action)
+                    .font(.largeTitle.bold())
+                    .foregroundStyle(source.shadowIntent == nil ? .secondary : .primary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                if let reason = parts.reason {
+                    Text(reason)
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("Start Read Screen (below) to get calls for throws, shields and switches as you play.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
             if let line = source.opponentLine {
                 Text(line)
                     .font(.callout.monospacedDigit())
@@ -95,9 +125,11 @@ struct ShadowCallCard: View {
                     .lineLimit(2)
             }
         }
-        .padding(12)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
+        .background(tint.opacity(source.shadowIntent == nil ? 0.06 : 0.16), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(tint.opacity(0.35), lineWidth: source.shadowIntent == nil ? 0 : 1.5))
+        .animation(.easeInOut(duration: 0.15), value: source.shadowIntent)
     }
 }
 

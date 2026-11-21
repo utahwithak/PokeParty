@@ -8,7 +8,7 @@
 
 import SwiftUI
 
-/// Collapsible panel at the top of the Battle HUD: every saved team across all
+/// The Battle HUD's list column: every saved team across all
 /// leagues, active cups first, with a search box and a league filter. Picking one switches the league
 /// and loads the team, so the coach is ready for that league's battle.
 struct BattleHUDTeamPanel: View {
@@ -19,8 +19,6 @@ struct BattleHUDTeamPanel: View {
     @State private var searchText = ""
     /// `RankingFormat.id` to show, or nil for every league.
     @State private var leagueFilter: String?
-    /// Collapsed once a team is picked, to give the battle controls the room.
-    @AppStorage("battleHUDTeamPanelExpanded") private var isExpanded = true
     /// The team and league last picked here, restored on the next launch.
     @AppStorage("battleHUDLastTeamId") private var lastTeamId = ""
     @AppStorage("battleHUDLastFormatId") private var lastFormatId = ""
@@ -75,70 +73,36 @@ struct BattleHUDTeamPanel: View {
         return options
     }
 
-    /// The loaded team's name and members, shown on the collapsed header.
-    private var loadedTeam: Team? {
-        savedTeams.teams.first { $0.matches(store.format) && $0.members == model.members }
-    }
-
-    /// Open whenever no team is loaded, so there's always something to pick.
-    private var showsList: Bool { isExpanded || model.members.isEmpty }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .rotationEffect(.degrees(showsList ? 90 : 0))
-                        .foregroundStyle(.secondary)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(loadedTeam?.name ?? "Team").font(.headline)
-                        if !showsList {
-                            Text(model.members.isEmpty
-                                 ? "Choose a team"
-                                 : model.members.map { store.name(forSpeciesId: $0.speciesId) }.joined(separator: " · "))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer()
-                    Text(showsList ? "Hide" : "Change")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if showsList {
-                HStack {
-                    TextField("Search teams or Pokémon", text: $searchText)
-                        .textFieldStyle(.roundedBorder)
-                    Picker("League", selection: $leagueFilter) {
-                        Text("All leagues").tag(String?.none)
-                        Divider()
-                        ForEach(filterOptions, id: \.id) { Text($0.title).tag(String?.some($0.id)) }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .fixedSize()
-                    .help("Show saved teams from one league")
-                }
-                teamList
-            }
+            searchRow
+            teamList
         }
         .padding(12)
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxHeight: .infinity, alignment: .top)
+        .navigationTitle("Teams")
         .onAppear(perform: restoreLastTeam)
         // Cup formats load after launch; a remembered cup team waits for them.
         .onChange(of: store.cupFormats.map(\.id)) { restoreLastTeam() }
     }
 
-    /// Saved teams grouped by league, scrolling inside a capped height so the
-    /// panel never pushes the battle controls off a short window.
+    private var searchRow: some View {
+        HStack {
+            TextField("Search teams or Pokémon", text: $searchText)
+                .textFieldStyle(.roundedBorder)
+            Picker("League", selection: $leagueFilter) {
+                Text("All leagues").tag(String?.none)
+                Divider()
+                ForEach(filterOptions, id: \.id) { Text($0.title).tag(String?.some($0.id)) }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            .help("Show saved teams from one league")
+        }
+    }
+
+    /// Saved teams grouped by league.
     private var teamList: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 4) {
@@ -175,7 +139,6 @@ struct BattleHUDTeamPanel: View {
                 }
             }
         }
-        .frame(maxHeight: 300)
     }
 
     private func groupHeader(_ group: LeagueGroup) -> some View {
@@ -385,12 +348,13 @@ struct BattleHUDDetailView: View {
     /// of the game once it's over.
     private var coachContent: some View {
         VStack(alignment: .leading, spacing: 16) {
+            // The screen-reading coach's calls. Where there's no Read Screen (iOS, App Store builds) the matchup
+            // coach's banner stands in; here it's left out — its switch calls were often wrong where these are better.
             #if os(macOS) && BETA_SCAN
-            if screenSource.isRunning {
-                ShadowCallCard(source: screenSource)
-            }
-            #endif
+            ShadowCallCard(source: screenSource)
+            #else
             CoachBanner(coach: coach)
+            #endif
             TempoCard(coach: coach)
             BattleLogSection(coach: coach, store: store, selectedId: selectedBattleId)
             BattleReviewSection(coach: coach, store: store, team: model.members, selectedId: selectedBattleId)
@@ -419,7 +383,6 @@ struct BattleHUDDetailView: View {
     private var mainPanel: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                BattleHUDTeamPanel(store: store, model: model, savedTeams: savedTeams)
                 if model.members.isEmpty {
                     noTeamGuide
                 } else {
@@ -501,7 +464,7 @@ struct BattleHUDDetailView: View {
                     .buttonStyle(.borderedProminent)
                 }
             } else {
-                Text("Choose one of your saved teams in the panel above, or build a new one.")
+                Text("Choose one of your saved teams in the list beside this, or build a new one.")
                     .font(.subheadline)
                 if let openTeamBuilder {
                     Button("Open Team Builder", action: openTeamBuilder)

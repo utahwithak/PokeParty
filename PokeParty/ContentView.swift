@@ -47,13 +47,6 @@ struct ContentView: View {
 
     private static let selectionDefaultsKey = "PokeParty.selectedTab"
 
-    /// The Battle HUD has no list column — its team picker lives in a panel in
-    /// the detail — so it gets the room back for the coach.
-    private var usesContentColumn: Bool {
-        if case .battleHUD = selection ?? .format(.great), entitlements.isUnlocked { return false }
-        return true
-    }
-
     var body: some View {
         splitView
         #if os(iOS)
@@ -110,32 +103,20 @@ struct ContentView: View {
         }
     }
 
-    @ViewBuilder
+    /// Sidebar, list column (the Battle HUD's is its teams) and detail; the sidebar toggle hides the columns.
     private var splitView: some View {
-        if usesContentColumn {
-            NavigationSplitView(preferredCompactColumn: $compactColumn) {
-                sidebar
-            } content: {
-                content
-                    .navigationSplitViewColumnWidth(min: 280, ideal: 340)
-            } detail: {
-                detail
-                    #if os(macOS)
-                    .frame(minWidth: 584)
-                    #endif
-            }
-            .navigationSplitViewStyle(.balanced)
-        } else {
-            NavigationSplitView(preferredCompactColumn: $compactColumn) {
-                sidebar
-            } detail: {
-                detail
-                    #if os(macOS)
-                    .frame(minWidth: 584)
-                    #endif
-            }
-            .navigationSplitViewStyle(.balanced)
+        NavigationSplitView(preferredCompactColumn: $compactColumn) {
+            sidebar
+        } content: {
+            content
+                .navigationSplitViewColumnWidth(min: 280, ideal: 340)
+        } detail: {
+            detail
+                #if os(macOS)
+                .frame(minWidth: 584)
+                #endif
         }
+        .navigationSplitViewStyle(.balanced)
     }
 
     private var sidebar: some View {
@@ -188,8 +169,11 @@ struct ContentView: View {
                 PaywallView()
             }
         case .battleHUD:
-            // Unlocked, the HUD has no list column (see `usesContentColumn`).
-            PaywallView()
+            if entitlements.isUnlocked {
+                BattleHUDTeamPanel(store: store, model: teamBuilder, savedTeams: savedTeams)
+            } else {
+                PaywallView()
+            }
         case .battleLog:
             if entitlements.isUnlocked {
                 BattleLogListPane(history: battleHistory, store: store, selectedId: $selectedLogBattleId,
