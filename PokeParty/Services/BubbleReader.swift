@@ -30,6 +30,10 @@ nonisolated enum BubbleReader {
     static let minFill = 0.3
     /// Longest side over shortest: a glyph is roughly square, the trail isn't.
     static let maxAspect = 2.6
+    /// An icon pixel: every channel at least this bright, and channels within this of each other. (Looser
+    /// thresholds catch more of the water drop's blue-grey shading but more glows too: no better on the recordings.)
+    static let minWhite = 215
+    static let maxTint = 40
     /// Where bubbles fly: below the header, above the buttons' row.
     static let band = 0.25...0.9
 
@@ -53,7 +57,7 @@ nonisolated enum BubbleReader {
                 let o = gy * step * rowBytes + gx * step * 4
                 let b = bytes[o], g = bytes[o + 1], r = bytes[o + 2]
                 let lo = min(r, g, b), hi = max(r, g, b)
-                white[gy * gw + gx] = lo >= 215 && hi - lo <= 40
+                white[gy * gw + gx] = Int(lo) >= BubbleReader.minWhite && Int(hi) - Int(lo) <= BubbleReader.maxTint
             }
         }
 
@@ -77,6 +81,9 @@ nonisolated enum BubbleReader {
             }
             let bw = Double(maxX - minX + 1), bh = Double(maxY - minY + 1)
             let sizeW = bw / Double(gw), sizeH = bh * Double(h) / Double(w) / Double(gh)
+            // Not the rating text (NICE! / GREAT! / EXCELLENT!, centred at y ≈ 0.30), whose letters are icon-sized.
+            let cx = (Double(minX + maxX) / 2 + 0.5) / Double(gw), cy = (Double(minY + maxY) / 2 + 0.5) / Double(gh)
+            guard !(cy > 0.26 && cy < 0.34 && cx > 0.3 && cx < 0.7) else { continue }
             guard iconSize.contains(sizeW), iconSize.contains(sizeH),
                   max(bw, bh) / min(bw, bh) <= maxAspect,
                   Double(count) / (bw * bh) >= minFill else { continue }

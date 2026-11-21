@@ -204,33 +204,6 @@ extension ScreenScanner {
         return try await postTimed(at: point, start: start, speed: speed)
     }
 
-    /// Holds the mouse down and drags round `path` (fractions of the session's window, repeated as a loop)
-    /// until `shouldStop` says so or `maxDuration` passes — the practice battler's charge-up minigame, which
-    /// is one long stroke (a human's lasts 5–6.5 s). Uses the window found by `beginInputSession`.
-    func strokeInSession(path: [CGPoint], step: Duration = .milliseconds(16), maxDuration: Duration,
-                         shouldStop: @Sendable () -> Bool) async throws {
-        guard let target = inputTarget, !path.isEmpty else { throw BetaScanError.noInputSession }
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid {
-            _ = try await raiseMirroringIfNeeded()
-        }
-        guard let frame = Self.liveFrame(ofWindow: target.windowID) else { throw ScanError.windowNotFound }
-        func place(_ p: CGPoint) -> CGPoint { CGPoint(x: frame.minX + frame.width * p.x, y: frame.minY + frame.height * p.y) }
-        let clock = ContinuousClock(), end = clock.now + maxDuration
-        try await withDetachedCursor { post in
-            try post(.mouseMoved, place(path[0]))
-            try await Task.sleep(for: .milliseconds(10))
-            try post(.leftMouseDown, place(path[0]))
-            var i = 1, last = path[0]
-            while clock.now < end, !shouldStop(), !Task.isCancelled {
-                last = path[i % path.count]
-                try post(.leftMouseDragged, place(last))
-                i += 1
-                try await Task.sleep(for: step)
-            }
-            try post(.leftMouseUp, place(last))
-        }
-    }
-
     /// One point of a recorded gesture: when (seconds from its start), where (fractions of the session's
     /// window) and whether the finger is down there (false: lifted).
     struct GesturePoint: Sendable {
@@ -240,31 +213,34 @@ extension ScreenScanner {
         var down: Bool
     }
 
-    /// Plays `points` back on their own timing (a human's recorded charge-up gesture, lifts and all) until
-    /// `shouldStop` says so or it runs out. Uses the window found by `beginInputSession`.
-    func gestureInSession(_ points: [GesturePoint], shouldStop: @Sendable () -> Bool) async throws {
-        guard let target = inputTarget, !points.isEmpty else { throw BetaScanError.noInputSession }
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid {
+    /// Holds the mouse down for up to `maxDuration` and each `step` moves it toward `target(cursor)` (fractions of
+    /// the session's window) — a bubble to swipe through — or, when that's nil, toward `base(elapsed)` (a
+    /// recorded gesture or a circle). Moves at most `maxStep` of the window per step, a human swipe's speed.
+    func steerInSession(maxDuration: Duration, step: Duration = .milliseconds(16), maxStep: Double = 0.025,
+                        base: @Sendable (Double) -> CGPoint, target: @Sendable (CGPoint) -> CGPoint?,
+                        shouldStop: @Sendable () -> Bool) async throws {
+        guard let session = inputTarget else { throw BetaScanError.noInputSession }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != session.pid {
             _ = try await raiseMirroringIfNeeded()
         }
-        guard let frame = Self.liveFrame(ofWindow: target.windowID) else { throw ScanError.windowNotFound }
-        func place(_ p: GesturePoint) -> CGPoint { CGPoint(x: frame.minX + frame.width * p.x, y: frame.minY + frame.height * p.y) }
-        let clock = ContinuousClock(), begin = clock.now
+        guard let frame = Self.liveFrame(ofWindow: session.windowID) else { throw ScanError.windowNotFound }
+        func place(_ p: CGPoint) -> CGPoint { CGPoint(x: frame.minX + frame.width * p.x, y: frame.minY + frame.height * p.y) }
+        let clock = ContinuousClock(), begin = clock.now, end = begin + maxDuration
         try await withDetachedCursor { post in
-            var pressed = false, last = place(points[0])
-            for p in points {
-                if shouldStop() || Task.isCancelled { break }
-                let due = begin + .milliseconds(Int(p.t * 1000))
-                if due > clock.now { try await Task.sleep(until: due, clock: clock) }
-                last = place(p)
-                if p.down {
-                    if pressed { try post(.leftMouseDragged, last) } else { try post(.mouseMoved, last); try post(.leftMouseDown, last); pressed = true }
-                } else if pressed {
-                    try post(.leftMouseUp, last)
-                    pressed = false
-                }
+            var cursor = base(0)
+            try post(.mouseMoved, place(cursor))
+            try await Task.sleep(for: .milliseconds(10))
+            try post(.leftMouseDown, place(cursor))
+            while clock.now < end, !shouldStop(), !Task.isCancelled {
+                let since = (clock.now - begin).components
+                let elapsed = Double(since.seconds) + Double(since.attoseconds) / 1e18
+                let goal = target(cursor) ?? base(elapsed)
+                let dx = goal.x - cursor.x, dy = goal.y - cursor.y, d = hypot(dx, dy)
+                cursor = d <= maxStep ? goal : CGPoint(x: cursor.x + dx / d * maxStep, y: cursor.y + dy / d * maxStep)
+                try post(.leftMouseDragged, place(cursor))
+                try await Task.sleep(for: step)
             }
-            if pressed { try post(.leftMouseUp, last) }
+            try post(.leftMouseUp, place(cursor))
         }
     }
 

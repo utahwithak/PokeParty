@@ -60,8 +60,18 @@ nonisolated final class ShadowReader: @unchecked Sendable {
             if let rect { lock.withLock { screen = (rect, CGSize(width: frame.width, height: frame.height)) } }
             let cropped = rect.flatMap { frame.cropping(to: $0) } ?? frame
             guard let buffer = BattleFrameReader.pixelBuffer(from: cropped) else { return }
-            reader.process(buffer, now: ProcessInfo.processInfo.systemUptime)
+            let now = ProcessInfo.processInfo.systemUptime
+            reader.process(buffer, now: now)
+            // During the charge-up minigame: the bubbles, for the driver's stroke to steer at.
+            if let onBubbles = lock.withLock({ bubbleSink }) { onBubbles(BubbleReader.read(buffer), now) }
         }
+    }
+
+    /// Called on the reader's queue with each frame's bubbles (screen fractions) while set; nil: not read.
+    private var bubbleSink: (@Sendable ([Bubble], TimeInterval) -> Void)?
+
+    func readBubbles(_ sink: (@Sendable ([Bubble], TimeInterval) -> Void)?) {
+        lock.withLock { bubbleSink = sink }
     }
 
     /// A point on the phone's screen (fractions), as fractions of the window — where to tap (nil until a frame

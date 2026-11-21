@@ -36,6 +36,7 @@ for c in clicks {
     }
 }
 var hits = 0, total = 0, chanceHits = 0
+var history: [[Bubble]] = []
 var rng = SystemRandomNumberGenerator()
 func passes(_ stroke: [(t: Double, x: Double, y: Double)], _ x: Double, _ y: Double, from t: Double) -> Bool {
     stroke.contains { $0.t >= t && $0.t <= t + 0.6 && hypot($0.x - x, ($0.y - y) * rect.height / rect.width) <= 0.08 }
@@ -44,12 +45,22 @@ for e in entries {
     let inStroke = strokes.first { $0.first!.t <= e.t && $0.last!.t >= e.t }
     if let range { guard range.contains(e.t) else { continue } } else if inStroke == nil && !strokes.isEmpty { continue }
     guard let img = load(e.file), let crop = img.cropping(to: rect), let pb = BattleFrameReader.pixelBuffer(from: crop) else { continue }
-    let found = BubbleReader.read(pb)
+    var found = BubbleReader.read(pb)
+    // Blobs that don't move between frames (as `BubbleTracker` drops them).
+    // Static: a blob within 0.025 of it in 3 of the last 5 frames (white patches on the Pokémon, arena lines).
+    let raw = found
+    if ProcessInfo.processInfo.environment["NO_STATIC"] == nil {
+        found = found.filter { b in history.filter { frame in frame.contains { hypot($0.x - b.x, $0.y - b.y) < 0.025 } }.count < 3 }
+    }
+    history.append(raw)
+    if history.count > 5 { history.removeFirst() }
     if range != nil || strokes.isEmpty {
         if !found.isEmpty { print(String(format: "%7.2f ", e.t) + found.map { String(format: "(%.2f,%.2f %.3f)", $0.x, $0.y, $0.size) }.joined(separator: " ")) }
     }
     if let stroke = inStroke {
-        for b in found {
+        // Not the trail head / touch ring at the finger: where the stroke is now.
+        let finger = stroke.min { abs($0.t - e.t) < abs($1.t - e.t) }!
+        for b in found where hypot(b.x - finger.x, (b.y - finger.y) * rect.height / rect.width) > 0.12 {
             total += 1
             if passes(stroke, b.x, b.y, from: e.t) { hits += 1 }
             if passes(stroke, Double.random(in: 0.1...0.9, using: &rng), Double.random(in: 0.3...0.85, using: &rng), from: e.t) { chanceHits += 1 }

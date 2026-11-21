@@ -207,6 +207,18 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   the cheap one's energy ≥ 2 fast moves, +30% if they came in < 12 s ago (snipe), ≤ 90%; shield if the shield-worthy odds
   ≥ 50%. 3v3 rollouts with no clear difference no longer decide (tie ⇒ 1v1 call). Shields 43/60 on 15 HUD sessions.
 
+## Minigame: steering at the bubbles (2026-11-21) — built, not run live
+- User: water missed bubbles with the recorded gesture too (bubbles vary per throw), so the stroke now **steers**:
+  `ShadowReader.readBubbles` runs `BubbleReader` on each frame during the stroke; `BubbleTracker` drops white patches
+  that don't move (3 of the last 5 frames within 0.025) and our own finger (trail head / touch ring within 0.08 of the
+  cursor), leads each bubble 0.25 s along its motion; `ScreenScanner.steerInSession` holds the mouse down and each 16 ms
+  moves ≤ 0.025 of the window toward the nearest target, or toward the recorded gesture / circle when none.
+  `strokeInSession` / `gestureInSession` removed. Rating text (y 0.26–0.34, x 0.3–0.7) is excluded in the reader.
+- Offline (`bin/bubbles`, now scoring only detections away from the human's finger): water 40% of detections on the
+  human's next-0.6 s path vs 15% random (real signal); fighting 37% vs 31%; Lapras/Blastoise 013333 17% vs 20% (noise).
+  Looser white thresholds didn't help. Next: judge on the user's new driving recordings (did the bot reach EXCELLENT?
+  "NICE/GREAT/EXCELLENT" per throw is in readings), and a stronger detector (the discs' rims, colour per type).
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

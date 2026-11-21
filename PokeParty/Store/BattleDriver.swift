@@ -9,8 +9,11 @@
 //  scanner's input session — one action at a time:
 //    fast moves   a tap on open field every `fastMoveInterval`
 //    a throw      a tap on the ready button, then the charge-up minigame: one
-//                 long circling stroke until "EXCELLENT!" or the move's banner
-//                 shows, or `minigameLimit` passes. If they threw at the same
+//                 held stroke that steers at the bubbles seen on screen
+//                 (`BubbleReader` → `BubbleTracker`), following the human's
+//                 recorded gesture for the move's type (or a circle) when none
+//                 are seen, until "EXCELLENT!" or the move's banner shows, or
+//                 `minigameLimit` passes. If they threw at the same
 //                 moment and won the priority tie (CMP), their move comes first:
 //                 the stroke stops for their shield prompt, which is answered,
 //                 and starts again once it's gone — ours follows theirs
@@ -190,20 +193,32 @@ final class BattleDriver {
                     reader.windowPoint(screenX: p.x, y: p.y).map { ScreenScanner.GesturePoint(t: p.t - shift, x: $0.x, y: $0.y, down: p.down) }
                 }
             }
+        // Steering: chase the bubbles seen on screen; with none, follow the recorded gesture (or the circle).
+        let tracker = BubbleTracker()
+        reader.readBubbles { bubbles, t in
+            tracker.update(bubbles.compactMap { b in reader.windowPoint(screenX: b.x, y: b.y).map { CGPoint(x: $0.x, y: $0.y) } }, at: t)
+        }
+        let circle = Self.strokePath(reader: reader)
+        let path = (gesture ?? []).filter(\.down)
+        let base: @Sendable (Double) -> CGPoint = { elapsed in
+            // The gesture's point at this time (it starts after the human's wait for "Get Ready!"), then the circle.
+            if let last = path.last, elapsed <= last.t, let p = path.last(where: { $0.t <= elapsed }) ?? path.first {
+                return CGPoint(x: p.x, y: p.y)
+            }
+            if !circle.isEmpty { return circle[Int(elapsed / 0.016) % circle.count] }
+            return CGPoint(x: 0.5, y: 0.6)
+        }
         Task { [weak self] in
             do {
-                if let gesture, !gesture.isEmpty {
-                    try await scanner.gestureInSession(gesture) { flag.isSet }
-                } else {
-                    try await Task.sleep(for: delay)
-                }
+                try await Task.sleep(for: delay)
                 if !flag.isSet {
-                    let path = Self.strokePath(reader: reader)
-                    try await scanner.strokeInSession(path: path, maxDuration: Self.minigameLimit) { flag.isSet }
+                    try await scanner.steerInSession(maxDuration: Self.minigameLimit, base: base,
+                                                     target: { tracker.target(near: $0) }, shouldStop: { flag.isSet })
                 }
             } catch {
                 self?.stop(reason: "input failed: \(error.localizedDescription)")
             }
+            reader.readBubbles(nil)
             self?.stroking = false
             self?.busy = false
         }
@@ -229,6 +244,50 @@ final class BattleDriver {
         }
     }
 
+}
+
+/// The minigame's bubbles as the stroke should see them (window fractions): the reader's detections minus white
+/// patches that don't move (3 of the last 5 frames within 0.025) and our own finger (the trail head and touch
+/// ring follow the cursor) — each led by `lead` along its motion, since a frame is ~0.1 s old when read and a
+/// move takes ~0.14 s to show.
+nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lock`
+    static let lead: TimeInterval = 0.25
+    static let fingerRadius = 0.08
+    /// A target older than this is dropped (the bubble popped or flew off).
+    static let maxAge: TimeInterval = 0.3
+
+    private let lock = NSLock()
+    private var history: [[CGPoint]] = []
+    private var previous: (points: [CGPoint], t: TimeInterval)?
+    private var targets: [(point: CGPoint, t: TimeInterval)] = []
+
+    func update(_ points: [CGPoint], at t: TimeInterval) {
+        lock.withLock {
+            let moving = points.filter { p in
+                history.filter { frame in frame.contains { hypot($0.x - p.x, $0.y - p.y) < 0.025 } }.count < 3
+            }
+            history.append(points)
+            if history.count > 5 { history.removeFirst() }
+            targets = moving.map { p in
+                // Lead it along its motion since the last frame, when it can be matched.
+                guard let prev = previous, t - prev.t > 0.01,
+                      let q = prev.points.min(by: { hypot($0.x - p.x, $0.y - p.y) < hypot($1.x - p.x, $1.y - p.y) }),
+                      hypot(q.x - p.x, q.y - p.y) < 0.15 else { return (p, t) }
+                let k = Self.lead / (t - prev.t)
+                return (CGPoint(x: p.x + (p.x - q.x) * k, y: p.y + (p.y - q.y) * k), t)
+            }
+            previous = (moving, t)
+        }
+    }
+
+    /// The nearest live target to the cursor that isn't the finger itself.
+    func target(near cursor: CGPoint) -> CGPoint? {
+        lock.withLock {
+            let now = ProcessInfo.processInfo.systemUptime
+            return targets.filter { now - $0.t <= Self.maxAge && hypot($0.point.x - cursor.x, $0.point.y - cursor.y) > Self.fingerRadius }
+                .min { hypot($0.point.x - cursor.x, $0.point.y - cursor.y) < hypot($1.point.x - cursor.x, $1.point.y - cursor.y) }?.point
+        }
+    }
 }
 
 /// The human's charge-up gestures, one per move type (Resources/minigame_strokes.json, extracted from the
