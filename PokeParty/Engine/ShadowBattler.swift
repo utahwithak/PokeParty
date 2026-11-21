@@ -80,6 +80,7 @@ nonisolated struct ShadowBattler: Sendable {
     /// The Pokémon out when the forced prompt came up (the one that fainted).
     private var fainted: String?
     private var myAlive: Int?
+    private var opponentAlive: Int?
     /// The slots that were ready on the last update, for when the buttons have just gone.
     private var readyAtHide: Set<Int> = []
     /// The energy on the last update while the buttons showed (nil when only a floor was known).
@@ -175,6 +176,29 @@ nonisolated struct ShadowBattler: Sendable {
         /// HP as a share of the bar (nil: not read).
         var myHP: Double?
         var opponentHP: Double?
+
+        // The rest of both teams, for 3v3 rollouts.
+        /// Our party by party index (names as read; nil: not known), which have fainted, and the bench's
+        /// HP from the switch cards by party index.
+        var myRoster: [String?] = []
+        var myFainted: Set<Int> = []
+        var myBenchHP: [Int: Double] = [:]
+        /// Energy banked per Pokémon, each known by its charged moves (`EnergyTracker.energies`).
+        var myEnergies: [(moves: [String], energy: Double)] = []
+        /// Opponents revealed so far, in order, and how many they have left.
+        var opponents: [OpponentState] = []
+        var opponentActive: Int?
+        var opponentAlive: Int?
+    }
+
+    /// One revealed opponent as the trackers see it.
+    struct OpponentState: Sendable {
+        var name: String
+        /// Expected energy now, believed fast move, charged moves seen, last HP seen (nil: assume full).
+        var energy: Double
+        var fastMove: String?
+        var seenMoves: [String]
+        var hp: Double?
     }
 
     struct ShieldAdvice: Equatable, Sendable {
@@ -200,9 +224,18 @@ nonisolated struct ShadowBattler: Sendable {
     static let throwAdviceInterval: TimeInterval = 0.25
     /// The advice for the throw it was asked about (the tracker's index), so it's worked out once.
     private var shieldAdvice: (throwIndex: Int, advice: ShieldAdvice)?
+    /// Ask the host for 3v3 shield rollouts at each throw (`takeRolloutRequest` / `refineShield`).
+    var wantsShieldRollouts = false
+    /// A throw at us the host should roll out: its index in `shields.throwsAtUs`, and the state then.
+    private var rolloutRequest: (throwIndex: Int, situation: Situation)?
+    /// Rollout advice per throw, which beats the quick advisor's.
+    private var rolledShield: [Int: ShieldAdvice] = [:]
+    /// The last HP seen on each opponent (by name), kept while it's benched.
+    private var opponentLastHP: [String: Double] = [:]
 
     /// Shield or not, and why. Without an advisor (or with no team to go on): shield while shields last.
     func decideShield() -> ShieldAdvice {
+        if let rolled = rolledShield[shields.throwsAtUs.count - 1] { return rolled }
         if let shieldAdvice, shieldAdvice.throwIndex == shields.throwsAtUs.count - 1 { return shieldAdvice.advice }
         let left = shields.myShields ?? 0
         return ShieldAdvice(shield: left > 0, reason: left > 0 ? "shields left" : "no shields left")
@@ -216,11 +249,27 @@ nonisolated struct ShadowBattler: Sendable {
         }
     }
 
+    /// The throw at us the host should roll out (once per throw), if any.
+    mutating func takeRolloutRequest() -> (throwIndex: Int, situation: Situation)? {
+        defer { rolloutRequest = nil }
+        return rolloutRequest
+    }
+
+    /// The host's 3v3 rollout advice for throw `throwIndex`: it replaces the quick call, and an open shield
+    /// call for that throw takes it.
+    mutating func refineShield(_ advice: ShieldAdvice, throwIndex: Int) {
+        rolledShield[throwIndex] = advice
+        if let call = shieldCall, call.throwIndex == throwIndex, calls[call.index].human == nil {
+            calls[call.index].intended = advice.shield ? "shield" : "not shield"
+            calls[call.index].reason = advice.reason
+        }
+    }
+
     private func situation(opponentEnergy: Double?, at t: TimeInterval?) -> Situation {
         let them = opponent.active.map { opponent.pokemon[$0] }
         let ready = energy.moves.filter { energy.isReady($0.slot) }
         let readyCost = ready.compactMap(\.cost).max().map(Double.init)
-        return Situation(
+        var s = Situation(
             opponent: them?.name ?? "", opponentEnergy: opponentEnergy,
             opponentCooldown: t.flatMap { opponent.fastMoveRemaining(at: $0) },
             myEnergy: [energy.energy, readyCost].compactMap { $0 }.max(), myReady: ready.map(\.name),
@@ -228,6 +277,20 @@ nonisolated struct ShadowBattler: Sendable {
             myName: switches.activeName, myMoves: (energy.moves.isEmpty ? energy.lastMoves : energy.moves).map(\.name),
             myShields: shields.myShields, opponentShields: shields.opponentShields,
             myHP: hp.mine.level, opponentHP: hp.theirs.level)
+        s.myRoster = switches.roster
+        s.myFainted = switches.fainted
+        s.myBenchHP = Dictionary(switches.bench.compactMap { slot in slot.hp.map { (slot.partyIndex, $0) } }, uniquingKeysWith: { a, _ in a })
+        s.myEnergies = energy.energies
+        let at = t ?? 0
+        s.opponents = opponent.pokemon.indices.map { i in
+            let estimate = opponent.estimate(for: i, at: at)
+            let p = opponent.pokemon[i]
+            return OpponentState(name: p.name, energy: estimate.energy, fastMove: p.ranked.first?.move.name,
+                                 seenMoves: p.seenMoves, hp: i == opponent.active ? hp.theirs.level : opponentLastHP[p.name])
+        }
+        s.opponentActive = opponent.active
+        s.opponentAlive = opponentAlive
+        return s
     }
 
     /// The throw advice, worked out again every `throwAdviceInterval` while a move is ready.
@@ -277,13 +340,20 @@ nonisolated struct ShadowBattler: Sendable {
             hp = HPTracker()
             dropsSeen = 0
             throwsSeen = 0
+            rolledShield = [:]
+            opponentLastHP = [:]
         }
         opponent.setRunning(!energy.moves.isEmpty, at: t)
         if shields.throwsAtUs.count < throwsSeen { throwsSeen = 0 }
         while throwsSeen < shields.throwsAtUs.count {
             opponent.opponentThrew(at: shields.throwsAtUs[throwsSeen].start)
+            if wantsShieldRollouts {
+                rolloutRequest = (throwsSeen, situation(opponentEnergy: opponent.energyBeforeLastThrow(), at: t))
+            }
             throwsSeen += 1
         }
+        if let alive = s.opponentAlive { opponentAlive = alive }
+        if let level = hp.theirs.level, let a = opponent.active { opponentLastHP[opponent.pokemon[a].name] = level }
         for line in s.screenText ?? [] {
             guard let range = line.text.range(of: " used ", options: .caseInsensitive) else { continue }
             opponent.moveBanner(user: String(line.text[..<range.lowerBound]),

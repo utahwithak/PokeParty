@@ -100,7 +100,30 @@ if !CommandLine.arguments.contains("--no-advisor"), let gm = try? JSONDecoder().
         return (b, species.speciesName)
     }
     if !team.isEmpty {
-        advisor = BattleAdvisor(team: team, pokemon: gm.pokemon, rankings: rankings, moves: gm.moves, cpCap: cap)
+        // The rollouts' meta: the top 40 ranked (as `TeamFinderModel.buildPool`, which is app-side), and the
+        // learned policies from the repo (no app bundle here). --no-rollouts: the quick shield calls only.
+        var pool: [TeamFinder.Candidate] = []
+        if !CommandLine.arguments.contains("--no-rollouts") {
+            for entry in rankings where pool.count < 40 {
+                guard entry.moveset.count >= 2,
+                      let r = Pokemon.resolve(speciesId: entry.speciesId, pokemonById: pokemonById) else { continue }
+                let combatant = MatchupSimulator.Combatant(species: r.species, shadow: r.shadow, fastMoveId: entry.moveset[0],
+                                                           chargedMoveIds: Array(entry.moveset[1...].prefix(3)))
+                guard let stats = entry.stats.map({ BattlePokemon.Stats(atk: $0.atk, def: $0.def, hp: Int($0.hp)) })
+                        ?? MatchupSimulator.optimalStats(for: combatant, cpCap: cap) else { continue }
+                let member = TeamMember(speciesId: r.species.speciesId, fastMoveId: combatant.fastMoveId,
+                                        chargedMoveIds: combatant.chargedMoveIds, shadow: r.shadow)
+                pool.append(.init(member: member, speciesName: r.species.speciesName, types: r.species.types.filter { $0 != "none" },
+                                  shadow: r.shadow, familyId: r.species.family?.id, dex: r.species.dex, combatant: combatant,
+                                  stats: stats, isMegaEvolution: r.species.isMegaEvolution,
+                                  switchesScore: entry.switchesScore, closerScore: entry.closerScore))
+            }
+        }
+        let nets = (shield: try? ShieldPolicyNet(contentsOf: resources.appending(path: "shield_policy.json")),
+                    switch: try? SwitchPolicyNet(contentsOf: resources.appending(path: "switch_policy.json")),
+                    farm: try? FarmPolicyNet(contentsOf: resources.appending(path: "farm_policy.json")))
+        advisor = BattleAdvisor(team: team, pokemon: gm.pokemon, rankings: rankings, moves: gm.moves, cpCap: cap,
+                                pool: pool, nets: nets)
         print("Shield advisor team: " + team.map { "\($0.speciesName) (\($0.battler.chargedMoves.map(\.name).joined(separator: ", ")))" }.joined(separator: "; "))
     }
 }

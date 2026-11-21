@@ -139,6 +139,10 @@ nonisolated struct ThreeVThreeBattle {
     /// them, the active one's and benched ones' alike (energy stays while benched). Unlisted start at 0.
     var startingEnergyA: [Int: Int] = [:]
     var startingEnergyB: [Int: Int] = [:]
+    /// Stat stages ([attack, defence], −4…4) each Pokémon starts with, by team index — a live battle's
+    /// boosts (Power-Up Punch) or drops. Unlisted start at [0, 0].
+    var startingStatBuffsA: [Int: [Int]] = [:]
+    var startingStatBuffsB: [Int: [Int]] = [:]
 
     /// Team A begins with its switch timer already running, so it can't swap out
     /// of `leadA` at turn 0. The live coach sets it: its "stay" option means
@@ -248,6 +252,8 @@ nonisolated struct ThreeVThreeBattle {
         }
         for (i, energy) in startingEnergyA where teamA.indices.contains(i) { teamA[i].startEnergy = min(max(energy, 0), 100) }
         for (i, energy) in startingEnergyB where teamB.indices.contains(i) { teamB[i].startEnergy = min(max(energy, 0), 100) }
+        for (i, buffs) in startingStatBuffsA where teamA.indices.contains(i) && buffs.count == 2 { teamA[i].startStatBuffs = buffs }
+        for (i, buffs) in startingStatBuffsB where teamB.indices.contains(i) && buffs.count == 2 { teamB[i].startStatBuffs = buffs }
 
         var teamAShields = shieldsA
         var teamBShields = shieldsB

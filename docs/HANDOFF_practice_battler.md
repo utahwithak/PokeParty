@@ -78,6 +78,22 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
 - Replay CLI links the engine (incl. ShieldSearch); inferred teams take each Pokémon's two most-seen button moves while it
   was out (no more cross-Pokémon move mixing). Move names compare with `EnergyTracker.sameMove` ("ROCKWRECKER" = "Rock Wrecker").
 
+## 3v3 shield rollouts (2026-11-20, latest)
+- User's point: "lethal → shield" isn't a rule; letting a Pokémon faint so the next one farms down the opponent (who just
+  spent its energy) can be the better line. **`BattleAdvisor.shieldByRollout`**: at each throw at us (the "Attack incoming!"
+  banner, ~1.3 s before the offer) the HUD runs, off the main thread, for each move they could afford: the rest of the battle
+  from *shielded* vs *taken* (a KO brings in the best of our others) through `ThreeVThreeBattle` with the learned shield /
+  switch / farm policies, against `rolloutSamples` (32) opponent teams completed from the meta (`BattleCoach.completedOpponentTeam`,
+  pool = top-40 ranked); same sampled teams for every option; blended score as `BattleCoach.Option`; shield if ≥ `rolloutMargin`
+  (0.03, a guess) better. Reasons like "take the KO, Lapras comes in: Rage Fist 90 vs 92". Replaces the quick 1v1 call when it
+  lands (`ShadowBattler.takeRolloutRequest` / `refineShield`); the replay runs it inline (~5 s per session).
+  `ThreeVThreeBattle.startingStatBuffsA/B` added so a boost carries into the rollouts. Fainted benched opponents (bar last seen
+  empty) are left out. `--no-rollouts` for the 1v1 version.
+- Agreement with the human: HUD sessions 11/18 (same as the 1v1 hybrid), all 21 sessions 25/58 (1v1 hybrid 31/58, always 29/58;
+  old sessions have inferred teams and are GL NPC battles). Sensitive to state errors (a fainted opponent left in at 1 HP
+  flipped a call from 88-vs-8 to 9-vs-27). The CLI loads the policy nets from Resources (no app bundle).
+- Next for shields: score by outcomes, not agreement (did the line the bot wanted win?); `rolloutMargin`/samples untuned.
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

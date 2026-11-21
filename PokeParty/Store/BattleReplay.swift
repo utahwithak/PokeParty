@@ -247,6 +247,12 @@ nonisolated enum BattleReplay {
         var switches = SwitchCheck(), shields = ShieldCheck(), energy = EnergyCheck(costs: chargedMoveCosts)
         var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
         if let advisor { shadow.use(advisor) }
+        /// The 3v3 shield rollouts, run inline (the live HUD runs them in the background).
+        func rollOut() {
+            guard let advisor, let request = shadow.takeRolloutRequest(),
+                  let advice = advisor.shieldByRollout(request.situation) else { return }
+            shadow.refineShield(advice, throwIndex: request.throwIndex)
+        }
         // The taps: the recorded mouse clicks moved onto the phone's screen, or (`videoTaps`) the
         // touch rings read off the frames, as a recording made on the phone itself would only have.
         var taps: [(t: Double, x: Double, y: Double)] = clicks.map {
@@ -281,6 +287,7 @@ nonisolated enum BattleReplay {
                 }
                 if rereadHP { snapshot.hpBars = HPBarReader.read(buffer) }
                 shadow.apply(snapshot, at: t)
+                rollOut()
                 continue
             }
             guard var snapshot = line.snapshot else { continue }
@@ -306,6 +313,7 @@ nonisolated enum BattleReplay {
             energy.apply(snapshot, at: t)
             _ = energy.tracker.takeNotes()
             shadow.apply(snapshot, at: t)
+            rollOut()
         }
         switches.finish()
         energy.finish()

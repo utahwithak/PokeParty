@@ -51,6 +51,7 @@ final class ScreenCoachSource {
     private var shadow: ShadowBattler?
     private var startUptime: TimeInterval = 0
     private var writer: RecordingWriter?
+    private var advisor: BattleAdvisor?
     private let clicks = WindowClickMonitor()
 
     /// Starts reading the window into `link`. `moves` gives the charged moves' costs and powers;
@@ -69,6 +70,7 @@ final class ScreenCoachSource {
             powers: Dictionary(charged.map { (EnergyTracker.key($0.name), $0.power) }, uniquingKeysWith: { a, _ in a }),
             catalog: catalog)
         if let advisor { shadow?.use(advisor) }
+        self.advisor = advisor
         let reader = ShadowReader(deviceHub: source == .deviceHub)
         startUptime = ProcessInfo.processInfo.systemUptime
         recordedFrames = 0
@@ -89,6 +91,7 @@ final class ScreenCoachSource {
             link?.receiveLocally(.snapshot(snapshot))
             guard let self else { return }
             shadow?.apply(snapshot, at: t - startUptime)
+            rollOutShield()
             publish()
             if snapshot.chargedButtons != nil || snapshot.chargedMoves != nil, let energies = shadow?.energy.energies {
                 onEnergy?(energies)
@@ -133,6 +136,18 @@ final class ScreenCoachSource {
     func stop() {
         task?.cancel()
         task = nil
+    }
+
+    /// A throw at us: the 3v3 shield rollouts run in the background (well under the ~1.3 s before the
+    /// offer shows) and replace the quick call when they land.
+    private func rollOutShield() {
+        guard let advisor, let request = shadow?.takeRolloutRequest() else { return }
+        Task { [weak self] in
+            let advice = await Task.detached(priority: .userInitiated) { advisor.shieldByRollout(request.situation) }.value
+            guard let self, let advice else { return }
+            shadow?.refineShield(advice, throwIndex: request.throwIndex)
+            publish()
+        }
     }
 
     // MARK: - Recording

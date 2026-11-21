@@ -326,9 +326,9 @@ final class BattleRecorderModel {
             let result = await Task.detached(priority: .userInitiated) {
                 Result {
                     try BattleReplay.run(folder, chargedMoveCosts: costs, chargedMovePowers: powers, catalog: catalog) { frame in
-                        Task { @MainActor [weak self] in
-                            self?.replayFrame = frame
-                            self?.replayProgress = frame.progress
+                        Task { @MainActor in
+                            self.replayFrame = frame
+                            self.replayProgress = frame.progress
                         }
                     }
                 }

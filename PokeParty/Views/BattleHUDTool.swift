@@ -406,8 +406,11 @@ struct BattleHUDDetailView: View {
             MatchupSimulator.makeBattlePokemon(c, stats: stats, movesById: store.movesById, shields: 2)
                 .map { (battler: $0, speciesName: c.species.speciesName) }
         }
+        // The meta the shield rollouts fill unrevealed opponents from, as the coach's.
+        let pool = TeamFinderModel.buildPool(entries: store.entries, poolSize: 40, cpCap: store.format.cp,
+                                             pokemonById: store.pokemonById)
         return BattleAdvisor(team: team, pokemon: store.allPokemon, rankings: store.entries,
-                             moves: Array(store.movesById.values), cpCap: store.format.cp)
+                             moves: Array(store.movesById.values), cpCap: store.format.cp, pool: pool)
     }
     #endif
 

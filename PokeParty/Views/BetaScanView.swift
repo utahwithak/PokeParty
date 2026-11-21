@@ -281,16 +281,17 @@ extension ScreenScanner {
 
     /// A window's frame as Accessibility reports it.
     private static func axFrame(of element: AXUIElement) -> CGRect? {
-        func value<T>(_ attribute: String, _ type: AXValueType, _ empty: T) -> T? {
+        func value(_ attribute: String) -> AXValue? {
             var ref: CFTypeRef?
             guard AXUIElementCopyAttributeValue(element, attribute as CFString, &ref) == .success,
                   let ref, CFGetTypeID(ref) == AXValueGetTypeID() else { return nil }
-            var result = empty
             // The type ID check above makes this cast safe.
-            return AXValueGetValue(ref as! AXValue, type, &result) ? result : nil
+            return (ref as! AXValue)
         }
-        guard let origin = value("AXPosition", .cgPoint, CGPoint.zero),
-              let size = value("AXSize", .cgSize, CGSize.zero) else { return nil }
+        // Concrete types (not a generic `T`) so the pointer AXValueGetValue writes through is to plain data.
+        var origin = CGPoint.zero, size = CGSize.zero
+        guard let position = value("AXPosition"), AXValueGetValue(position, .cgPoint, &origin),
+              let extent = value("AXSize"), AXValueGetValue(extent, .cgSize, &size) else { return nil }
         return CGRect(origin: origin, size: size)
     }
 
