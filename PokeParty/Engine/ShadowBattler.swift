@@ -76,7 +76,9 @@ nonisolated struct ShadowBattler: Sendable {
     private var hiddenCharge: (index: Int, t: TimeInterval, ready: [EnergyTracker.Move], active: Int?, alive: Int?,
                                energy: Double?)?
     /// A forced-switch call whose prompt went with no tap seen: the next Pokémon in is the pick.
-    private var pickedAfter: (index: Int, t: TimeInterval, before: String?)?
+    private var pickedAfter: (index: Int, t: TimeInterval, before: String?, options: [String])?
+    /// The forced prompt's options seen while it was up (the pick has to be one of them); cleared per prompt.
+    private var lastPromptOptions: [String] = []
     /// The Pokémon out when the forced prompt came up (the one that fainted).
     private var fainted: String?
     private var myAlive: Int?
@@ -225,6 +227,8 @@ nonisolated struct ShadowBattler: Sendable {
         var opponentAlive: Int?
         /// The HUD's opponents (Opponent Check), for their exact movesets.
         var knownOpponents: [KnownOpponent] = []
+        /// The forced-switch prompt's options (names as read): exactly who's left to pick from.
+        var promptOptions: [String] = []
     }
 
     /// An opponent as the HUD's Opponent Check has it (picked, detected, or guessed from the rankings).
@@ -447,6 +451,7 @@ nonisolated struct ShadowBattler: Sendable {
         s.opponentActive = opponent.active
         s.opponentAlive = opponentAlive
         s.knownOpponents = knownOpponents
+        s.promptOptions = switches.prompt?.options.map(\.name) ?? []
         return s
     }
 
@@ -598,8 +603,14 @@ nonisolated struct ShadowBattler: Sendable {
             shieldCall = nil
         }
         // A forced pick: the next Pokémon in.
+        // Every option seen while the prompt is up (the last reads, as the panel slides away, can miss one).
+        for option in switches.prompt?.options ?? [] where !lastPromptOptions.contains(where: { Self.samePokemon($0, option.name) }) {
+            lastPromptOptions.append(option.name)
+        }
         if let pick = pickedAfter {
-            if let name = switches.activeName, !(pick.before.map { SwitchTracker.matches($0, name) } ?? false) {
+            // The next name in that's one of the options (the header shows other text mid-animation).
+            if let name = switches.activeName, !(pick.before.map { SwitchTracker.matches($0, name) } ?? false),
+               pick.options.isEmpty || pick.options.contains(where: { Self.samePokemon($0, name) }) {
                 let intended = calls[pick.index].intended.dropFirst("pick ".count)
                 close(pick.index, human: "picked \(name)", at: nil, agrees: Self.samePokemon(String(intended), name))
                 pickedAfter = nil
@@ -692,13 +703,14 @@ nonisolated struct ShadowBattler: Sendable {
             calls.append(Call(kind: .forcedSwitch, t: t, intended: "pick \(pick.name)"))
             switchCall = calls.count - 1
             fainted = switches.activeName
+            lastPromptOptions = prompt.options.map(\.name)
             if wantsSwitchAdvice {
                 pickRequest = (calls.count - 1, situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t), fainted)
             }
         } else if let i = switchCall, switches.prompt == nil {
             // Gone with no tap on an option seen: whoever comes in next was the pick (or the game's, when
             // the countdown ran out).
-            pickedAfter = (i, t, fainted)
+            pickedAfter = (i, t, fainted, lastPromptOptions)
             switchCall = nil
         }
 

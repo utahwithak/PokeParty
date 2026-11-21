@@ -269,7 +269,10 @@ nonisolated struct BattleAdvisor: Sendable {
         if let fainted, let index = c.myRoster.firstIndex(where: { $0.map { SwitchTracker.matches($0, fainted) } ?? false }) {
             c.myFainted.insert(index)
         }
-        let others = team.indices.filter { m in
+        // The prompt lists exactly who's left; the roster's faints are a fallback (without a party screen the
+        // tracker can pin a faint on the wrong slot).
+        let listed = team.indices.filter { m in c.promptOptions.contains { member(m, isNamed: $0) } }
+        let others = !listed.isEmpty ? listed : team.indices.filter { m in
             !(fainted.map { member(m, isNamed: $0) } ?? false)
                 && !c.myFainted.contains { i in c.myRoster.indices.contains(i) && c.myRoster[i].map { member(m, isNamed: $0) } == true }
         }

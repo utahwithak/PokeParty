@@ -152,6 +152,10 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
 - Agreement by result (before the reaction-time change): throws 33% in losses vs 57% in wins; shields 58% vs 72%. Suggestive
   that departing from the bot's throws goes with losing, but 10 games is far too few; keep recording with Read Screen → Record.
 - The app container's Recordings folder isn't readable from tools (sandbox): sessions have to be copied into `recordings/`.
+- Forced picks: the prompt's options (all seen while it's up — the last reads can miss one) are who's left; without a party
+  screen the tracker pinned a faint on slot 0 (230858). The human's pick is the next header name that's one of the options
+  (mid-animation text like "SPICETI" no longer counts). Stay advice within 1 s of a detected switch isn't scored (header lag).
+  Now: forced 4/10, switches 0/7.
 
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
