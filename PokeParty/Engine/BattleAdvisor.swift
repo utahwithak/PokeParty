@@ -160,19 +160,21 @@ nonisolated struct BattleAdvisor: Sendable {
 
     // MARK: - 3v3 rollouts
 
-    /// Opponent teams sampled per rollout, and how much better (blended score, see `BattleCoach.Option`)
-    /// shielding must come out to spend the shield. Both guesses.
-    static let rolloutSamples = 32
-    static let rolloutMargin = 0.03
+    /// Both teams as the trackers see them, ready for `ThreeVThreeBattle` / `BattleCoach`.
+    private struct RolloutState {
+        var mine: [BattlePokemon]
+        var myHP: [Int: Double]
+        var myEnergy: [Int: Int]
+        var myActive: Int
+        var them: BattlePokemon
+        var revealed: [BattlePokemon]
+        var theirHP: [Int: Double]
+        var theirEnergy: [Int: Int]
+        var theirActive: Int
+        var theirSize: Int
+    }
 
-    /// Shield or not, from the whole battle: for each move they may have thrown, the rest of the game is
-    /// played out from both outcomes — shielded, or taken (a KO brings in the best of our others, which may
-    /// farm their spent-energy Pokémon down) — with the learned shield / switch / farm policies, against
-    /// opponent teams completed from the meta. So "it would faint you" isn't an automatic shield: losing
-    /// the Pokémon can be the better line. Slow (tens of 3v3 battles per move): run it off the main thread.
-    /// Nil when the state can't be set up (team / opponent unknown); then the quick call stands.
-    func shieldByRollout(_ c: ShadowBattler.Situation) -> ShadowBattler.ShieldAdvice? {
-        if let left = c.myShields, left <= 0 { return .init(shield: false, reason: "no shields left") }
+    private func rolloutState(_ c: ShadowBattler.Situation) -> RolloutState? {
         guard let active = ourIndex(c), let them = theirPokemon(c) else { return nil }
 
         // Our side: who's alive, their HP and banked energy.
@@ -208,24 +210,120 @@ nonisolated struct BattleAdvisor: Sendable {
         }
         if revealed.isEmpty { revealed = [them]; theirActive = 0 }
         let theirSize = max(revealed.count, min(3, c.opponentAlive ?? 3))
+        return RolloutState(mine: mine, myHP: myHP, myEnergy: myEnergy, myActive: myActive, them: them, revealed: revealed,
+                            theirHP: theirHP, theirEnergy: theirEnergy, theirActive: theirActive, theirSize: theirSize)
+    }
 
-        // Every option faces the same sampled opponent teams.
-        // Seeded from the names (stable across runs, unlike `hashValue`), so a replay gives the same calls.
-        var seed: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in (c.opponents.map(\.name) + [c.opponent]).joined(separator: "|").utf8 { seed = (seed ^ UInt64(byte)) &* 0x0000_0100_0000_01B3 }
-        var rng = SeededGenerator(seed: seed)
-        var fields: [[BattlePokemon]] = []
-        for _ in 0..<Self.rolloutSamples {
-            guard let team = BattleCoach.completedOpponentTeam(revealed: revealed, teamSize: theirSize, pool: pool,
-                                                               movesById: moves, using: &rng) else { return nil }
-            fields.append(team)
+    /// Opponent teams sampled per rollout, and how much better (blended score, see `BattleCoach.Option`)
+    /// shielding must come out to spend the shield. Both guesses.
+    static let rolloutSamples = 32
+    static let rolloutMargin = 0.03
+    /// Rollouts decide only when a candidate move would faint us (see `shieldByRollout`).
+    static let rolloutsOnlyForKOs = true
+
+    /// A switch must score this much better (blended, 0…1) than staying: it burns the switch timer, and
+    /// rollouts are noisy. As `BattleCoach.switchMargin`.
+    static let switchMargin = 0.06
+
+    /// Stay in or switch, from 3v3 rollouts on the tracked state. A switch isn't free: while ours comes in,
+    /// theirs gets `ThreeVThreeBattle.switchTempoFastMoves` fast moves (damage on the newcomer, energy for
+    /// them), as the engine's own switches pay — `BattleCoach.advise` leaves that out, which favours
+    /// switching. Slow; run it off the main thread. Nil when the state can't be set up.
+    func switchAdvice(_ c: ShadowBattler.Situation) async -> ShadowBattler.SwitchAdvice? {
+        guard let s = rolloutState(c), s.mine.count > 1,
+              let fields = sampleFields(c, revealed: s.revealed, size: s.theirSize) else { return nil }
+        let myShields = c.myShields ?? 1, theirShields = c.opponentShields ?? 1
+        let base = Line(team: s.mine, lead: s.myActive, myHP: s.myHP, myEnergy: s.myEnergy, myShields: myShields,
+                        theirHP: s.theirHP, theirEnergy: s.theirEnergy, theirActive: s.theirActive,
+                        theirShields: theirShields, locked: true)
+        var stay = base
+        stay.locked = true
+        let stayScore = score(stay, against: fields)
+        var best: (name: String, score: Double)?
+        let tempo = ThreeVThreeBattle.switchTempoFastMoves
+        for j in s.mine.indices where j != s.myActive {
+            var line = base
+            line.lead = j
+            var incoming = s.mine[j], them = s.them
+            incoming.startHp = Self.hp(s.myHP[j], of: incoming)
+            incoming.reset(opponent: them)
+            them.reset(opponent: incoming)
+            let chip = DamageCalculator.damage(them, incoming, them.fastMove) * tempo
+            line.myHP[j] = max(0.01, Double(incoming.hp - chip) / Double(max(incoming.stats.hp, 1)))
+            line.theirEnergy[s.theirActive] = min(100, (s.theirEnergy[s.theirActive] ?? 0) + them.fastMove.energyGain * tempo)
+            let value = score(line, against: fields)
+            if value > best?.score ?? -1 { best = (s.mine[j].speciesName, value) }
         }
+        func pct(_ x: Double) -> String { "\(Int((x * 100).rounded()))" }
+        guard let best, best.score - stayScore >= Self.switchMargin else {
+            return .init(switchTo: nil, reason: "stay \(pct(stayScore))" + (best.map { " vs \($0.name) \(pct($0.score))" } ?? ""))
+        }
+        return .init(switchTo: best.name, reason: "\(best.name) \(pct(best.score)) vs stay \(pct(stayScore))")
+    }
+
+    /// The forced pick after a faint: whichever of our others plays out best from here (no switch cost —
+    /// a forced switch is free). Nil when the state can't be set up.
+    func forcedPick(_ c: ShadowBattler.Situation, fainted: String?) -> ShadowBattler.SwitchAdvice? {
+        var c = c
+        // The fainted one is out of the reckoning: mark it so `rolloutState` drops it.
+        if let fainted, let index = c.myRoster.firstIndex(where: { $0.map { SwitchTracker.matches($0, fainted) } ?? false }) {
+            c.myFainted.insert(index)
+        }
+        let others = team.indices.filter { m in
+            !(fainted.map { member(m, isNamed: $0) } ?? false)
+                && !c.myFainted.contains { i in c.myRoster.indices.contains(i) && c.myRoster[i].map { member(m, isNamed: $0) } == true }
+        }
+        guard !others.isEmpty, let them = theirPokemon(c) else { return nil }
+        var mine: [BattlePokemon] = [], myHP: [Int: Double] = [:], myEnergy: [Int: Int] = [:]
+        for m in others {
+            if let hp = benchHP(c, member: m) { myHP[mine.count] = hp }
+            if let e = energy(c, member: m) { myEnergy[mine.count] = Int(e.rounded()) }
+            mine.append(team[m].battler)
+        }
+        var revealed: [BattlePokemon] = [], theirHP: [Int: Double] = [:], theirEnergy: [Int: Int] = [:], theirActive = 0
+        for (i, o) in c.opponents.enumerated() {
+            let isActive = i == c.opponentActive
+            if !isActive, let hp = o.hp, hp < 0.02 { continue }
+            guard let p = isActive ? them : opponentPokemon(name: o.name, fastMove: o.fastMove, seenMoves: o.seenMoves,
+                                                             shields: c.opponentShields, known: c.knownOpponents) else { continue }
+            if isActive { theirActive = revealed.count }
+            if let hp = isActive ? c.opponentHP : o.hp { theirHP[revealed.count] = hp }
+            theirEnergy[revealed.count] = Int(o.energy.rounded())
+            revealed.append(p)
+        }
+        if revealed.isEmpty { revealed = [them] }
+        guard mine.count > 1 else { return .init(switchTo: mine.first?.speciesName, reason: "only one left") }
+        guard let fields = sampleFields(c, revealed: revealed, size: max(revealed.count, min(3, c.opponentAlive ?? 3))) else { return nil }
+        var scored: [(name: String, score: Double)] = []
+        for j in mine.indices {
+            let line = Line(team: mine, lead: j, myHP: myHP, myEnergy: myEnergy, myShields: c.myShields ?? 0,
+                            theirHP: theirHP, theirEnergy: theirEnergy, theirActive: theirActive, theirShields: c.opponentShields ?? 1)
+            scored.append((mine[j].speciesName, score(line, against: fields)))
+        }
+        scored.sort { $0.score > $1.score }
+        func pct(_ x: Double) -> String { "\(Int((x * 100).rounded()))" }
+        return .init(switchTo: scored[0].name, reason: scored.map { "\($0.name) \(pct($0.score))" }.joined(separator: " vs "))
+    }
+
+    /// Shield or not, from the whole battle: for each move they may have thrown, the rest of the game is
+    /// played out from both outcomes — shielded, or taken (a KO brings in the best of our others, which may
+    /// farm their spent-energy Pokémon down) — with the learned shield / switch / farm policies, against
+    /// opponent teams completed from the meta. So "it would faint you" isn't an automatic shield: losing
+    /// the Pokémon can be the better line. Slow (tens of 3v3 battles per move): run it off the main thread.
+    /// Nil when the state can't be set up (team / opponent unknown); then the quick call stands.
+    func shieldByRollout(_ c: ShadowBattler.Situation) -> ShadowBattler.ShieldAdvice? {
+        if let left = c.myShields, left <= 0 { return .init(shield: false, reason: "no shields left") }
+        guard let state = rolloutState(c) else { return nil }
+        let mine = state.mine, myHP = state.myHP, myEnergy = state.myEnergy, myActive = state.myActive
+        let them = state.them, revealed = state.revealed, theirHP = state.theirHP, theirEnergy = state.theirEnergy
+        let theirActive = state.theirActive, theirSize = state.theirSize
+
+        guard let fields = sampleFields(c, revealed: revealed, size: theirSize) else { return nil }
 
         let all = them.chargedMoves
         let affordable = c.opponentEnergy.map { energy in all.filter { Double($0.energy) <= energy + 0.5 } } ?? all
         let candidates = affordable.isEmpty ? all : affordable
         let myShields = c.myShields ?? 1, theirShields = c.opponentShields ?? 1
-        let shieldNet = nets.shield, switchNet = nets.switch, farmNet = nets.farm
 
         struct Outcome { var name: String; var shield: Double; var take: Double; var lethal: Bool; var next: String? }
         var outcomes: [Outcome] = []
@@ -251,28 +349,9 @@ nonisolated struct BattleAdvisor: Sendable {
                     default: break
                     }
                 }
-                let fields = fields, theirActive = theirActive, theirHP = theirHP
-                let startEnergyB = theirE, theirStart = theirBuffs, myStart = myBuffs
-                let scores = Self.parallelMap(fields.count) { k in
-                    var battle = ThreeVThreeBattle(
-                        teamA: team, teamB: fields[k], leadA: lead, leadB: theirActive,
-                        shieldsA: shields, shieldsB: theirShields, switchPolicy: .bestMatchup,
-                        optimalShields: false, voluntarySwitching: true, learnedShieldNet: shieldNet)
-                    battle.startingHpFractionA = hp
-                    battle.startingHpFractionB = theirHP
-                    battle.startingEnergyA = energy
-                    battle.startingEnergyB = startEnergyB
-                    battle.startingStatBuffsA = myStart
-                    battle.startingStatBuffsB = theirStart
-                    if let switchNet { battle.switchDecisionHook = { switchNet.decide($0) } }
-                    battle.applyFarmNet(farmNet)
-                    let r = battle.run()
-                    let win: Double = switch r.winner { case .teamA: 1; case .tie: 0.5; case .teamB: 0 }
-                    let size = Double(max(team.count, fields[k].count))
-                    let rating = min(max(500 + 500 * (r.hpRemainingA - r.hpRemainingB) / size, 0), 1000)
-                    return win * 0.75 + rating / 1000 * 0.25
-                }
-                return scores.reduce(0, +) / Double(max(scores.count, 1))
+                return score(Line(team: team, lead: lead, myHP: hp, myEnergy: energy, myShields: shields, myBuffs: myBuffs,
+                                  theirHP: theirHP, theirEnergy: theirE, theirActive: theirActive,
+                                  theirShields: theirShields, theirBuffs: theirBuffs), against: fields)
             }
 
             // Shielded: a chip of 1 HP, one shield fewer.
@@ -306,7 +385,9 @@ nonisolated struct BattleAdvisor: Sendable {
             }
             outcomes.append(Outcome(name: move.name, shield: shield, take: take, lethal: lethal, next: next))
         }
-        guard !outcomes.isEmpty else { return nil }
+        // Only a hit that would faint us is the rollouts' call (take the KO and farm with the next one, or
+        // not): elsewhere the quick 1v1 call matched the human far better (30/44 vs 20/44 on 11 HUD sessions).
+        guard outcomes.contains(where: \.lethal) || !Self.rolloutsOnlyForKOs else { return nil }
 
         func pct(_ x: Double) -> String { "\(Int((x * 100).rounded()))" }
         let wantShield = outcomes.filter { $0.shield - $0.take >= Self.rolloutMargin }
@@ -325,6 +406,66 @@ nonisolated struct BattleAdvisor: Sendable {
             return .init(shield: true, reason: "3v3, a KO worth shielding: \(detail)")
         }
         return .init(shield: false, reason: "3v3, likely the lighter one: \(detail)")
+    }
+
+    /// The opponent teams every option is played against (the same ones for each, so the gap between
+    /// options is signal): the revealed ones filled from the meta. Seeded from the names (stable across
+    /// runs, unlike `hashValue`), so a replay gives the same calls.
+    private func sampleFields(_ c: ShadowBattler.Situation, revealed: [BattlePokemon], size: Int) -> [[BattlePokemon]]? {
+        var seed: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in (c.opponents.map(\.name) + [c.opponent]).joined(separator: "|").utf8 { seed = (seed ^ UInt64(byte)) &* 0x0000_0100_0000_01B3 }
+        var rng = SeededGenerator(seed: seed)
+        var fields: [[BattlePokemon]] = []
+        for _ in 0..<Self.rolloutSamples {
+            guard let team = BattleCoach.completedOpponentTeam(revealed: revealed, teamSize: size, pool: pool,
+                                                               movesById: moves, using: &rng) else { return nil }
+            fields.append(team)
+        }
+        return fields
+    }
+
+    /// One line of play to score: both teams' state from a moment on.
+    private struct Line {
+        var team: [BattlePokemon]
+        var lead: Int
+        var myHP: [Int: Double]
+        var myEnergy: [Int: Int]
+        var myShields: Int
+        var myBuffs: [Int: [Int]] = [:]
+        var theirHP: [Int: Double]
+        var theirEnergy: [Int: Int]
+        var theirActive: Int
+        var theirShields: Int
+        var theirBuffs: [Int: [Int]] = [:]
+        /// Our lead can't switch out at once (a switch just happened, or "stay" means fight on).
+        var locked = false
+    }
+
+    /// The line's blended score (wins + HP margin, as `BattleCoach.Option.score`), averaged over `fields`,
+    /// playing both sides with the learned shield / switch / farm policies.
+    private func score(_ line: Line, against fields: [[BattlePokemon]]) -> Double {
+        let shieldNet = nets.shield, switchNet = nets.switch, farmNet = nets.farm
+        let scores = Self.parallelMap(fields.count) { k in
+            var battle = ThreeVThreeBattle(
+                teamA: line.team, teamB: fields[k], leadA: line.lead, leadB: line.theirActive,
+                shieldsA: line.myShields, shieldsB: line.theirShields, switchPolicy: .bestMatchup,
+                optimalShields: false, voluntarySwitching: true, learnedShieldNet: shieldNet)
+            battle.teamASwitchLockedAtStart = line.locked
+            battle.startingHpFractionA = line.myHP
+            battle.startingHpFractionB = line.theirHP
+            battle.startingEnergyA = line.myEnergy
+            battle.startingEnergyB = line.theirEnergy
+            battle.startingStatBuffsA = line.myBuffs
+            battle.startingStatBuffsB = line.theirBuffs
+            if let switchNet { battle.switchDecisionHook = { switchNet.decide($0) } }
+            battle.applyFarmNet(farmNet)
+            let r = battle.run()
+            let win: Double = switch r.winner { case .teamA: 1; case .tie: 0.5; case .teamB: 0 }
+            let size = Double(max(line.team.count, fields[k].count))
+            let rating = min(max(500 + 500 * (r.hpRemainingA - r.hpRemainingB) / size, 0), 1000)
+            return win * 0.75 + rating / 1000 * 0.25
+        }
+        return scores.reduce(0, +) / Double(max(scores.count, 1))
     }
 
     /// Our active Pokémon's team index (by the moves on its buttons, else its name).
@@ -513,5 +654,6 @@ nonisolated extension ShadowBattler {
         shieldAdvisor = { advisor.shield($0) }
         throwAdvisor = { advisor.charge($0) }
         wantsShieldRollouts = advisor.canRollOut
+        wantsSwitchAdvice = advisor.canRollOut
     }
 }

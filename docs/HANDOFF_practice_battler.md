@@ -104,6 +104,24 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   applies it. Our side already came from the HUD team (with IVs).
 - Not done: the HUD coach's own inputs from the trackers (item 5 below) — the reverse direction.
 
+## Voluntary switches + forced picks (2026-11-20, latest — item 4)
+- `BattleAdvisor.switchAdvice` (HUD, background, every `switchAdviceInterval` 5 s or when either side's Pokémon changes, while
+  a switch is possible: buttons up, `switchReadyIn` 0, bench non-empty): stay vs each bench Pokémon through 3v3 rollouts
+  (`score(Line)`, shared with the shield rollouts). **A switch pays tempo**: the switch-in takes
+  `ThreeVThreeBattle.switchTempoFastMoves` (3) of their fast moves and they gain that energy — `BattleCoach.advise` (the HUD
+  coach) leaves this out and called "switch" almost every time (1/14 agreement). Switch if ≥ `switchMargin` (0.06) better.
+  Calls: "switch to X (X 70 vs stay 62)" open 10 s; a human voluntary switch (SwitchTracker `lastVoluntarySwitch`) closes
+  it, or logs "would stay; you switched" against recent stay advice.
+- `BattleAdvisor.forcedPick`: at the forced prompt, the best of the others by rollouts (no tempo cost); replaces "first option".
+- Our benched HP for rollouts: the HP bar from when it was last out, else the median of its switch-card reads (cards are
+  noisy: 0.28–1.0 for the same full-ish Pokémon).
+- **Scores over the 11 HUD sessions (real teams)**: throws 32/64 (old rule 34/64); shields — 1v1 hybrid 30/44, 3v3 rollouts
+  everywhere 20/44 (= always-shield 20/44), **rollouts only when a candidate would KO us 28/44 (shipped:
+  `rolloutsOnlyForKOs`)**, of the 6 KO calls 2 agree; forced picks 4/10 (first option 5/10); voluntary switches 0/14 (the
+  human switches far more often than the bot; mostly "would stay, you switched"). Agreement isn't correctness — next is
+  scoring by outcome.
+- Session 235136-HUD has no frames (replay: noFrames).
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:

@@ -26,7 +26,7 @@ import Foundation
 nonisolated struct ShadowBattler: Sendable {
     /// One choice the game offered, what we'd have done, and what the human did.
     struct Call: Equatable, Sendable {
-        enum Kind: String, Sendable { case charge, shield, forcedSwitch }
+        enum Kind: String, Sendable { case charge, shield, forcedSwitch, `switch` }
         var kind: Kind
         /// When the choice came up (a move turned ready, the shield offer, the prompt).
         var t: TimeInterval
@@ -233,6 +233,12 @@ nonisolated struct ShadowBattler: Sendable {
         var reason: String
     }
 
+    /// A voluntary-switch decision: the Pokémon to switch to (species name), or nil to stay, and why.
+    struct SwitchAdvice: Equatable, Sendable {
+        var switchTo: String?
+        var reason: String
+    }
+
     /// A throw decision: the move to throw now, or nil to hold (keep fast-moving), and why.
     struct ThrowAdvice: Equatable, Sendable {
         var move: String?
@@ -257,8 +263,30 @@ nonisolated struct ShadowBattler: Sendable {
     private var rolloutRequest: (throwIndex: Int, situation: Situation)?
     /// Rollout advice per throw, which beats the quick advisor's.
     private var rolledShield: [Int: ShieldAdvice] = [:]
+    /// Ask the host for stay-or-switch advice while a switch is available (`takeSwitchRequest` / `refineSwitch`).
+    var wantsSwitchAdvice = false
+    /// How often the switch advice is asked for again while nothing changes.
+    static let switchAdviceInterval: TimeInterval = 5
+    /// How long a "switch" call waits for the human to switch.
+    static let switchCallWindow: TimeInterval = 10
+    private var switchRequest: (id: Int, situation: Situation)?
+    /// A forced pick for the host to work out: the call, the state, and who fainted.
+    private var pickRequest: (callIndex: Int, situation: Situation, fainted: String?)?
+    private var switchRequestsMade = 0
+    /// The matchup the last request was for, when, and whether one is still out.
+    private var switchAskedFor: (key: String, t: TimeInterval)?
+    private var switchInFlight = false
+    /// The latest switch advice, for the matchup it was worked out for.
+    private(set) var switchAdvice: (key: String, t: TimeInterval, advice: SwitchAdvice)?
+    /// The open "switch to …" call, and the voluntary switch last seen.
+    private var voluntaryCall: Int?
+    private var lastVoluntarySeen: TimeInterval?
     /// The last HP seen on each opponent (by name), kept while it's benched.
     private var opponentLastHP: [String: Double] = [:]
+    /// The same for ours, by the header's name.
+    private var myLastHP: [String: Double] = [:]
+    /// Each benched Pokémon's switch-card HP reads (by party index) since it went to the bench, for a median.
+    private var cardHP: [Int: [Double]] = [:]
 
     /// Shield or not, and why. Without an advisor (or with no team to go on): shield while shields last.
     func decideShield() -> ShieldAdvice {
@@ -274,6 +302,78 @@ nonisolated struct ShadowBattler: Sendable {
         if let advice = shieldAdvisor(situation(opponentEnergy: opponent.energyBeforeLastThrow(), at: nil)) {
             shieldAdvice = (index, advice)
         }
+    }
+
+    /// The matchup a switch decision is about: who's out on each side.
+    private var matchupKey: String {
+        "\(switches.activeName ?? "?")|\(opponent.active.map { opponent.pokemon[$0].name } ?? "?")"
+    }
+
+    /// A forced pick for the host to work out (`BattleAdvisor.forcedPick`), once per prompt.
+    mutating func takePickRequest() -> (callIndex: Int, situation: Situation, fainted: String?)? {
+        defer { pickRequest = nil }
+        return pickRequest
+    }
+
+    /// The host's forced pick: the open call takes it.
+    mutating func refinePick(_ advice: SwitchAdvice?, callIndex: Int) {
+        guard let advice, let target = advice.switchTo, calls.indices.contains(callIndex), calls[callIndex].human == nil else { return }
+        calls[callIndex].intended = "pick \(target)"
+        calls[callIndex].reason = advice.reason
+    }
+
+    /// A stay-or-switch question for the host, if one is due.
+    mutating func takeSwitchRequest() -> (id: Int, situation: Situation)? {
+        defer { switchRequest = nil }
+        return switchRequest
+    }
+
+    /// The host's stay-or-switch advice for request `id`. A "switch" opens a call (once per matchup).
+    mutating func refineSwitch(_ advice: SwitchAdvice?, id: Int, at t: TimeInterval) {
+        switchInFlight = false
+        guard let advice, let asked = switchAskedFor, asked.key == matchupKey else { return }
+        switchAdvice = (asked.key, t, advice)
+        if let target = advice.switchTo, voluntaryCall == nil,
+           !calls.contains(where: { $0.kind == .switch && $0.human == nil }) {
+            calls.append(Call(kind: .switch, t: t, intended: "switch to \(target)", reason: advice.reason))
+            voluntaryCall = calls.count - 1
+        } else if advice.switchTo == nil, let i = voluntaryCall {
+            // It changed its mind before the human switched.
+            close(i, human: "stayed", at: nil, agrees: false)
+            voluntaryCall = nil
+        }
+    }
+
+    /// Asks for switch advice while a voluntary switch is possible, and scores the human's switches.
+    private mutating func trackSwitches(at t: TimeInterval) {
+        // A voluntary switch by the human: score it against the advice.
+        if let last = switches.lastVoluntarySwitch, last != lastVoluntarySeen {
+            lastVoluntarySeen = last
+            let into = switches.activeName ?? "?"
+            if let i = voluntaryCall {
+                let intended = String(calls[i].intended.dropFirst("switch to ".count))
+                close(i, human: "switched to \(into)", at: last, agrees: Self.samePokemon(intended, into))
+                voluntaryCall = nil
+            } else if let advice = switchAdvice, advice.advice.switchTo == nil, last - advice.t < Self.switchCallWindow {
+                calls.append(Call(kind: .switch, t: advice.t, intended: "stay", reason: advice.advice.reason))
+                close(calls.count - 1, human: "switched to \(into)", at: last, agrees: false)
+            }
+            switchAdvice = nil
+        }
+        if let i = voluntaryCall, t - calls[i].t > Self.switchCallWindow {
+            close(i, human: "stayed", at: nil, agrees: false)
+            voluntaryCall = nil
+        }
+        // Ask while a switch is possible: buttons up, timer clear, someone on the bench, nothing else on screen.
+        guard wantsSwitchAdvice, !switchInFlight, switches.inBattle, !energy.moves.isEmpty,
+              switches.switchReadyIn(at: t) == 0, !switches.bench.isEmpty,
+              switches.prompt == nil, shields.prompt == nil else { return }
+        let key = matchupKey
+        if let asked = switchAskedFor, asked.key == key, t - asked.t < Self.switchAdviceInterval { return }
+        switchAskedFor = (key, t)
+        switchInFlight = true
+        switchRequestsMade += 1
+        switchRequest = (switchRequestsMade, situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t))
     }
 
     /// The throw at us the host should roll out (once per throw), if any.
@@ -306,7 +406,13 @@ nonisolated struct ShadowBattler: Sendable {
             myHP: hp.mine.level, opponentHP: hp.theirs.level)
         s.myRoster = switches.roster
         s.myFainted = switches.fainted
-        s.myBenchHP = Dictionary(switches.bench.compactMap { slot in slot.hp.map { (slot.partyIndex, $0) } }, uniquingKeysWith: { a, _ in a })
+        // A benched Pokémon's HP: its bar from when it was last out (the switch cards' HP reads are noisy,
+        // 0.3–1.0 for the same Pokémon), else the card.
+        s.myBenchHP = Dictionary(switches.bench.compactMap { slot in
+            let fromBar = slot.name.flatMap { name in myLastHP.first { SwitchTracker.matches($0.key, name) }?.value }
+            let fromCards = cardHP[slot.partyIndex].flatMap { $0.isEmpty ? nil : EnergyTracker.median($0) }
+            return (fromBar ?? fromCards).map { (slot.partyIndex, $0) }
+        }, uniquingKeysWith: { a, _ in a })
         s.myEnergies = energy.energies
         let at = t ?? 0
         s.opponents = opponent.pokemon.indices.map { i in
@@ -370,6 +476,8 @@ nonisolated struct ShadowBattler: Sendable {
             throwsSeen = 0
             rolledShield = [:]
             opponentLastHP = [:]
+            myLastHP = [:]
+            cardHP = [:]
         }
         opponent.setRunning(!energy.moves.isEmpty, at: t)
         if shields.throwsAtUs.count < throwsSeen { throwsSeen = 0 }
@@ -382,6 +490,12 @@ nonisolated struct ShadowBattler: Sendable {
         }
         if let alive = s.opponentAlive { opponentAlive = alive }
         if let level = hp.theirs.level, let a = opponent.active { opponentLastHP[opponent.pokemon[a].name] = level }
+        if let active = switches.active { cardHP[active] = nil }
+        if s.switchCards != nil {
+            for slot in switches.bench { if let hp = slot.hp { cardHP[slot.partyIndex, default: []].append(hp) } }
+        }
+        // Under the name the bar belongs to (`hpFor`): the header may already show the next one in.
+        if let level = hp.mine.level, let name = hpFor { myLastHP[name] = level }
         for line in s.screenText ?? [] {
             guard let range = line.text.range(of: " used ", options: .caseInsensitive) else { continue }
             opponent.moveBanner(user: String(line.text[..<range.lowerBound]),
@@ -467,7 +581,7 @@ nonisolated struct ShadowBattler: Sendable {
         if let pick = pickedAfter {
             if let name = switches.activeName, !(pick.before.map { SwitchTracker.matches($0, name) } ?? false) {
                 let intended = calls[pick.index].intended.dropFirst("pick ".count)
-                close(pick.index, human: "picked \(name)", at: nil, agrees: SwitchTracker.matches(String(intended), name))
+                close(pick.index, human: "picked \(name)", at: nil, agrees: Self.samePokemon(String(intended), name))
                 pickedAfter = nil
             } else if t - pick.t > Self.pickWindow {
                 close(pick.index, human: "no pick seen", at: nil, agrees: nil)
@@ -481,7 +595,8 @@ nonisolated struct ShadowBattler: Sendable {
         // A forced-switch pick: the option nearest the tap, in the panel at the bottom.
         if let i = switchCall, let prompt = switches.prompt, y > 0.76, y < 0.96,
            let option = prompt.options.min(by: { abs($0.x - x) < abs($1.x - x) }) {
-            close(i, human: "picked \(option.name)", at: t, agrees: calls[i].intended == "pick \(option.name)")
+            close(i, human: "picked \(option.name)", at: t,
+                  agrees: Self.samePokemon(String(calls[i].intended.dropFirst("pick ".count)), option.name))
             switchCall = nil
             return
         }
@@ -512,6 +627,7 @@ nonisolated struct ShadowBattler: Sendable {
     // MARK: - Calls
 
     private mutating func update(at t: TimeInterval) {
+        trackSwitches(at: t)
         if let slot = thrownSlot, energy.moves.isEmpty {
             energy.noteThrow(slot: slot)
             thrownSlot = nil
@@ -556,6 +672,9 @@ nonisolated struct ShadowBattler: Sendable {
             calls.append(Call(kind: .forcedSwitch, t: t, intended: "pick \(pick.name)"))
             switchCall = calls.count - 1
             fainted = switches.activeName
+            if wantsSwitchAdvice {
+                pickRequest = (calls.count - 1, situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t), fainted)
+            }
         } else if let i = switchCall, switches.prompt == nil {
             // Gone with no tap on an option seen: whoever comes in next was the pick (or the game's, when
             // the countdown ran out).
@@ -570,11 +689,21 @@ nonisolated struct ShadowBattler: Sendable {
         } else if shields.awaitingDecision {
             let advice = decideShield()
             intent = (advice.shield ? "Shield" : "Don't shield") + " — \(advice.reason)"
+        } else if let i = switchCall, calls[i].reason != nil {
+            intent = "\(calls[i].intended.prefix(1).uppercased())\(calls[i].intended.dropFirst()) — \(calls[i].reason ?? "")"
         } else if let prompt = switches.prompt, let pick = decidePick(prompt) {
             intent = "Pick \(pick.name)"
+        } else if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo {
+            intent = "Switch to \(target) — \(advice.advice.reason)"
         } else {
             intent = nil
         }
+    }
+
+    /// Whether two names are the same Pokémon: a species name vs a nickname that starts like it, or OCR slips.
+    static func samePokemon(_ a: String, _ b: String) -> Bool {
+        let ka = OpponentCatalog.key(a), kb = OpponentCatalog.key(b)
+        return SwitchTracker.matches(a, b) || (min(ka.count, kb.count) >= 4 && (ka.hasPrefix(kb) || kb.hasPrefix(ka)))
     }
 
     /// Whether a call's move is the one thrown (engine names vs button names: "Rock Wrecker" / "ROCKWRECKER").
@@ -592,7 +721,7 @@ nonisolated struct ShadowBattler: Sendable {
 
     func report() -> String {
         var text = "\nShadow calls (\(calls.count)):"
-        for kind in [Call.Kind.charge, .shield, .forcedSwitch] {
+        for kind in [Call.Kind.charge, .shield, .forcedSwitch, .switch] {
             let these = calls.filter { $0.kind == kind }
             let agree = these.filter { $0.agrees == true }.count, differ = these.filter { $0.agrees == false }.count
             let delays = these.compactMap { call in call.agrees == true ? call.humanAt.map { $0 - call.t } : nil }.sorted()

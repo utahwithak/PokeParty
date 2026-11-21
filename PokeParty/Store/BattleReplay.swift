@@ -252,11 +252,19 @@ nonisolated enum BattleReplay {
            let known = try? JSONDecoder().decode([ShadowBattler.KnownOpponent].self, from: data) {
             shadow.setKnownOpponents(known)
         }
-        /// The 3v3 shield rollouts, run inline (the live HUD runs them in the background).
-        func rollOut() {
-            guard let advisor, let request = shadow.takeRolloutRequest(),
-                  let advice = advisor.shieldByRollout(request.situation) else { return }
-            shadow.refineShield(advice, throwIndex: request.throwIndex)
+        /// The 3v3 shield rollouts and switch advice, run inline (the live HUD runs them in the background).
+        func rollOut(at t: Double) {
+            guard let advisor else { return }
+            if let request = shadow.takeRolloutRequest(), let advice = advisor.shieldByRollout(request.situation) {
+                shadow.refineShield(advice, throwIndex: request.throwIndex)
+            }
+            if let request = shadow.takePickRequest() {
+                shadow.refinePick(advisor.forcedPick(request.situation, fainted: request.fainted), callIndex: request.callIndex)
+            }
+            if let request = shadow.takeSwitchRequest() {
+                let situation = request.situation
+                shadow.refineSwitch(Self.blocking { await advisor.switchAdvice(situation) }, id: request.id, at: t)
+            }
         }
         // The taps: the recorded mouse clicks moved onto the phone's screen, or (`videoTaps`) the
         // touch rings read off the frames, as a recording made on the phone itself would only have.
@@ -292,7 +300,7 @@ nonisolated enum BattleReplay {
                 }
                 if rereadHP { snapshot.hpBars = HPBarReader.read(buffer) }
                 shadow.apply(snapshot, at: t)
-                rollOut()
+                rollOut(at: t)
                 continue
             }
             guard var snapshot = line.snapshot else { continue }
@@ -318,7 +326,7 @@ nonisolated enum BattleReplay {
             energy.apply(snapshot, at: t)
             _ = energy.tracker.takeNotes()
             shadow.apply(snapshot, at: t)
-            rollOut()
+            rollOut(at: t)
         }
         switches.finish()
         energy.finish()
@@ -375,6 +383,23 @@ nonisolated enum BattleReplay {
                 + (p.seenMoves.isEmpty ? "" : " · threw " + p.seenMoves.joined(separator: ", "))
         }
         return text + "\n"
+    }
+
+    /// Waits for async work from synchronous code (the replay runs the HUD's background advice inline).
+    /// Only from a thread that isn't needed by `work` — never the main actor.
+    private final class BlockingBox<T>: @unchecked Sendable {   // written once, then signalled
+        var value: T?
+        let done = DispatchSemaphore(value: 0)
+    }
+
+    private static func blocking<T: Sendable>(_ work: @escaping @Sendable () async -> T) -> T {
+        let box = BlockingBox<T>()
+        Task.detached {
+            box.value = await work()
+            box.done.signal()
+        }
+        box.done.wait()
+        return box.value!
     }
 
     private static func loadImage(_ url: URL) -> CGImage? {

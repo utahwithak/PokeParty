@@ -93,6 +93,7 @@ final class ScreenCoachSource {
             guard let self else { return }
             shadow?.apply(snapshot, at: t - startUptime)
             rollOutShield()
+            adviseSwitch(at: t - startUptime)
             publish()
             if snapshot.chargedButtons != nil || snapshot.chargedMoves != nil, let energies = shadow?.energy.energies {
                 onEnergy?(energies)
@@ -163,6 +164,28 @@ final class ScreenCoachSource {
                 chargedMoveIds: m.chargedMoveIds, shadow: m.shadow)
         }
         shadow?.setKnownOpponents(known)
+    }
+
+    /// Stay-or-switch advice while a switch is possible (`BattleAdvisor.switchAdvice`), in the background.
+    private func adviseSwitch(at t: TimeInterval) {
+        guard let advisor else { return }
+        if let request = shadow?.takePickRequest() {
+            let situation = request.situation, fainted = request.fainted
+            Task { [weak self] in
+                let advice = await Task.detached(priority: .userInitiated) { advisor.forcedPick(situation, fainted: fainted) }.value
+                self?.shadow?.refinePick(advice, callIndex: request.callIndex)
+                self?.publish()
+            }
+        }
+        guard let request = shadow?.takeSwitchRequest() else { return }
+        let situation = request.situation
+        Task { [weak self] in
+            // Detached: the rollouts are CPU-bound and must stay off the main actor.
+            let advice = await Task.detached(priority: .userInitiated) { await advisor.switchAdvice(situation) }.value
+            guard let self else { return }
+            shadow?.refineSwitch(advice, id: request.id, at: ProcessInfo.processInfo.systemUptime - startUptime)
+            publish()
+        }
     }
 
     // MARK: - Recording

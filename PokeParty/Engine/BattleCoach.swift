@@ -133,7 +133,8 @@ nonisolated enum BattleCoach {
         movesById: [String: Move],
         samples: Int = BattleCoach.defaultSamples,
         seed: UInt64? = nil,
-        incumbent: Option.Action? = nil
+        incumbent: Option.Action? = nil,
+        nets: (shield: ShieldPolicyNet?, switch: SwitchPolicyNet?, farm: FarmPolicyNet?)? = nil
     ) async -> Advice? {
         guard let options = actions(for: state), samples > 0 else { return nil }
 
@@ -149,9 +150,10 @@ nonisolated enum BattleCoach {
             opponents.append(team)
         }
 
-        let shieldNet = ShieldPolicyNet.bundled
-        let switchNet = SwitchPolicyNet.bundled
-        let farmNet = FarmPolicyNet.bundled
+        // The bundled policies unless given (a CLI has no app bundle).
+        let shieldNet = nets.map(\.shield) ?? ShieldPolicyNet.bundled
+        let switchNet = nets.map(\.switch) ?? SwitchPolicyNet.bundled
+        let farmNet = nets.map(\.farm) ?? FarmPolicyNet.bundled
 
         // results[sample][option] = (winner score, rating)
         let results: [[(Double, Double)]] = await withTaskGroup(of: (Int, [(Double, Double)]).self) { group in
