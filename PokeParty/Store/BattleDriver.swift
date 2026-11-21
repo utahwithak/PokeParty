@@ -60,6 +60,8 @@ final class BattleDriver {
     /// Why it stopped, if it stopped by itself.
     private(set) var stopReason: String?
     var onChange: (() -> Void)?
+    /// Each charge-up stroke's steering log (`BubbleTracker.drainLog`), for the recording.
+    var onStrokeLog: (([String]) -> Void)?
 
     private let scanner: ScreenScanner
     private var busy = false
@@ -223,6 +225,7 @@ final class BattleDriver {
                 self?.stop(reason: "input failed: \(error.localizedDescription)")
             }
             reader.readBubbles(nil)
+            self?.onStrokeLog?(tracker.drainLog(move: move))
             self?.stroking = false
             self?.busy = false
         }
@@ -261,27 +264,32 @@ nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lo
     /// A target older than this is dropped (the bubble popped or flew off).
     static let maxAge: TimeInterval = 0.3
 
+    /// Motion is measured against the frame about this long before (at 30 fps, a few frames: less noisy than one).
+    static let motionSpan: TimeInterval = 0.1
+
     private let lock = NSLock()
-    private var history: [[CGPoint]] = []
-    private var previous: (points: [CGPoint], t: TimeInterval)?
+    /// Recent frames' detections (all, for the static test; moving ones, for motion), newest last.
+    private var frames: [(all: [CGPoint], moving: [CGPoint], t: TimeInterval)] = []
     private var targets: [(point: CGPoint, t: TimeInterval)] = []
 
     func update(_ points: [CGPoint], at t: TimeInterval) {
         lock.withLock {
+            // Static: near a detection in most recent frames (within 0.3 s).
+            let recent = frames.filter { t - $0.t <= 0.3 }
             let moving = points.filter { p in
-                history.filter { frame in frame.contains { hypot($0.x - p.x, $0.y - p.y) < 0.025 } }.count < 3
+                recent.count < 3 || recent.filter { f in f.all.contains { hypot($0.x - p.x, $0.y - p.y) < 0.025 } }.count * 2 < recent.count
             }
-            history.append(points)
-            if history.count > 5 { history.removeFirst() }
+            // Lead each along its motion since the frame ~`motionSpan` ago, when it can be matched there.
+            let back = frames.last { t - $0.t >= Self.motionSpan } ?? frames.first
             targets = moving.map { p in
-                // Lead it along its motion since the last frame, when it can be matched.
-                guard let prev = previous, t - prev.t > 0.01,
-                      let q = prev.points.min(by: { hypot($0.x - p.x, $0.y - p.y) < hypot($1.x - p.x, $1.y - p.y) }),
-                      hypot(q.x - p.x, q.y - p.y) < 0.15 else { return (p, t) }
-                let k = Self.lead / (t - prev.t)
+                guard let back, t - back.t > 0.01,
+                      let q = back.moving.min(by: { hypot($0.x - p.x, $0.y - p.y) < hypot($1.x - p.x, $1.y - p.y) }),
+                      hypot(q.x - p.x, q.y - p.y) < 1.5 * (t - back.t) else { return (p, t) }
+                let k = Self.lead / (t - back.t)
                 return (CGPoint(x: p.x + (p.x - q.x) * k, y: p.y + (p.y - q.y) * k), t)
             }
-            previous = (moving, t)
+            frames.append((points, moving, t))
+            frames.removeAll { t - $0.t > 0.5 }
         }
     }
 
@@ -289,8 +297,26 @@ nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lo
     func target(near cursor: CGPoint) -> CGPoint? {
         lock.withLock {
             let now = ProcessInfo.processInfo.systemUptime
-            return targets.filter { now - $0.t <= Self.maxAge && hypot($0.point.x - cursor.x, $0.point.y - cursor.y) > Self.fingerRadius }
+            let live = targets.filter { now - $0.t <= Self.maxAge }
+            let chosen = live.filter { hypot($0.point.x - cursor.x, $0.point.y - cursor.y) > Self.fingerRadius }
                 .min { hypot($0.point.x - cursor.x, $0.point.y - cursor.y) < hypot($1.point.x - cursor.x, $1.point.y - cursor.y) }?.point
+            // Every ~50 ms: where the cursor was and what it went for, for judging the steering afterwards.
+            if now - (log.last?.t ?? -1) >= 0.05 { log.append((now, cursor, chosen, live.count)) }
+            return chosen
+        }
+    }
+
+    /// The stroke's log (uptime, cursor, target or nil, live targets), as JSON lines in window fractions.
+    private var log: [(t: TimeInterval, cursor: CGPoint, target: CGPoint?, live: Int)] = []
+
+    func drainLog(move: String) -> [String] {
+        lock.withLock {
+            defer { log = [] }
+            return log.map { e in
+                let target = e.target.map { String(format: "[%.3f,%.3f]", $0.x, $0.y) } ?? "null"
+                return String(format: "{\"t\":%.3f,\"move\":\"%@\",\"cursor\":[%.3f,%.3f],\"target\":%@,\"live\":%d}",
+                              e.t, move, e.cursor.x, e.cursor.y, target, e.live)
+            }
         }
     }
 }

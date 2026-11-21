@@ -54,18 +54,28 @@ nonisolated final class ShadowReader: @unchecked Sendable {
         guard !busy else { lock.unlock(); return }
         busy = true
         lock.unlock()
+        let now = ProcessInfo.processInfo.systemUptime
+        let sink = lock.withLock { bubbleSink }
+        // The readers want ~10 fps; faster frames (the stream runs at 30 for the minigame) only feed the bubbles.
+        let full = now - lock.withLock({ lastFull }) >= Self.fullInterval
+        guard full || sink != nil else { lock.withLock { busy = false }; return }
+        if full { lock.withLock { lastFull = now } }
         queue.async { [self, frame = image] in
             defer { lock.withLock { busy = false } }
             let rect = cropper.screenRect(in: frame)
             if let rect { lock.withLock { screen = (rect, CGSize(width: frame.width, height: frame.height)) } }
             let cropped = rect.flatMap { frame.cropping(to: $0) } ?? frame
             guard let buffer = BattleFrameReader.pixelBuffer(from: cropped) else { return }
-            let now = ProcessInfo.processInfo.systemUptime
-            reader.process(buffer, now: now)
-            // During the charge-up minigame: the bubbles, for the driver's stroke to steer at.
-            if let onBubbles = lock.withLock({ bubbleSink }) { onBubbles(BubbleReader.read(buffer), now) }
+            if full { reader.process(buffer, now: now) }
+            // During the charge-up minigame: the bubbles, on every frame, for the driver's stroke to steer at.
+            if let sink { sink(BubbleReader.read(buffer), now) }
         }
     }
+
+    /// Between full reads (header, buttons, text): the readers' 10 fps.
+    static let fullInterval: TimeInterval = 0.095
+    /// Guarded by `lock`.
+    private var lastFull: TimeInterval = -100
 
     /// Called on the reader's queue with each frame's bubbles (screen fractions) while set; nil: not read.
     private var bubbleSink: (@Sendable ([Bubble], TimeInterval) -> Void)?

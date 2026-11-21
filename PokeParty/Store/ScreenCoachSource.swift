@@ -86,6 +86,20 @@ final class ScreenCoachSource {
         if let advisor { shadow?.use(advisor) }
         self.advisor = advisor
         driver.moveTypes = Dictionary(charged.map { (EnergyTracker.key($0.name), $0.type) }, uniquingKeysWith: { a, _ in a })
+        // The steering log goes in the recording (strokes.jsonl). Its times are uptime; each stroke's first line
+        // gives the recording's start on that clock (subtract it for frames.jsonl's `t`).
+        driver.onStrokeLog = { [weak self] lines in
+            guard let self, let folder = writer?.folder, !lines.isEmpty else { return }
+            let url = folder.appending(path: "strokes.jsonl")
+            let text = (["{\"startUptime\":\(startUptime)}"] + lines).joined(separator: "\n") + "\n"
+            if let handle = try? FileHandle(forWritingTo: url) {
+                handle.seekToEndOfFile()
+                handle.write(Data(text.utf8))
+                try? handle.close()
+            } else {
+                try? text.write(to: url, atomically: true, encoding: .utf8)
+            }
+        }
         let reader = ShadowReader(deviceHub: source == .deviceHub)
         startUptime = ProcessInfo.processInfo.systemUptime
         recordedFrames = 0
@@ -136,10 +150,14 @@ final class ScreenCoachSource {
                     do { try await driver.start() } catch { errorMessage = "Couldn't take the input: \(error.localizedDescription)" }
                 }
                 if writer != nil { await startClicks() }
-                // 10 fps: the HUD readers need turn-level frames, and the reader drops what it can't keep up with.
-                for try await image in try await scanner.startFrameStream(framesPerSecond: 10) {
+                // 30 fps for the minigame's bubbles (they move ~0.5 of the screen a second); the readers take every
+                // third (`ShadowReader.fullInterval`) and the recording 10 fps, as before.
+                var lastWritten = -100.0
+                for try await image in try await scanner.startFrameStream(framesPerSecond: 30) {
                     reader.submit(image)
-                    if let writer {
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if let writer, now - lastWritten >= ShadowReader.fullInterval {
+                        lastWritten = now
                         // The stream keeps only the newest frame, so a slow write drops frames instead of falling behind.
                         if await writer.write(image, at: ProcessInfo.processInfo.systemUptime - startUptime) { recordedFrames += 1 }
                         if recordedFrames % 20 == 1 { await refreshWindow() }

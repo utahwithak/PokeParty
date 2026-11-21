@@ -239,6 +239,17 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   4% of the short side — no screen found, so nothing was read and the bot never drove. Now: canvas sampled 4 px from the
   right edge, band ≤ 6%. Replay: header found on 58% of frames, crop 73/71/146/145 px; older sessions unchanged.
 
+## Bubbles at 30 fps; steering log (2026-11-21) — built, not run live
+- User: bubbles still missed a lot ("they're moving"). The steering had in fact never run (164203's crop failed), but
+  the lag was real: 10 fps + ~50–90 ms read + ~140 ms input ≈ 0.3 s behind bubbles moving ~0.5 screen/s.
+- Read Screen's stream now runs at **30 fps**: `ShadowReader` does the full read (header, buttons, text) only every
+  `fullInterval` (0.095 s, the old 10 fps) and the bubbles on every frame while a stroke wants them; the recording still
+  writes 10 fps. `BubbleTracker` measures motion against the frame ~0.1 s back (several frames, less noise), static =
+  near a detection in most frames of the last 0.3 s, lead 0.25 s.
+- **`strokes.jsonl`** in HUD recordings: every ~50 ms of each stroke, uptime, move, cursor, chosen target (window
+  fractions) and live targets; each stroke starts with `{"startUptime": …}`. Next: drive with Record on, then measure
+  per throw whether targets existed, how close the cursor got, and the rating (`minigame_ratings.py`).
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:
