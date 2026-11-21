@@ -180,7 +180,12 @@ nonisolated struct ShadowBattler: Sendable {
             else { return nil }
             return .pick(x: option.x, name: option.name)
         }
-        guard !energy.moves.isEmpty, thrownSlot == nil else { return nil }
+        // Fast moves need the battle view: the buttons read, or at least our HP bar just seen (the buttons' names
+        // can take a while to read).
+        guard thrownSlot == nil else { return nil }
+        guard !energy.moves.isEmpty else {
+            return t - hp.mine.lastSeen < 1 && shields.prompt == nil ? .fastMove : nil
+        }
         // A throw: the advisor's move if it's ready, else (no advisor) the plain choice.
         if let advice = throwAdvice {
             if let name = advice.move,
@@ -199,6 +204,12 @@ nonisolated struct ShadowBattler: Sendable {
             return .switchTo(card: slot.card, name: slot.name ?? target)
         }
         return .fastMove
+    }
+
+    /// The driver tapped a charged button but the buttons stayed up: the throw didn't go (not ready after all,
+    /// a missed tap). Forget it, so fast moves and the next decision carry on.
+    mutating func throwDidNotGo() {
+        thrownSlot = nil
     }
 
     /// What the trackers know that the HUD coach's inputs want (`BattleCoachModel.setTracked`).
@@ -240,8 +251,12 @@ nonisolated struct ShadowBattler: Sendable {
     mutating func opponentSeen(_ name: String, at t: TimeInterval) {
         let before = opponent.active
         opponent.opponentIn(name, at: t)
-        if opponent.active != before { hp.reset(.theirs) }
+        if opponent.active != before { hp.reset(.theirs); opponentEnteredAt = t }
     }
+
+    /// When their Pokémon on the field came in, and the latest update's time.
+    private var opponentEnteredAt: TimeInterval?
+    private var lastUpdate: TimeInterval = 0
 
     // MARK: - Decisions
 
@@ -281,6 +296,8 @@ nonisolated struct ShadowBattler: Sendable {
         var opponentEnergy: Double?
         /// Seconds left in their current fast move (assumed phase; nil: not running / unknown).
         var opponentCooldown: TimeInterval?
+        /// How long their Pokémon on the field has been in (nil: unknown).
+        var opponentInFor: TimeInterval?
         /// Our energy (at least each ready move's cost) and the moves that are ready, by name.
         var myEnergy: Double?
         var myReady: [String] = []
@@ -538,6 +555,7 @@ nonisolated struct ShadowBattler: Sendable {
         s.opponentActive = opponent.active
         s.opponentAlive = opponentAlive
         s.knownOpponents = knownOpponents
+        s.opponentInFor = opponentEnteredAt.map { (t ?? lastUpdate) - $0 }
         s.promptOptions = switches.prompt?.options.map(\.name) ?? []
         return s
     }
@@ -761,6 +779,7 @@ nonisolated struct ShadowBattler: Sendable {
     // MARK: - Calls
 
     private mutating func update(at t: TimeInterval) {
+        lastUpdate = t
         trackSwitches(at: t)
         if let slot = thrownSlot, energy.moves.isEmpty {
             energy.noteThrow(slot: slot)

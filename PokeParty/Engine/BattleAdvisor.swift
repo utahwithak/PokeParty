@@ -116,7 +116,41 @@ nonisolated struct BattleAdvisor: Sendable {
         if let lethal = shield.first(where: \.lethal) {
             return .init(shield: true, reason: "\(lethal.name) would faint you")
         }
-        return .init(shield: false, reason: "likely \(take.map(share).joined(separator: " / ")); \(shield.map(\.name).joined(separator: " / ")) would need it")
+        // Mixed: which one is it likely to be?
+        let moves = (affordable.isEmpty ? all : affordable)
+        let odds = Self.throwOdds(moves, me: me, them: them, c)
+        let shieldOdds = zip(verdicts, odds).filter { $0.0.shield }.map(\.1).reduce(0, +)
+        func pct(_ p: Double) -> String { "\(Int((p * 100).rounded()))%" }
+        let detail = zip(verdicts, odds).map { "\(share($0.0)) (\(pct($0.1)))" }.joined(separator: " / ")
+        if shieldOdds >= 0.5 {
+            return .init(shield: true, reason: "likely \(shield.map(\.name).joined(separator: " / ")): \(detail)")
+        }
+        return .init(shield: false, reason: "likely \(take.map(\.name).joined(separator: " / ")): \(detail)")
+    }
+
+    /// How likely each move they could afford is the one coming (same order as `moves`, summing to 1).
+    /// Same cost (within 5): the one that hurts us most — the super-effective one. Otherwise the dearest
+    /// affordable (the nuke) starts at 40% against the cheaper one (a bait), and gets likelier when they've
+    /// already thrown the cheap one this battle (the bait came, the nuke follows), when they sat on the cheap
+    /// one's energy for two fast moves or more (saving up), or when they've only just come in with the energy
+    /// banked (a switch in to snipe).
+    static func throwOdds(_ moves: [BattleMove], me: BattlePokemon, them: BattlePokemon, _ c: ShadowBattler.Situation) -> [Double] {
+        guard moves.count > 1 else { return moves.map { _ in 1 } }
+        let damage = moves.map { DamageCalculator.damage(them, me, $0) }
+        let costs = moves.map(\.energy)
+        if (costs.max() ?? 0) - (costs.min() ?? 0) <= 5 {
+            let best = damage.indices.max { damage[$0] < damage[$1] }!
+            return moves.indices.map { $0 == best ? 1 : 0 }
+        }
+        let nuke = costs.indices.max { costs[$0] < costs[$1] }!
+        let cheap = costs.indices.min { costs[$0] < costs[$1] }!
+        var p = 0.4
+        if c.opponentSeenMoves.contains(where: { EnergyTracker.sameMove($0, moves[cheap].name) }) { p += 0.3 }
+        if let energy = c.opponentEnergy, them.fastMove.energyGain > 0,
+           (energy - Double(costs[cheap])) / Double(them.fastMove.energyGain) >= 2 { p += 0.3 }
+        if let since = c.opponentInFor, since < 12 { p += 0.3 }
+        p = min(p, 0.9)
+        return moves.indices.map { i in i == nuke ? p : (i == cheap ? 1 - p : 0) }
     }
 
     /// Plays the matchup on from their throw of `move` both ways — shielded, and taken — with both sides
@@ -428,6 +462,9 @@ nonisolated struct BattleAdvisor: Sendable {
         // Only a hit that would faint us is the rollouts' call (take the KO and farm with the next one, or
         // not): elsewhere the quick 1v1 call matched the human far better (30/44 vs 20/44 on 11 HUD sessions).
         guard outcomes.contains(where: \.lethal) || !Self.rolloutsOnlyForKOs else { return nil }
+
+        // No clear difference either way (often: the game's decided whatever we do): no opinion, the 1v1 call stands.
+        guard outcomes.contains(where: { abs($0.shield - $0.take) >= Self.rolloutMargin }) else { return nil }
 
         func pct(_ x: Double) -> String { "\(Int((x * 100).rounded()))" }
         let wantShield = outcomes.filter { $0.shield - $0.take >= Self.rolloutMargin }

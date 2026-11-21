@@ -41,6 +41,8 @@ final class BattleDriver {
 
     /// After their move's prompt goes, their animation runs before our minigame comes back.
     static let resumeDelay: TimeInterval = 1.5
+    /// If the buttons still show this long after a charge tap, it didn't throw.
+    static let throwCheck: TimeInterval = 1.5
     /// A throw still waiting for its minigame is given up after this long (the buttons came back, or it was lost).
     static let pendingLimit: TimeInterval = 20
 
@@ -76,6 +78,9 @@ final class BattleDriver {
     func start() async throws {
         guard !isDriving else { return }
         try await scanner.beginInputSession()
+        // Make the phone's own window key: a click on a window that isn't can just activate it (Device Hub
+        // has several), so the first taps would go nowhere.
+        try? await scanner.focusMirroringWindow()
         isDriving = true
         stopReason = nil
         lastAction = nil
@@ -117,8 +122,16 @@ final class BattleDriver {
             promptSeenAt = t
             if stroking { minigameOver.set() }
         }
-        if let pending = pendingCharge, t - pending.t > Self.pendingLimit || (!shadow.energy.moves.isEmpty && t - pending.t > 3) {
+        if let pending = pendingCharge, t - pending.t > Self.pendingLimit {
             pendingCharge = nil
+        } else if let pending = pendingCharge, !shadow.energy.moves.isEmpty, t - pending.t > Self.throwCheck,
+                  promptSeenAt < pending.t {
+            // The buttons never went: the tap didn't throw. Stop the stroke and carry on with fast moves.
+            pendingCharge = nil
+            minigameOver.set()
+            shadow.throwDidNotGo()
+            lastAction = "Throw didn't go"
+            onChange?()
         }
         if snapshot.result != nil {
             stop(reason: "the battle ended")

@@ -186,6 +186,25 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
     overridden when a ready move's DPE (vs this opponent) ≥ the dearer move's.
 - 15 HUD sessions: throws 51/76, shields 41/60, forced 5/13, switches 2/28 (more switch calls now; mostly "would switch, stayed").
 
+## Minigame gestures, undercharge, fast-move and shield fixes (2026-11-21)
+- **Charge-up gestures per type**: bubbles differ by type (water streams in from the upper right; fighting: small solid red
+  discs with a white fist). `bubbles --strokes` extracts the human's gesture per throw from Mirroring recordings (button
+  tap → our "used" banner, lifts included; 49 gestures, 12 types, nearly all EXCELLENT; human starts 0.4–2.9 s after the
+  tap, ends 7–8 s after). The quickest-to-EXCELLENT per type is in `Resources/minigame_strokes.json`; the driver replays it
+  (`ScreenScanner.gestureInSession`) by the move's type, then the circle; unknown types (electric, fire, poison, dark,
+  ghost, fairy…) get the circle only. `BubbleReader` (white type icons) finds bubbles but also NICE! letters / glows; on
+  human strokes no better than chance as a predictor — not used. Next: per-type gestures for the missing types (record a
+  few throws of each through Mirroring), or a better bubble reader (static-blob and rating-text exclusion, motion).
+- **Undercharge**: a lethal throw with half its damage still lethal (`underchargeShare` 0.5, a guess) stops at NICE!.
+- **Fast moves not tapping** (user): a charge tap that didn't throw left `thrownSlot` set (all actions blocked, a 15 s
+  stroke) — now buttons still up 1.5 s after the tap ⇒ `throwDidNotGo`; the driver makes the phone's window key at start
+  (`focusMirroringWindow`; a click on a non-key Device Hub window can just activate it); fast moves also when only the HP
+  bar is seen (buttons' names not read yet).
+- **"Everything is a bait"** (user): mixed candidates now get odds (`BattleAdvisor.throwOdds`): same cost → the most
+  damaging (super effective); else the nuke 40% +30% if the cheap one was already thrown this battle, +30% if they sat on
+  the cheap one's energy ≥ 2 fast moves, +30% if they came in < 12 s ago (snipe), ≤ 90%; shield if the shield-worthy odds
+  ≥ 50%. 3v3 rollouts with no clear difference no longer decide (tie ⇒ 1v1 call). Shields 43/60 on 15 HUD sessions.
+
 ## What's left (in order) — start a new chat from here
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:
