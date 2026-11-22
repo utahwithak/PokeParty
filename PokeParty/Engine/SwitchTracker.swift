@@ -47,6 +47,10 @@ nonisolated struct SwitchTracker: Sendable {
     /// The header's name for the active Pokémon, as last read.
     private(set) var activeName: String?
     private(set) var fainted: Set<Int> = []
+    /// Our team's species (from the host, when it knows the team). The party screen shows nicknames and the battle
+    /// can show the species ("Shellos41" on the party screen, "Gastrodon" in battle): a battle name that's one of
+    /// these belongs to the one roster slot whose name is none of them.
+    var teamNames: [String] = []
     private(set) var inBattle = false
     /// When the last voluntary switch went through (nil: none yet this battle).
     private(set) var lastVoluntarySwitch: TimeInterval?
@@ -231,6 +235,7 @@ nonisolated struct SwitchTracker: Sendable {
         let tapped = pendingTap.map { t - $0.t <= Self.tapWindow } ?? false
         activeName = name
         var index = Self.bestMatch(name, in: roster)
+        if index == nil { index = placeBySpecies(name) }
         if index == nil { index = place(name, first: first, at: t) }
         pendingTap = nil
         guard let index, index != previous else {
@@ -267,6 +272,21 @@ nonisolated struct SwitchTracker: Sendable {
         note("roster[\(slot)] = \(name) (only one it can be\(old.map { ", was \($0)" } ?? ""))")
         unplaced = nil
         activeChanged(to: name, at: t)
+    }
+
+    /// A species name from the team for the one roster slot under a nickname that's no team species.
+    private mutating func placeBySpecies(_ name: String) -> Int? {
+        func isSpecies(_ n: String) -> Bool {
+            teamNames.contains { Self.matches($0, n) || Self.normalized(n).hasPrefix(Self.normalized($0)) }
+        }
+        guard isSpecies(name) else { return nil }
+        let orphans = roster.indices.filter { roster[$0].map { !isSpecies($0) } ?? false }
+        guard orphans.count == 1, roster.filter({ $0 == nil }).isEmpty else { return nil }
+        let slot = orphans[0], old = roster[slot] ?? "?"
+        roster[slot] = name
+        rosterSource[slot] = "species"
+        note("roster[\(slot)] = \(name) (species, was \(old))")
+        return slot
     }
 
     /// Finds a roster slot for a name that isn't on it yet.

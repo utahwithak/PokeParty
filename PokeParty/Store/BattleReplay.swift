@@ -247,6 +247,7 @@ nonisolated enum BattleReplay {
         var switches = SwitchCheck(), shields = ShieldCheck(), energy = EnergyCheck(costs: chargedMoveCosts)
         var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
         if let advisor { shadow.use(advisor) }
+        switches.tracker.teamNames = shadow.switches.teamNames
         // What the HUD coach would be fed (`ShadowBattler.tracked`), every 10 s.
         var trackedLines: [String] = [], lastTracked = -100.0
         var tapLines: [String] = [], fastTaps = 0, lastTap: (action: ShadowBattler.Action, t: Double)?
@@ -321,7 +322,9 @@ nonisolated enum BattleReplay {
                 shadow.click(x: x, y: y, at: tapT)
             }
             switches.apply(snapshot, at: t)
-            _ = switches.tracker.takeNotes()
+            for note in switches.tracker.takeNotes() where ProcessInfo.processInfo.environment["SWITCH_NOTES"] != nil {
+                print("\(BattleReplay.format(t)) switch: \(note)")
+            }
             shields.tracker.apply(snapshot, at: t)
             _ = shields.tracker.takeNotes()
             if rereadButtons { snapshot.chargedButtons = nil }

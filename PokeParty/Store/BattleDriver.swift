@@ -90,8 +90,9 @@ final class BattleDriver {
     /// After their move (a lost CMP tie) the fallback waits longer: the gaps between their prompt, "… used …",
     /// "BLOCKED!" and our "Get Ready!" run up to ~3 s, and a stroke started in one swipes over their animation.
     static let minigameFallbackAfterTheirs: TimeInterval = 5
-    /// Who was out when the pending throw was tapped: if that changes (a faint, the last one sent in), it's gone.
-    private var pendingActive: String?
+    /// Who was out when the pending throw was tapped (party slot): if that changes (a faint, the last one sent in),
+    /// it's gone. The tracker's slot, not the header's name — OCR slips ("apras") would drop a throw that's coming.
+    private var pendingActive: Int?
 
     init(scanner: ScreenScanner) {
         self.scanner = scanner
@@ -150,12 +151,11 @@ final class BattleDriver {
         }
         if let pending = pendingCharge, t - pending.t > Self.pendingLimit {
             pendingCharge = nil
-        } else if pendingCharge != nil, let was = pendingActive, let now = shadow.switches.activeName,
-                  !ShadowBattler.samePokemon(was, now) {
+        } else if pendingCharge != nil, let was = pendingActive, let now = shadow.switches.active, was != now {
             // Ours fainted to their move before ours went (or the tap missed and a switch went): nothing to swipe for.
             pendingCharge = nil
             minigameOver.set()
-            lastAction = "Throw lost (\(was) went out)"
+            lastAction = "Throw lost (\(shadow.switches.roster[was] ?? "ours") went out)"
             onChange?()
         } else if let pending = pendingCharge, !shadow.energy.moves.isEmpty, t - max(pending.t, promptSeenAt) > Self.throwCheck {
             // The buttons never went, or came back once their move was over: the tap didn't throw (a tap as they
@@ -195,6 +195,11 @@ final class BattleDriver {
         if pendingCharge != nil, !stroking, shadow.shields.prompt == nil, snapshot.shieldPrompt == nil,
            shadow.switches.prompt == nil { return }
         guard !busy, let action = shadow.plannedAction(at: t) else { return }
+        if case .switchTo = action, shadow.energy.moves.isEmpty {
+            // A switch card only answers while the battle is live (the move buttons showing): not in a minigame,
+            // a charged move's animation or their shield prompt, when the bot's taps were lost.
+            return
+        }
         if action == .fastMove {
             // No taps while a throw's minigame is still to come or under way: only the stroke touches the screen.
             guard pendingCharge == nil, t - lastFastTap >= Self.fastMoveInterval else { return }
@@ -216,7 +221,7 @@ final class BattleDriver {
         if case .shield = action {} else { shadow.click(x: action.target.x, y: action.target.y, at: t) }
         if action != .fastMove { lastAction = Self.describe(action); onChange?() }
         busy = true
-        let scanner = scanner, activeName = shadow.switches.activeName
+        let scanner = scanner, activeSlot = shadow.switches.active
         Task { [weak self] in
             do {
                 _ = try await scanner.tapInSession(x: point.x, y: point.y)
@@ -228,7 +233,7 @@ final class BattleDriver {
             if case .charge(_, _, let move, let under) = action, isDriving {
                 // The stroke waits for "Get Ready!" (see `step`).
                 pendingCharge = (move, t)
-                pendingActive = activeName
+                pendingActive = activeSlot
                 undercharging = under
                 getReadyAt = nil
             }

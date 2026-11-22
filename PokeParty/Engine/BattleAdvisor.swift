@@ -36,6 +36,8 @@ nonisolated struct BattleAdvisor: Sendable {
     }
 
     private let team: [Member]
+    /// Our team's species names, for matching the battle's names to the party screen's nicknames.
+    var teamNames: [String] { team.map { $0.names[0] } }
     private let pokemonByName: [String: Pokemon]
     private let entries: [String: RankingEntry]
     private let moves: [String: Move]
@@ -890,5 +892,6 @@ nonisolated extension ShadowBattler {
         // The learned shield net (with its 3v3 context) decides shields on its own; measured without rollouts.
         wantsShieldRollouts = advisor.canRollOut && !advisor.usesShieldNet
         wantsSwitchAdvice = advisor.canRollOut
+        switches.teamNames = advisor.teamNames
     }
 }
