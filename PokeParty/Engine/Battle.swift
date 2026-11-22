@@ -66,6 +66,13 @@ nonisolated final class Battle {
     /// matchup. The 3v3 orchestrator sets this for the duration of a farm window.
     var holdChargedMoves = [false, false]
 
+    /// Per side: decides that side's action when it's free to act (charged move or fast), in place of the engine's
+    /// `ActionLogic` — a player that sees only what the screen would show (rl/ blind players). Return nil for a
+    /// fast move. Nil hook: `ActionLogic`.
+    var actionChooser: [((Battle, Int) -> TimelineAction?)?] = [nil, nil]
+    /// Called with (attacker index, move) each time a move is used — what both players see on screen.
+    var moveObserver: ((Int, BattleMove) -> Void)?
+
     init(_ a: BattlePokemon, _ b: BattlePokemon, startTime: Int = 0, record: Bool = false) {
         var a = a
         var b = b
@@ -247,8 +254,8 @@ nonisolated final class Battle {
         pokemon[i].hasActed = true
 
         let di = i == 0 ? 1 : 0
-        var action = ActionLogic.decideAction(self, pokemon[i], pokemon[di])
-            ?? TimelineAction(type: .fast, actor: i, turn: turns, value: 0, priority: pokemon[i].priority)
+        let chosen = actionChooser[i].map { $0(self, i) } ?? ActionLogic.decideAction(self, pokemon[i], pokemon[di])
+        var action = chosen ?? TimelineAction(type: .fast, actor: i, turn: turns, value: 0, priority: pokemon[i].priority)
         if action.type == .charged && holdChargedMoves[i] {
             action = TimelineAction(type: .fast, actor: i, turn: turns, value: 0, priority: pokemon[i].priority)
         }
@@ -291,6 +298,7 @@ nonisolated final class Battle {
             pokemon[ai].fastMove.damage = damage
         }
         var defenderUsedShield = false
+        moveObserver?(ai, move)
 
         if move.energy > 0 {
             pokemon[ai].energy -= move.energy

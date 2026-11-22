@@ -134,6 +134,17 @@ nonisolated struct ThreeVThreeBattle {
     /// to switch immediately. Nil = the built-in safety gate alone decides.
     var farmDecisionHook: ((SwitchContext, Int) -> Bool)?
 
+    /// Blind play (rl/): per side (0 = A, 1 = B), a player that chooses throws from what the screen would show —
+    /// the opponent as believed (`BlindView`) — in place of the engine's all-seeing `ActionLogic`. Return nil for
+    /// a fast move. Nil: the engine. Shields and switches are decided as usual (the learned nets use revealed info).
+    var blindPlayers: [((Battle, Int, BlindView) -> TimelineAction?)?] = [nil, nil]
+    /// The believed charged moves of an opponent: the ones it has thrown (ids, in order) filled in as a player would
+    /// guess the rest (the meta's moveset). Nil: the thrown ones plus its real others (moves not hidden).
+    var blindMoveGuess: ((BattlePokemon, [String]) -> [BattleMove])?
+    /// Error in a blind player's opponent-energy estimate: added to the true energy (the live tracker's upper
+    /// count runs ~+25 on recordings). 0: exact.
+    var blindEnergyBias = 0
+
     /// Starting HP as a fraction of max (0…1), by team index, for Pokémon whose
     /// health is known going in — the live coach reads it off the HP bars. Any
     /// Pokémon not listed starts at full HP.
@@ -224,6 +235,35 @@ nonisolated struct ThreeVThreeBattle {
         self.learnedShieldNet = learnedShieldNet
     }
 
+    /// Wires the blind players into a segment's battle: both see each charged move thrown (the ledger), and each
+    /// blind side decides against its belief of the opponent.
+    private func installBlindPlayers(_ battle: Battle, active: [Int], ledger: BlindLedger) {
+        battle.moveObserver = { [unowned ledger] side, move in
+            guard move.energy > 0 else { return }
+            ledger.saw(move.moveId, side: side, member: active[side])
+        }
+        let guess = blindMoveGuess, bias = blindEnergyBias
+        for side in 0..<2 {
+            guard let player = blindPlayers[side] else { continue }
+            let other = 1 - side
+            battle.actionChooser[side] = { [unowned ledger] b, i in
+                let truth = b.pokemon[other]
+                let seen = ledger.seen(side: other, member: active[other])
+                var belief = truth
+                if let guess {
+                    belief.chargedMoves = guess(truth, seen)
+                } else {
+                    belief.chargedMoves = seen.compactMap { id in truth.chargedMoves.first { $0.moveId == id } }
+                        + truth.chargedMoves.filter { !seen.contains($0.moveId) }
+                }
+                belief.energy = min(max(truth.energy + bias, 0), 100)
+                belief.refreshMoves(opponent: b.pokemon[i])
+                return player(b, i, BlindView(opponent: belief, opponentSeenMoves: seen,
+                                              opponentsRevealed: ledger.revealed(side: other, current: active[other])))
+            }
+        }
+    }
+
     func run() -> TeamBattleResult {
         var copy = self
         return copy.simulateCore(record: false).result
@@ -284,6 +324,7 @@ nonisolated struct ThreeVThreeBattle {
             // Each farm window lasts at least `minFarmFastMoves` fast moves (≥ 1.5s).
             + (voluntarySwitching && farming ? 2 * battleTimeLimit / (Self.minFarmFastMoves * 500) : 0)
         var segment = 0
+        let ledger = BlindLedger()
 
         while segment < maxSegments {
             segment += 1
@@ -511,6 +552,9 @@ nonisolated struct ThreeVThreeBattle {
                 battle.shieldPolicy = { d, o, move in
                     naive.contains(d) ? true : prior?(d, o, move)
                 }
+            }
+            if blindPlayers.contains(where: { $0 != nil }) {
+                installBlindPlayers(battle, active: [activeA, activeB], ledger: ledger)
             }
             battle.simulate()
             globalTime = battle.time
@@ -1060,5 +1104,34 @@ nonisolated struct ThreeVThreeBattle {
             leadA: leadA, leadB: leadB,
             shieldsA: shieldsA, shieldsB: shieldsB,
             switchPolicy: switchPolicy, voluntarySwitching: voluntarySwitching).runRecorded()
+    }
+}
+
+/// What a blind player knows about its opponent (see `ThreeVThreeBattle.blindPlayers`).
+nonisolated struct BlindView {
+    /// The opponent on the field as believed: true species, HP, shields and fast move (all on screen), its charged
+    /// moves the thrown ones plus a guess, its energy an estimate.
+    var opponent: BattlePokemon
+    /// Charged moves (ids) the opponent on the field has thrown so far this battle.
+    var opponentSeenMoves: [String]
+    /// How many of the opponent's team have been on the field.
+    var opponentsRevealed: Int
+}
+
+/// Who has shown what, across a 3v3's segments: charged moves thrown per (side, team member) and members seen.
+nonisolated final class BlindLedger {
+    private var moves: [[Int: [String]]] = [[:], [:]]
+    private var seenMembers: [Set<Int>] = [[], []]
+
+    func saw(_ moveId: String, side: Int, member: Int) {
+        seenMembers[side].insert(member)
+        if !(moves[side][member]?.contains(moveId) ?? false) { moves[side][member, default: []].append(moveId) }
+    }
+
+    func seen(side: Int, member: Int) -> [String] { moves[side][member] ?? [] }
+
+    func revealed(side: Int, current: Int) -> Int {
+        seenMembers[side].insert(current)
+        return seenMembers[side].count
     }
 }

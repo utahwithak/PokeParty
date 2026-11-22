@@ -875,6 +875,169 @@ if CommandLine.arguments.contains("--full-eval") {
     exit(0)
 }
 
+// MARK: - --blind-league: players that only see what the screen shows
+
+// Every player plays with the same learned shield + switch nets; they differ in how they throw. "engine" is the
+// classic all-seeing battle AI; the others see the opponent as believed (`ThreeVThreeBattle.blindPlayers`): its
+// thrown charged moves plus the meta's moveset for the rest, its energy off by `--bias`. Round robin over random
+// teams, both seats. Prints each pairing's win rate and mean rating, and each player's average.
+if CommandLine.arguments.contains("--blind-league") {
+    let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
+    let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
+    let teamCount = flagValue("--blind-league", default: 30)
+    let seed = UInt64(flagValue("--seed", default: 777))
+    let bias = flagValue("--bias", default: 0)
+    let offMeta = flagValue("--offmeta", default: 0)   // % of team members with a non-meta charged move
+    let trios = buildTrios(count: teamCount, seed: seed)
+    // Off-meta movesets, fixed per team (both seats play the same teams): one charged move swapped for another
+    // the species learns, so the meta guess is wrong about it until it's thrown.
+    var offMetaMoves: [[Int: [String]]] = Array(repeating: [:], count: trios.count)
+    var offRng = SplitMix64(state: seed ^ 0x0FF)
+    for t in trios.indices {
+        for (slot, member) in trios[t].enumerated() where Int(offRng.next(below: 100)) < offMeta {
+            let c = pool[member].combatant
+            let others = c.species.chargedMoves.filter { !c.chargedMoveIds.contains($0) && movesById[$0] != nil }
+            guard !others.isEmpty else { continue }
+            var ids = c.chargedMoveIds
+            ids[offRng.next(below: ids.count)] = others[offRng.next(below: others.count)]
+            offMetaMoves[t][slot] = ids
+        }
+    }
+    func team(_ t: Int) -> [BattlePokemon]? {
+        ThreeVThreeBattle.makeTeam(trios[t].enumerated().map { slot, m in
+            var c = pool[m].combatant
+            if let ids = offMetaMoves[t][slot] { c = MatchupSimulator.Combatant(species: c.species, shadow: c.shadow, fastMoveId: c.fastMoveId, chargedMoveIds: ids) }
+            return c
+        }, stats: trios[t].map { pool[$0].stats }, movesById: movesById)
+    }
+    let rankMoves = Dictionary(rankings.map { ($0.speciesId, Array($0.moveset.dropFirst())) }, uniquingKeysWith: { a, _ in a })
+
+    // Believed charged moves: the thrown ones, then the meta's, two in all (cached; read from many threads).
+    final class GuessCache: @unchecked Sendable {   // guarded by `lock`
+        var moves: [String: [BattleMove]] = [:]
+        let lock = NSLock()
+    }
+    let cache = GuessCache()
+    let guess: (BattlePokemon, [String]) -> [BattleMove] = { truth, seen in
+        let key = truth.speciesId + "|" + seen.joined(separator: ",")
+        if let hit = cache.lock.withLock({ cache.moves[key] }) { return hit }
+        var ids = seen
+        for id in rankMoves[truth.speciesId] ?? truth.chargedMoves.map(\.moveId) where ids.count < 2 && !ids.contains(id) {
+            ids.append(id)
+        }
+        let moves: [BattleMove]
+        if let species = speciesById[truth.speciesId],
+           let made = MatchupSimulator.makeBattlePokemon(
+               MatchupSimulator.Combatant(species: species, shadow: species.isShadow,
+                                          fastMoveId: truth.fastMove.moveId, chargedMoveIds: ids),
+               stats: truth.stats, movesById: movesById, shields: 0) as BattlePokemon? {
+            moves = made.chargedMoves
+        } else {
+            moves = truth.chargedMoves
+        }
+        cache.lock.withLock { cache.moves[key] = moves }
+        return moves
+    }
+
+    typealias Player = (Battle, Int, BlindView) -> TimelineAction?
+    func charged(_ b: Battle, _ i: Int, _ index: Int?) -> TimelineAction? {
+        guard let index else { return nil }
+        return TimelineAction(type: .charged, actor: i, turn: b.turns, value: index, priority: b.pokemon[i].priority)
+    }
+    func rulesPlayer(_ rules: ThrowRules.Rules) -> Player {
+        { b, i, v in
+            let me = b.pokemon[i]
+            let call = ThrowRules.decide(b, me: me, them: v.opponent, opponentEnergyKnown: true, rules: rules)
+            return charged(b, i, call.move.flatMap { name in me.chargedMoves.firstIndex { $0.name == name } })
+        }
+    }
+    let players: [(name: String, play: Player?)] = [
+        ("engine", nil),
+        ("engine-blind", { b, i, v in ActionLogic.decideAction(b, b.pokemon[i], v.opponent) }),
+        ("rules-blind", rulesPlayer(.all)),
+        ("-cramorant", rulesPlayer(ThrowRules.Rules.all.subtracting(.cramorant))),
+        ("-farmDown", rulesPlayer(ThrowRules.Rules.all.subtracting(.farmDown))),
+        ("-koRace", rulesPlayer(ThrowRules.Rules.all.subtracting(.koRace))),
+        ("-finisher", rulesPlayer(ThrowRules.Rules.all.subtracting(.finisher))),
+        ("-notWorth", rulesPlayer(ThrowRules.Rules.all.subtracting(.notWorthWaiting))),
+        ("nuke", { b, i, _ in
+            let me = b.pokemon[i]
+            guard let best = me.chargedMoves.indices.max(by: { me.chargedMoves[$0].damage < me.chargedMoves[$1].damage }),
+                  me.chargedMoves[best].energy <= me.energy else { return nil }
+            return charged(b, i, best)
+        }),
+        ("spam", { b, i, _ in
+            let me = b.pokemon[i]
+            return charged(b, i, me.chargedMoves.indices.filter { me.chargedMoves[$0].energy <= me.energy }
+                .min { me.chargedMoves[$0].energy < me.chargedMoves[$1].energy })
+        }),
+    ]
+    let only = stringFlag("--players").map { Set($0.split(separator: ",").map(String.init)) }
+    let active = players.indices.filter { only?.contains(players[$0].name) ?? true }
+
+    var pairs: [(Int, Int)] = []
+    for i in 0..<trios.count { for j in (i + 1)..<trios.count { pairs.append((i, j)) } }
+    print("Blind league: \(active.map { players[$0].name }.joined(separator: ", ")) · \(trios.count) teams, \(pairs.count) pairings × 2 seats · energy bias \(bias) · off-meta \(offMeta)%")
+
+    // Rating for player p (seat A) vs q (seat B) on teams (ti, tj).
+    func play(_ ti: Int, _ tj: Int, _ p: Int, _ q: Int) -> Int? {
+        guard let a = team(ti), let b = team(tj) else { return nil }
+        var battle = ThreeVThreeBattle(teamA: a, teamB: b, optimalShields: false, voluntarySwitching: true,
+                                       learnedShieldNet: shieldNet)
+        battle.switchDecisionHook = { switchNet.decide($0) }
+        battle.blindPlayers = [players[p].play, players[q].play]
+        battle.blindMoveGuess = guess
+        battle.blindEnergyBias = bias
+        return battle.run().ratingA
+    }
+
+    final class Tally: @unchecked Sendable {   // guarded by `lock`
+        var wins: [[Double]], rating: [[Double]], games: [[Int]]
+        let lock = NSLock()
+        init(_ n: Int) {
+            wins = Array(repeating: Array(repeating: 0, count: n), count: n)
+            rating = wins; games = Array(repeating: Array(repeating: 0, count: n), count: n)
+        }
+    }
+    let n = players.count, tally = Tally(n)
+    var matchups: [(Int, Int)] = []
+    for x in active.indices { for y in active.indices where y > x { matchups.append((active[x], active[y])) } }
+    let started = Date()
+    for (p, q) in matchups {
+        DispatchQueue.concurrentPerform(iterations: pairs.count) { k in
+            let (ti, tj) = pairs[k]
+            // Both seats, and both team assignments: p plays each team once from each side.
+            for (x, y, ta, tb) in [(p, q, ti, tj), (q, p, ti, tj), (p, q, tj, ti), (q, p, tj, ti)] {
+                guard let r = play(ta, tb, x, y) else { continue }
+                let rp = x == p ? r : 1000 - r
+                tally.lock.withLock {
+                    tally.games[p][q] += 1
+                    tally.rating[p][q] += Double(rp)
+                    tally.wins[p][q] += rp > 500 ? 1 : (rp == 500 ? 0.5 : 0)
+                }
+            }
+        }
+        let g = Double(max(tally.games[p][q], 1))
+        print(String(format: "  %-13@ vs %-13@  win %5.1f%%  rating %6.1f  (%d games)",
+                      players[p].name, players[q].name, 100 * tally.wins[p][q] / g, tally.rating[p][q] / g, tally.games[p][q]))
+    }
+    print("\nAverage over its pairings (win rate, rating):")
+    var rows: [(String, Double, Double)] = []
+    for p in active {
+        var w = 0.0, r = 0.0, g = 0.0
+        for q in active where q != p {
+            let (a, b) = p < q ? (p, q) : (q, p)
+            let games = Double(tally.games[a][b]); guard games > 0 else { continue }
+            let wr = tally.wins[a][b] / games, rr = tally.rating[a][b] / games
+            w += p < q ? wr : 1 - wr; r += p < q ? rr : 1000 - rr; g += 1
+        }
+        rows.append((players[p].name, 100 * w / max(g, 1), r / max(g, 1)))
+    }
+    for row in rows.sorted(by: { $0.1 > $1.1 }) { print(String(format: "  %-13@ %5.1f%%  %6.1f", row.0, row.1, row.2)) }
+    print(String(format: "(%.0fs)", Date().timeIntervalSince(started)))
+    exit(0)
+}
+
 // MARK: - --lead-eval: is choosing your lead by expected value worth it?
 
 // Leads are picked blind in GBL (no revealed info), so a team's best lead is

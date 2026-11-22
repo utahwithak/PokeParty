@@ -332,10 +332,6 @@ nonisolated struct BattleAdvisor: Sendable {
                             theirHP: theirHP, theirEnergy: theirEnergy, theirActive: theirActive, theirSize: theirSize)
     }
 
-    /// The share of a charged move's damage an undercharged throw (stopped at NICE!) is taken to deal. A guess:
-    /// the game doesn't show the multiplier.
-    static let underchargeShare = 0.5
-
     /// Opponent teams sampled per rollout, and how much better (blended score, see `BattleCoach.Option`)
     /// shielding must come out to spend the shield. Both guesses.
     static let rolloutSamples = 32
@@ -699,142 +695,14 @@ nonisolated struct BattleAdvisor: Sendable {
         them.reset(opponent: me)
         me.index = 0
         them.index = 1
-        // Its counter (15% of our max HP + 1) would faint us: farm it down instead of throwing into it — unless
-        // they'd knock us out first anyway, when a throw is still better than nothing.
-        // (A shield on their side would block the hit and the counter with it.)
-        if them.gulpMissileForm != .none, them.shields == 0, Int((0.15 * Double(me.stats.hp)).rounded(.down)) + 1 >= me.hp,
-           !theyKO(me, them) {
-            return .init(move: nil, reason: "Cramorant's catch would faint you: farm it down")
-        }
         // Throw timing (hold until their fast move lands) needs their fast-move phase: only when the HP bar
         // has locked it (`OpponentTracker.fastMoveRemaining` is nil otherwise).
         me.optimizeMoveTiming = c.opponentCooldown != nil
         // Mid-move, in whole turns: the engine's timing logic works in 500 ms steps.
         them.cooldown = c.opponentCooldown.map { Int(($0 / 0.5).rounded()) * 500 } ?? 0
         let battle = Battle(me, them)
-
-        // They're nearly out and dry (just threw): fast moves finish them before they reach a charged move, so a
-        // throw only wastes energy the next matchup could use. Only with their energy tracked.
-        if c.opponentEnergy != nil, let farm = farmDown(me, them) { return farm }
-
-        let action = ActionLogic.decideAction(battle, me, them)
-        let move = action.flatMap { a in me.chargedMoves.indices.contains(a.value) ? me.chargedMoves[a.value] : nil }
-        guard let move else {
-            // Holding for more energy only pays if we live to spend it: when they'd KO us first (they're
-            // farming us down), any ready move now beats the big one never thrown.
-            if let race = koRace(me, them) { return race }
-            if let finish = finisherNow(me, them) { return finish }
-            if let better = notWorthWaiting(me, them) { return better }
-            return .init(move: nil, reason: holdReason(me, them))
-        }
-        let damage = DamageCalculator.damage(me, them, move)
-        let reason: String
-        if them.shields == 0, damage >= them.hp {
-            // Lethal with room to spare: undercharge (see `ThrowAdvice.undercharge`) — but only when they can't
-            // answer. With a charged move ready, or one fast move away (a CMP tie, or theirs coming while we're in
-            // the minigame), the KO has to be certain: full charge.
-            let theyCanThrow = them.chargedMoves.contains { Double($0.energy) <= Double(them.energy + them.fastMove.energyGain) }
-            if Double(damage) * Self.underchargeShare >= Double(them.hp), !theyCanThrow {
-                return .init(move: move.name, reason: "lethal even undercharged", undercharge: true)
-            }
-            reason = theyCanThrow ? "lethal — full charge, they can throw" : "lethal"
-        } else if theyKO(me, them) {
-            reason = "you'd faint first"
-        } else if them.shields > 0, let best = me.bestChargedMove, best.moveId != move.moveId, move.energy < best.energy {
-            reason = "bait before \(best.name)"
-        } else {
-            reason = "\(Int((Double(damage) / Double(max(them.hp, 1)) * 100).rounded()))% of their HP"
-        }
-        return .init(move: move.name, reason: reason)
-    }
-
-    /// Whether they'd faint us before we reach the move worth holding for (the dearest one, or the best): if so,
-    /// the hardest-hitting ready move now. Their KO time: fast moves alone, or (with no shield left) fast moves
-    /// up to a charged move that finishes us. Ours: fast moves to that move's energy, plus one move's slack.
-    private func koRace(_ me: BattlePokemon, _ them: BattlePokemon) -> ShadowBattler.ThrowAdvice? {
-        let ready = me.chargedMoves.filter { $0.energy <= me.energy }
-        guard let now = ready.max(by: { DamageCalculator.damage(me, them, $0) < DamageCalculator.damage(me, them, $1) }),
-              let target = me.chargedMoves.filter({ $0.energy > me.energy }).max(by: { $0.energy < $1.energy }),
-              me.fastMove.energyGain > 0 else { return nil }
-        let ourMoves = ceil(Double(target.energy - me.energy) / Double(me.fastMove.energyGain))
-        let ourTime = (ourMoves + 1) * Double(me.fastMove.cooldown) / 1000
-
-        let fast = max(1, DamageCalculator.damage(them, me, them.fastMove))
-        let theirMove = Double(max(them.fastMove.cooldown, 500)) / 1000
-        var theirTime = ceil(Double(me.hp) / Double(fast)) * theirMove
-        if me.shields == 0, them.fastMove.energyGain > 0 {
-            for m in them.chargedMoves {
-                let needed = max(0, ceil(Double(m.energy - them.energy) / Double(them.fastMove.energyGain)))
-                if Double(fast) * needed + Double(DamageCalculator.damage(them, me, m)) >= Double(me.hp) {
-                    theirTime = min(theirTime, needed * theirMove)
-                }
-            }
-        }
-        guard theirTime <= ourTime else { return nil }
-        return .init(move: now.name, reason: "you'd faint before \(target.name) (~\(Int(theirTime.rounded()))s vs \(Int(ourTime.rounded()))s)")
-    }
-
-    /// Farm them down instead of throwing: our fast moves knock them out with a fast move to spare before
-    /// their fast moves reach their cheapest charged move, and theirs can't knock us out meanwhile.
-    private func farmDown(_ me: BattlePokemon, _ them: BattlePokemon) -> ShadowBattler.ThrowAdvice? {
-        let ourFast = DamageCalculator.damage(me, them, me.fastMove)
-        guard ourFast > 0, me.fastMove.cooldown > 0, them.fastMove.energyGain > 0,
-              me.chargedMoves.contains(where: { $0.energy <= me.energy }),
-              let cheapest = them.chargedMoves.min(by: { $0.energy < $1.energy }) else { return nil }
-        let ours = Double(me.fastMove.cooldown) / 1000, theirs = Double(max(them.fastMove.cooldown, 500)) / 1000
-        let koTime = ceil(Double(them.hp) / Double(ourFast)) * ours
-        let throwTime = ceil(Double(max(0, cheapest.energy - them.energy)) / Double(them.fastMove.energyGain)) * theirs
-        guard throwTime > koTime + ours else { return nil }
-        let theirFast = DamageCalculator.damage(them, me, them.fastMove)
-        guard Double(theirFast) * ceil(koTime / theirs) < Double(me.hp) else { return nil }
-        return .init(move: nil, reason: "farm down: fast moves KO in ~\(Int(koTime.rounded()))s, before \(cheapest.name) (~\(Int(throwTime.rounded()))s)")
-    }
-
-    /// A ready move that faints them unless they shield, while they can throw now (or after one fast move): throw
-    /// it — it KOs or takes a shield, where holding for a bigger one hands them their throw first (Lapras holding
-    /// for Ice Beam with Sparkling Aria up while a low Gourgeist threw Seed Bomb). The cheapest such move.
-    private func finisherNow(_ me: BattlePokemon, _ them: BattlePokemon) -> ShadowBattler.ThrowAdvice? {
-        let theyCanThrow = them.chargedMoves.contains { $0.energy <= them.energy + them.fastMove.energyGain }
-        guard theyCanThrow, let move = me.chargedMoves
-            .filter({ $0.energy <= me.energy && DamageCalculator.damage(me, them, $0) >= them.hp })
-            .min(by: { $0.energy < $1.energy }) else { return nil }
-        return .init(move: move.name, reason: them.shields > 0 ? "KOs or takes a shield — they can throw" : "lethal — they can throw")
-    }
-
-    /// Holding a ready move for a dearer one that does less damage per energy against this opponent (Blastoise
-    /// waiting on Skull Bash with Hydro Cannon up) only gives them time: throw the ready one. Not when a bait is
-    /// the point — a cheaper ready move while they have shields and the dearer one is the nuke stays a hold.
-    private func notWorthWaiting(_ me: BattlePokemon, _ them: BattlePokemon) -> ShadowBattler.ThrowAdvice? {
-        func dpe(_ m: BattleMove) -> Double { Double(DamageCalculator.damage(me, them, m)) / Double(max(m.energy, 1)) }
-        let ready = me.chargedMoves.filter { $0.energy <= me.energy }
-        guard let best = ready.max(by: { dpe($0) < dpe($1) }),
-              let waiting = me.chargedMoves.filter({ $0.energy > me.energy }).max(by: { $0.energy < $1.energy }),
-              dpe(best) >= dpe(waiting) else { return nil }
-        return .init(move: best.name, reason: "\(best.name) hits harder per energy than \(waiting.name)")
-    }
-
-    /// Could they faint us before our next fast move lands: a ready charged move through no shield, or fast moves.
-    private func theyKO(_ me: BattlePokemon, _ them: BattlePokemon) -> Bool {
-        let fast = DamageCalculator.damage(them, me, them.fastMove)
-        let hitsBeforeOurs = max(1, Int(ceil(Double(me.fastMove.cooldown) / Double(max(them.fastMove.cooldown, 500)))))
-        if fast * hitsBeforeOurs >= me.hp { return true }
-        guard me.shields == 0 else { return false }
-        return them.chargedMoves.contains { $0.energy <= them.energy && DamageCalculator.damage(them, me, $0) >= me.hp }
-    }
-
-    /// Why the engine kept fast-moving with a move ready.
-    private func holdReason(_ me: BattlePokemon, _ them: BattlePokemon) -> String {
-        let target = ChargeTiming.targetCooldown(pokeFastCooldown: me.fastMove.cooldown, opponentFastCooldown: them.fastMove.cooldown)
-        if me.optimizeMoveTiming, target > 0, them.cooldown == 0 || them.cooldown > target {
-            return "timing: throw as their fast move lands"
-        }
-        if let best = me.bestChargedMove, me.energy < best.energy, them.shields > 0 {
-            return "build to \(best.name)"
-        }
-        if let best = me.bestChargedMove, best.selfDebuffing, me.energy < 100 {
-            return "stack energy for \(best.name)"
-        }
-        return "keep fast-moving"
+        let call = ThrowRules.decide(battle, me: me, them: them, opponentEnergyKnown: c.opponentEnergy != nil)
+        return .init(move: call.move, reason: call.reason, undercharge: call.undercharge)
     }
 
     private static func hp(_ fraction: Double?, of pokemon: BattlePokemon) -> Int {
