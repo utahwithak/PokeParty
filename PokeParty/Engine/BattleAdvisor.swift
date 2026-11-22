@@ -713,6 +713,10 @@ nonisolated struct BattleAdvisor: Sendable {
         them.cooldown = c.opponentCooldown.map { Int(($0 / 0.5).rounded()) * 500 } ?? 0
         let battle = Battle(me, them)
 
+        // They're nearly out and dry (just threw): fast moves finish them before they reach a charged move, so a
+        // throw only wastes energy the next matchup could use. Only with their energy tracked.
+        if c.opponentEnergy != nil, let farm = farmDown(me, them) { return farm }
+
         let action = ActionLogic.decideAction(battle, me, them)
         let move = action.flatMap { a in me.chargedMoves.indices.contains(a.value) ? me.chargedMoves[a.value] : nil }
         guard let move else {
@@ -768,6 +772,22 @@ nonisolated struct BattleAdvisor: Sendable {
         }
         guard theirTime <= ourTime else { return nil }
         return .init(move: now.name, reason: "you'd faint before \(target.name) (~\(Int(theirTime.rounded()))s vs \(Int(ourTime.rounded()))s)")
+    }
+
+    /// Farm them down instead of throwing: our fast moves knock them out with a fast move to spare before
+    /// their fast moves reach their cheapest charged move, and theirs can't knock us out meanwhile.
+    private func farmDown(_ me: BattlePokemon, _ them: BattlePokemon) -> ShadowBattler.ThrowAdvice? {
+        let ourFast = DamageCalculator.damage(me, them, me.fastMove)
+        guard ourFast > 0, me.fastMove.cooldown > 0, them.fastMove.energyGain > 0,
+              me.chargedMoves.contains(where: { $0.energy <= me.energy }),
+              let cheapest = them.chargedMoves.min(by: { $0.energy < $1.energy }) else { return nil }
+        let ours = Double(me.fastMove.cooldown) / 1000, theirs = Double(max(them.fastMove.cooldown, 500)) / 1000
+        let koTime = ceil(Double(them.hp) / Double(ourFast)) * ours
+        let throwTime = ceil(Double(max(0, cheapest.energy - them.energy)) / Double(them.fastMove.energyGain)) * theirs
+        guard throwTime > koTime + ours else { return nil }
+        let theirFast = DamageCalculator.damage(them, me, them.fastMove)
+        guard Double(theirFast) * ceil(koTime / theirs) < Double(me.hp) else { return nil }
+        return .init(move: nil, reason: "farm down: fast moves KO in ~\(Int(koTime.rounded()))s, before \(cheapest.name) (~\(Int(throwTime.rounded()))s)")
     }
 
     /// A ready move that faints them unless they shield, while they can throw now (or after one fast move): throw

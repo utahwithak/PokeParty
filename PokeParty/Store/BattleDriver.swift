@@ -86,7 +86,7 @@ final class BattleDriver {
     private var getReadyAt: TimeInterval?
     /// The stroke starts this long after "Get Ready!" (the bubbles follow it), or after `minigameFallback` with no banner read.
     static let getReadyLead: TimeInterval = 0.4
-    static let minigameFallback: TimeInterval = 2.5
+    static let minigameFallback: TimeInterval = 1.8
     /// After their move (a lost CMP tie) the fallback waits longer: the gaps between their prompt, "… used …",
     /// "BLOCKED!" and our "Get Ready!" run up to ~3 s, and a stroke started in one swipes over their animation.
     static let minigameFallbackAfterTheirs: TimeInterval = 5

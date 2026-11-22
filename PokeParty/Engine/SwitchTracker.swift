@@ -274,15 +274,28 @@ nonisolated struct SwitchTracker: Sendable {
         activeChanged(to: name, at: t)
     }
 
-    /// A species name from the team for the one roster slot under a nickname that's no team species.
-    private mutating func placeBySpecies(_ name: String) -> Int? {
+    /// The one roster slot under a nickname that's no team species, when `name` is a team species none of the
+    /// roster's names match.
+    private func orphanSlot(forSpecies name: String) -> Int? {
         func isSpecies(_ n: String) -> Bool {
             teamNames.contains { Self.matches($0, n) || Self.normalized(n).hasPrefix(Self.normalized($0)) }
         }
-        guard isSpecies(name) else { return nil }
+        guard isSpecies(name), Self.bestMatch(name, in: roster) == nil, roster.allSatisfy({ $0 != nil }) else { return nil }
         let orphans = roster.indices.filter { roster[$0].map { !isSpecies($0) } ?? false }
-        guard orphans.count == 1, roster.filter({ $0 == nil }).isEmpty else { return nil }
-        let slot = orphans[0], old = roster[slot] ?? "?"
+        return orphans.count == 1 ? orphans[0] : nil
+    }
+
+    /// The bench card for a species the advice names (`BattleAdvisor` speaks species) whose party name is a
+    /// nickname: "switch to Gastrodon" with "Shellos41" on the roster.
+    func benchSlot(forSpecies name: String) -> BenchSlot? {
+        guard let slot = orphanSlot(forSpecies: name) else { return nil }
+        return bench.first { $0.partyIndex == slot }
+    }
+
+    /// A species name from the team for the one roster slot under a nickname that's no team species.
+    private mutating func placeBySpecies(_ name: String) -> Int? {
+        guard let slot = orphanSlot(forSpecies: name) else { return nil }
+        let old = roster[slot] ?? "?"
         roster[slot] = name
         rosterSource[slot] = "species"
         note("roster[\(slot)] = \(name) (species, was \(old))")

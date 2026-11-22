@@ -211,6 +211,7 @@ nonisolated struct ShadowBattler: Sendable {
            switches.switchReadyIn(at: t) == 0,
            // By name; with one on the bench (names unknown without a party screen) it's that card.
            let slot = switches.bench.first(where: { $0.name.map { Self.samePokemon($0, target) } ?? false })
+               ?? switches.benchSlot(forSpecies: target)
                ?? (switches.bench.count == 1 ? switches.bench.first : nil) {
             return .switchTo(card: slot.card, name: slot.name ?? target)
         }
