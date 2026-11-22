@@ -69,5 +69,20 @@ all-seeing play, and throw / bait decisions were never learned at all (ActionLog
 
   r2 across energy error 0 / 10 / 40: vs engine 54.5 / 55.5 / 53.0%, vs rules 54.3 / 58.5 / 61.2%, vs nuke and
   spam 64–69%. **Ship r2** (`rl/data/throw_policy_r1b.json` + `throw_policy_r2.json`, margin 40).
-- Next (step 4): use the chain live — `BattleAdvisor.charge` already builds `me` / believed `them`; the chain needs
-  `ThrowRules` as its base plus counts left (Situation has them). Then blind shield / switch heads.
+
+## Step 4: live + team finding (2026-11-22)
+- `LearnedThrow` (Engine/ThrowObservation.swift): ThrowRules' call refined by the bundled nets
+  (Resources/throw_policy_r1.json = r1b, r2), margin 40; skips the nets when the opponent's energy isn't tracked.
+  `BattleAdvisor.learnedThrow` (default `.bundled`) → live HUD calls / the bot; reasons read "net: hold (+66 over …)".
+  Replay: `bin/replay … --throw-nets a.json,b.json` (no app bundle there).
+- Recordings: agreement with the human's throws 159→156 of 253 — not a quality measure (the user: "I'm not a great
+  player"); judge by the league / live results instead.
+- "Hold over a lethal throw" overrides (≈20 of 66 on recordings) are right in the sim: the chain beats a variant
+  that never makes them 51–52% (it banks fast moves before the KO when safe).
+- Team finding: `TeamFinder` / `TeamOptimizer` take `learnedThrows: Bool = false` (`applyLearnedThrows`, both sides,
+  energy error +25). Cost ×1.4 CPU (blind players skip turns with nothing affordable). UI toggle not wired (the
+  Team Finder model / views had uncommitted work in progress).
+- `rl --throw-rank N --rank-a X --rank-b Y`: rankings are very sensitive to how battles are played (Spearman, 80
+  teams): engine vs engine with +25 energy error 0.90; engine vs rules 0.71; rules vs learned 0.57; engine vs
+  learned 0.53 (top-5 overlap 0); engine vs nuke 0.46. Teams that profit from patient play rise (Talonflame +
+  2 Gourgeist 67→10). Which play the finder should assume (own side learned, field like the ladder?) is open.

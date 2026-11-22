@@ -247,6 +247,8 @@ nonisolated struct ThreeVThreeBattle {
             guard let player = blindPlayers[side] else { continue }
             let other = 1 - side
             battle.actionChooser[side] = { [unowned ledger] b, i in
+                // Nothing affordable: a fast move is the only action (a charged one would be refused).
+                guard b.pokemon[i].chargedMoves.contains(where: { $0.energy <= b.pokemon[i].energy }) else { return nil }
                 let truth = b.pokemon[other]
                 let seen = ledger.seen(side: other, member: active[other])
                 var belief = truth

@@ -160,6 +160,7 @@ nonisolated enum TeamOptimizer {
         learnedShields: Bool = true,
         learnedSwitches: Bool = true,
         learnedFarming: Bool = true,
+        learnedThrows: Bool = false,
         voluntarySwitching: Bool = false,
         optimalShields: Bool = false,
         playSkill: PlaySkill = .perfect,
@@ -183,6 +184,7 @@ nonisolated enum TeamOptimizer {
         let shieldNet = learnedShields ? ShieldPolicyNet.bundled : nil
         let switchNet = learnedSwitches ? SwitchPolicyNet.bundled : nil
         let farmNet = learnedFarming ? FarmPolicyNet.bundled : nil
+        let learnedThrow = learnedThrows ? LearnedThrow.bundled : nil
 
         let strongAgainstCandidates = strongAgainstMembers.prefix(4).compactMap {
             makeLockedCandidate(member: $0, cpCap: cpCap, pokemonById: pokemonById)
@@ -234,7 +236,7 @@ nonisolated enum TeamOptimizer {
         // (team, meta team) outcomes, so work one climber did isn't redone.
         let env = EvalEnv(
             pool: pool, metaField: metaField, movesById: movesById,
-            shieldNet: shieldNet, switchNet: switchNet, farmNet: farmNet,
+            shieldNet: shieldNet, switchNet: switchNet, farmNet: farmNet, learnedThrow: learnedThrow,
             voluntarySwitching: voluntarySwitching, optimalShields: optimalShields,
             mistakeRate: playSkill.mistakeRate)
 
@@ -288,6 +290,7 @@ nonisolated enum TeamOptimizer {
         learnedShields: Bool = true,
         learnedSwitches: Bool = true,
         learnedFarming: Bool = true,
+        learnedThrows: Bool = false,
         voluntarySwitching: Bool = false,
         optimalShields: Bool = false,
         playSkill: PlaySkill = .perfect,
@@ -304,6 +307,7 @@ nonisolated enum TeamOptimizer {
         let shieldNet = learnedShields ? ShieldPolicyNet.bundled : nil
         let switchNet = learnedSwitches ? SwitchPolicyNet.bundled : nil
         let farmNet = learnedFarming ? FarmPolicyNet.bundled : nil
+        let learnedThrow = learnedThrows ? LearnedThrow.bundled : nil
 
         var results = teams
         var completed = 0
@@ -343,6 +347,7 @@ nonisolated enum TeamOptimizer {
                             battle.switchDecisionHook = { $0.side == 0 ? fallible($0) : normal($0) }
                         }
                         battle.applyFarmNet(farmNet)
+                        battle.applyLearnedThrows(learnedThrow)
                         switch battle.run().winner {
                         case .teamA: wins += 1
                         case .teamB: losses += 1
@@ -1003,6 +1008,7 @@ nonisolated enum TeamOptimizer {
         private let shieldNet: ShieldPolicyNet?
         private let switchNet: SwitchPolicyNet?
         private let farmNet: FarmPolicyNet?
+        private let learnedThrow: LearnedThrow?
         private let voluntarySwitching: Bool
         private let optimalShields: Bool
         /// Chance the player's own switch decisions are replaced by random legal
@@ -1024,7 +1030,7 @@ nonisolated enum TeamOptimizer {
 
         init(
             pool: [Candidate], metaField: [MetaTeam], movesById: [String: Move],
-            shieldNet: ShieldPolicyNet?, switchNet: SwitchPolicyNet?, farmNet: FarmPolicyNet?,
+            shieldNet: ShieldPolicyNet?, switchNet: SwitchPolicyNet?, farmNet: FarmPolicyNet?, learnedThrow: LearnedThrow? = nil,
             voluntarySwitching: Bool, optimalShields: Bool, mistakeRate: Double = 0
         ) {
             self.pool = pool
@@ -1035,6 +1041,7 @@ nonisolated enum TeamOptimizer {
             self.shieldNet = shieldNet
             self.switchNet = switchNet
             self.farmNet = farmNet
+            self.learnedThrow = learnedThrow
             self.voluntarySwitching = voluntarySwitching
             self.optimalShields = optimalShields
             self.mistakeRate = mistakeRate
@@ -1083,6 +1090,7 @@ nonisolated enum TeamOptimizer {
                 battle.switchDecisionHook = { switchNet.decide($0) }
             }
             battle.applyFarmNet(farmNet)
+            battle.applyLearnedThrows(learnedThrow)
             switch battle.run().winner {
             case .teamA: return .win
             case .teamB: return .loss

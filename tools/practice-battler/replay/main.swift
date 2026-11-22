@@ -129,6 +129,15 @@ if !CommandLine.arguments.contains("--no-advisor"), let gm = try? JSONDecoder().
         // --shield-net: shield calls from the learned shield policy instead of the rules (an experiment).
         advisor = BattleAdvisor(team: team, pokemon: gm.pokemon, rankings: rankings, moves: gm.moves, cpCap: cap,
                                 pool: pool, nets: nets, shieldsByNet: CommandLine.arguments.contains("--shield-net"))
+        // --throw-nets a.json,b.json: the learned throw player over the rules (the app loads them from its bundle);
+        // without it the rules alone.
+        if let i = CommandLine.arguments.firstIndex(of: "--throw-nets"), i + 1 < CommandLine.arguments.count {
+            let nets = CommandLine.arguments[i + 1].split(separator: ",").compactMap {
+                try? ThrowPolicyNet(contentsOf: URL(fileURLWithPath: String($0)))
+            }
+            advisor?.learnedThrow = nets.isEmpty ? nil : LearnedThrow(nets: nets)
+            print("Throw nets: \(nets.count)")
+        }
         print("Shield advisor team: " + team.map { "\($0.speciesName) (\($0.battler.chargedMoves.map(\.name).joined(separator: ", ")))" }.joined(separator: "; "))
     }
 }

@@ -106,3 +106,67 @@ nonisolated struct ThrowPolicyNet: Sendable {
         return legal.max { v[$0.rawValue] < v[$1.rawValue] } ?? .hold
     }
 }
+
+/// The shipped throw player (docs/PLAN_blind_ai.md): the rules' call (`ThrowRules`), refined by each learned net in
+/// turn — a net's pick replaces the call only when it predicts more than `margin` rating better (conservative
+/// improvement; each net was trained over the ones before it). Used live by the advisor and by simulated battles
+/// (`ThreeVThreeBattle.applyLearnedThrows`).
+nonisolated struct LearnedThrow: Sendable {
+    let nets: [ThrowPolicyNet]
+    var margin = 40.0
+
+    /// Round 1 (over the rules) and round 2 (over round 1), from Resources/throw_policy_r{1,2}.json.
+    static let bundled: LearnedThrow? = {
+        let nets = ["throw_policy_r1", "throw_policy_r2"].compactMap { name in
+            Bundle.main.url(forResource: name, withExtension: "json").flatMap { try? ThrowPolicyNet(contentsOf: $0) }
+        }
+        return nets.count == 2 ? LearnedThrow(nets: nets) : nil
+    }()
+
+    func decide(_ battle: Battle, me: BattlePokemon, view: BlindView, opponentEnergyKnown: Bool) -> ThrowRules.Call {
+        let call = ThrowRules.decide(battle, me: me, them: view.opponent, opponentEnergyKnown: opponentEnergyKnown)
+        let legal = ThrowObservation.legal(me)
+        // Without an energy estimate the nets' inputs are unlike anything they were trained on (the estimate there
+        // is never missing): the rules alone.
+        guard legal.count > 1, opponentEnergyKnown else { return call }
+        let thrown = call.move.flatMap { name in me.chargedMoves.firstIndex { $0.name == name } }
+        var action = legal.first { ThrowObservation.moveIndex($0, me) == thrown } ?? .hold
+        let ruled = action
+        let x = ThrowObservation.capture(me: me, view: view)
+        var gain = 0.0
+        for net in nets {
+            let q = net.values(x)
+            let best = legal.max { q[$0.rawValue] < q[$1.rawValue] } ?? .hold
+            // Values are in units of 100 rating (rl/train_throw.py).
+            let edge = (q[best.rawValue] - q[action.rawValue]) * 100
+            if edge > margin { action = best; gain = edge }
+        }
+        guard action != ruled else { return call }
+        let move = ThrowObservation.moveIndex(action, me).map { me.chargedMoves[$0].name }
+        let what = move.map { "throw \($0)" } ?? "hold"
+        return ThrowRules.Call(move: move, reason: "net: \(what) (+\(Int(gain.rounded())) over \(call.reason))")
+    }
+
+    /// As a simulated battle's blind player (`ThreeVThreeBattle.blindPlayers`).
+    func player() -> (Battle, Int, BlindView) -> TimelineAction? {
+        { b, i, v in
+            let me = b.pokemon[i]
+            let call = decide(b, me: me, view: v, opponentEnergyKnown: true)
+            guard let index = call.move.flatMap({ name in me.chargedMoves.firstIndex { $0.name == name } }) else { return nil }
+            return TimelineAction(type: .charged, actor: i, turn: b.turns, value: index, priority: me.priority)
+        }
+    }
+}
+
+nonisolated extension ThreeVThreeBattle {
+    /// Both sides throw like the shipped learned player, seeing the opponent as a live player would (moves shown so
+    /// far, energy estimated with the live tracker's typical error — what the nets were trained on). Nil: no-op.
+    mutating func applyLearnedThrows(_ learned: LearnedThrow?, moveGuess: ((BattlePokemon, [String]) -> [BattleMove])? = nil,
+                                     energyBias: Int = 25) {
+        guard let learned else { return }
+        let player = learned.player()
+        blindPlayers = [player, player]
+        blindMoveGuess = moveGuess
+        blindEnergyBias = energyBias
+    }
+}

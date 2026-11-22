@@ -36,6 +36,8 @@ nonisolated struct BattleAdvisor: Sendable {
     }
 
     private let team: [Member]
+    /// Throw calls refined by the learned throw nets (`LearnedThrow`); nil: the rules alone.
+    var learnedThrow: LearnedThrow? = LearnedThrow.bundled
     /// Our team's species names, for matching the battle's names to the party screen's nicknames.
     var teamNames: [String] { team.map { $0.names[0] } }
     private let pokemonByName: [String: Pokemon]
@@ -701,7 +703,16 @@ nonisolated struct BattleAdvisor: Sendable {
         // Mid-move, in whole turns: the engine's timing logic works in 500 ms steps.
         them.cooldown = c.opponentCooldown.map { Int(($0 / 0.5).rounded()) * 500 } ?? 0
         let battle = Battle(me, them)
-        let call = ThrowRules.decide(battle, me: me, them: them, opponentEnergyKnown: c.opponentEnergy != nil)
+        let call: ThrowRules.Call
+        if let learnedThrow {
+            // What a blind player knows (the nets were trained on it): the opponent as believed, the counts left.
+            let view = BlindView(opponent: them, opponentSeenMoves: [], opponentsRevealed: c.opponents.count,
+                                 myOthersAlive: max(0, 2 - c.myFainted.count),
+                                 opponentOthersAlive: max(0, (c.opponentAlive ?? 3) - 1))
+            call = learnedThrow.decide(battle, me: me, view: view, opponentEnergyKnown: c.opponentEnergy != nil)
+        } else {
+            call = ThrowRules.decide(battle, me: me, them: them, opponentEnergyKnown: c.opponentEnergy != nil)
+        }
         return .init(move: call.move, reason: call.reason, undercharge: call.undercharge)
     }
 

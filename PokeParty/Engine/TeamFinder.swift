@@ -161,6 +161,7 @@ nonisolated enum TeamFinder {
         learnedShields: Bool = false,
         learnedSwitches: Bool = false,
         learnedFarming: Bool = false,
+        learnedThrows: Bool = false,
         seededField: [[Int]]? = nil,
         onSeedingProgress: (@Sendable (Double) -> Void)? = nil,
         onStandings: (@Sendable (Standings) -> Void)? = nil
@@ -177,6 +178,9 @@ nonisolated enum TeamFinder {
         let switchNet = learnedSwitches ? SwitchPolicyNet.bundled : nil
         // Learned farm-vs-switch policy (needs voluntarySwitching to matter).
         let farmNet = learnedFarming ? FarmPolicyNet.bundled : nil
+        // Learned throw player (rl/ blind league): both sides throw like the shipped nets, seeing the opponent as
+        // a live player would. Reorders team rankings a lot (docs/PLAN_blind_ai.md) — off by default.
+        let learnedThrow = learnedThrows ? LearnedThrow.bundled : nil
 
         let field: [[Int]]
         if let seededField {
@@ -314,6 +318,7 @@ nonisolated enum TeamFinder {
                                 battle.switchDecisionHook = { switchNet.decide($0) }
                             }
                             battle.applyFarmNet(farmNet)
+                            battle.applyLearnedThrows(learnedThrow)
                             let result = battle.run()
                             outcomes.append((pair.a, pair.b, result.winner, result.ratingA))
                         }
@@ -375,6 +380,7 @@ nonisolated enum TeamFinder {
                                 battle.switchDecisionHook = { switchNet.decide($0) }
                             }
                             battle.applyFarmNet(farmNet)
+                            battle.applyLearnedThrows(learnedThrow)
                             switch battle.run().winner {
                             case .teamA: return (i, j, 1.0)
                             case .teamB: return (i, j, 0.0)

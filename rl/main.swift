@@ -952,7 +952,7 @@ func rulesBlindPlayer(_ rules: ThrowRules.Rules = .all) -> BlindPlayer {
 /// The throw net's pick, or — with a `base` — the base's pick unless the net predicts another action beats it by
 /// more than `margin` rating (conservative improvement: the net's values are "this, then the base plays on", so
 /// small differences are mostly error, and acting on them every turn compounds).
-func throwNetPlayer(_ net: ThrowPolicyNet, base: BlindPlayer? = nil, margin: Double = 0) -> BlindPlayer {
+func throwNetPlayer(_ net: ThrowPolicyNet, base: BlindPlayer? = nil, margin: Double = 0, keepLethal: Bool = false) -> BlindPlayer {
     { b, i, v in
         let me = b.pokemon[i]
         let legal = ThrowObservation.legal(me)
@@ -965,15 +965,19 @@ func throwNetPlayer(_ net: ThrowPolicyNet, base: BlindPlayer? = nil, margin: Dou
         let baseAction = legal.first { ThrowObservation.moveIndex($0, me) == index } ?? .hold
         // Values are in units of 100 rating (train_throw.py).
         guard (q[best.rawValue] - q[baseAction.rawValue]) * 100 > margin else { return baseChoice }
+        // Experiment (`keepLethal`): never turn a throw that knocks out a shieldless opponent into a hold.
+        if keepLethal, best == .hold, let index, v.opponent.shields == 0,
+           DamageCalculator.damage(me, v.opponent, me.chargedMoves[index]) >= v.opponent.hp { return baseChoice }
         return chargedAction(b, i, ThrowObservation.moveIndex(best, me))
     }
 }
 
 /// Nets stacked over the rules, each conservative over the one below: "a.json,b.json" = b over (a over rules).
-func throwChain(_ paths: String, margin: Double) throws -> BlindPlayer {
+func throwChain(_ paths: String, margin: Double, keepLethal: Bool = false) throws -> BlindPlayer {
     var player = rulesBlindPlayer()
     for path in paths.split(separator: ",") {
-        player = throwNetPlayer(try ThrowPolicyNet(contentsOf: URL(fileURLWithPath: String(path))), base: player, margin: margin)
+        player = throwNetPlayer(try ThrowPolicyNet(contentsOf: URL(fileURLWithPath: String(path))), base: player,
+                                margin: margin, keepLethal: keepLethal)
     }
     return player
 }
@@ -1013,6 +1017,7 @@ func blindPlayerRegistry() -> [(name: String, play: BlindPlayer?)] {
     // A chain of nets (`--throw-chain a.json,b.json`): each round conservative over the one before.
     if let chain = stringFlag("--throw-chain"), let player = try? throwChain(chain, margin: margin) {
         players.append(("chain", player))
+        if let keep = try? throwChain(chain, margin: margin, keepLethal: true) { players.append(("chain-keepKO", keep)) }
     }
     return players
 }
@@ -1145,6 +1150,68 @@ if CommandLine.arguments.contains("--throw-gen") {
     print("replay check: \(out.nondeterministic) of \(games.count / 20 + 1) spot checks differed")
     let featurePath = "\(outDir)/throw_meta.json"
     try JSONSerialization.data(withJSONObject: ["featureNames": ThrowObservation.featureNames]).write(to: URL(fileURLWithPath: featurePath))
+    exit(0)
+}
+
+// MARK: - --throw-rank: do learned throws change which teams come out on top?
+
+// Every pair of N teams, both ways round, once with the engine's throws on both sides and once with the learned
+// chain (`--throw-chain`) on both; each team's mean rating per mode; rank correlation and top-k overlap.
+if CommandLine.arguments.contains("--throw-rank") {
+    let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
+    let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
+    let setup = makeBlindSetup(teamCount: flagValue("--throw-rank", default: 80), seed: UInt64(flagValue("--seed", default: 4242)),
+                               offMeta: flagValue("--offmeta", default: 0))
+    // The two players compared (registry names): `--rank-a` (default engine), `--rank-b` (default chain).
+    let registry = blindPlayerRegistry()
+    func player(_ flag: String, _ def: String) -> (name: String, play: BlindPlayer?) {
+        let name = stringFlag(flag) ?? def
+        guard let p = registry.first(where: { $0.name == name }) else { print("no player \(name)"); exit(1) }
+        return p
+    }
+    let pa = player("--rank-a", "engine"), pb = player("--rank-b", "chain")
+    print("ranking under \(pa.name) vs under \(pb.name)")
+    let bias = flagValue("--bias", default: 25)
+    let n = setup.trios.count
+    func scores(_ player: BlindPlayer?) -> [Double] {
+        final class Acc: @unchecked Sendable { var sum: [Double]; var games: [Int]; let lock = NSLock()
+            init(_ n: Int) { sum = Array(repeating: 0, count: n); games = Array(repeating: 0, count: n) } }
+        let acc = Acc(n)
+        var pairs: [(Int, Int)] = []
+        for i in 0..<n { for j in 0..<n where j != i { pairs.append((i, j)) } }
+        DispatchQueue.concurrentPerform(iterations: pairs.count) { k in
+            let (i, j) = pairs[k]
+            guard let r = playBlind(setup, i, j, player, player, bias: bias, shieldNet: shieldNet, switchNet: switchNet) else { return }
+            acc.lock.withLock {
+                acc.sum[i] += Double(r); acc.games[i] += 1
+                acc.sum[j] += Double(1000 - r); acc.games[j] += 1
+            }
+        }
+        return (0..<n).map { acc.sum[$0] / Double(max(acc.games[$0], 1)) }
+    }
+    let started = Date()
+    let engine = scores(pa.play)
+    let t1 = Date().timeIntervalSince(started)
+    let net = scores(pb.play)
+    let t2 = Date().timeIntervalSince(started) - t1
+    func ranks(_ x: [Double]) -> [Double] {
+        var r = [Double](repeating: 0, count: x.count)
+        for (rank, i) in x.indices.sorted(by: { x[$0] > x[$1] }).enumerated() { r[i] = Double(rank) }
+        return r
+    }
+    let re = ranks(engine), rn = ranks(net)
+    let d2 = zip(re, rn).map { ($0 - $1) * ($0 - $1) }.reduce(0, +)
+    let spearman = 1 - 6 * d2 / Double(n * (n * n - 1))
+    for k in [5, 10, 20] where k < n {
+        let topE = Set(engine.indices.sorted { engine[$0] > engine[$1] }.prefix(k))
+        let topN = Set(net.indices.sorted { net[$0] > net[$1] }.prefix(k))
+        print("top \(k) overlap: \(topE.intersection(topN).count)/\(k)")
+    }
+    print(String(format: "%d teams: Spearman %.3f · time engine %.1fs, learned %.1fs (×%.2f)", n, spearman, t1, t2, t2 / max(t1, 0.001)))
+    let biggest = engine.indices.sorted { abs(re[$0] - rn[$0]) > abs(re[$1] - rn[$1]) }.prefix(6)
+    for i in biggest {
+        print(String(format: "  %@: rank %d → %d (rating %.0f → %.0f)", trioKey(setup.trios[i]), Int(re[i]) + 1, Int(rn[i]) + 1, engine[i], net[i]))
+    }
     exit(0)
 }
 
