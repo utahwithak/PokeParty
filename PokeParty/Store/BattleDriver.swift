@@ -87,6 +87,11 @@ final class BattleDriver {
     /// The stroke starts this long after "Get Ready!" (the bubbles follow it), or after `minigameFallback` with no banner read.
     static let getReadyLead: TimeInterval = 0.4
     static let minigameFallback: TimeInterval = 2.5
+    /// After their move (a lost CMP tie) the fallback waits longer: the gaps between their prompt, "… used …",
+    /// "BLOCKED!" and our "Get Ready!" run up to ~3 s, and a stroke started in one swipes over their animation.
+    static let minigameFallbackAfterTheirs: TimeInterval = 5
+    /// Who was out when the pending throw was tapped: if that changes (a faint, the last one sent in), it's gone.
+    private var pendingActive: String?
 
     init(scanner: ScreenScanner) {
         self.scanner = scanner
@@ -138,12 +143,23 @@ final class BattleDriver {
         if snapshot.shieldPrompt != nil {
             promptSeenAt = t
             if stroking { minigameOver.set() }
+        } else if snapshot.shieldPromptShowing == true || Self.showsTheirMove(snapshot, mine: shadow.switches.activeName) {
+            // Their move is still playing out after the prompt (its band, "… used …", "BLOCKED!"): ours, if it's
+            // queued, comes after it, so the wait for our minigame counts from here.
+            promptSeenAt = t
         }
         if let pending = pendingCharge, t - pending.t > Self.pendingLimit {
             pendingCharge = nil
-        } else if let pending = pendingCharge, !shadow.energy.moves.isEmpty, t - pending.t > Self.throwCheck,
-                  promptSeenAt < pending.t {
-            // The buttons never went: the tap didn't throw. Stop the stroke and carry on with fast moves.
+        } else if pendingCharge != nil, let was = pendingActive, let now = shadow.switches.activeName,
+                  !ShadowBattler.samePokemon(was, now) {
+            // Ours fainted to their move before ours went (or the tap missed and a switch went): nothing to swipe for.
+            pendingCharge = nil
+            minigameOver.set()
+            lastAction = "Throw lost (\(was) went out)"
+            onChange?()
+        } else if let pending = pendingCharge, !shadow.energy.moves.isEmpty, t - max(pending.t, promptSeenAt) > Self.throwCheck {
+            // The buttons never went, or came back once their move was over: the tap didn't throw (a tap as they
+            // threw is lost). Stop the stroke — a fallback one may be running — and carry on with fast moves.
             pendingCharge = nil
             minigameOver.set()
             shadow.throwDidNotGo()
@@ -169,7 +185,8 @@ final class BattleDriver {
                 runStroke(reader: reader, move: pending.move, fromTap: promptSeenAt < pending.t)
                 return
             }
-            if getReadyAt == nil, t - since >= Self.minigameFallback {
+            let fallback = promptSeenAt < pending.t ? Self.minigameFallback : Self.minigameFallbackAfterTheirs
+            if getReadyAt == nil, t - since >= fallback {
                 runStroke(reader: reader, move: pending.move, fromTap: promptSeenAt < pending.t)
                 return
             }
@@ -199,7 +216,7 @@ final class BattleDriver {
         if case .shield = action {} else { shadow.click(x: action.target.x, y: action.target.y, at: t) }
         if action != .fastMove { lastAction = Self.describe(action); onChange?() }
         busy = true
-        let scanner = scanner
+        let scanner = scanner, activeName = shadow.switches.activeName
         Task { [weak self] in
             do {
                 _ = try await scanner.tapInSession(x: point.x, y: point.y)
@@ -211,6 +228,7 @@ final class BattleDriver {
             if case .charge(_, _, let move, let under) = action, isDriving {
                 // The stroke waits for "Get Ready!" (see `step`).
                 pendingCharge = (move, t)
+                pendingActive = activeName
                 undercharging = under
                 getReadyAt = nil
             }
@@ -264,6 +282,18 @@ final class BattleDriver {
             self?.onStrokeLog?(tracker.drainLog(move: move))
             self?.stroking = false
             self?.busy = false
+        }
+    }
+
+    /// Their charged move on screen past its prompt: "BLOCKED!", or a "… used …" banner naming anyone but ours.
+    private static func showsTheirMove(_ snapshot: BattleSnapshot, mine: String?) -> Bool {
+        guard let lines = snapshot.screenText else { return false }
+        return lines.contains { line in
+            let text = line.text.uppercased()
+            if text.hasPrefix("BLOCKED") || text.contains("ATTACK INCOMING") || text.contains("PROTECT SHIELD")
+                || text.hasPrefix("NOT NOW") { return true }
+            guard let r = line.text.range(of: " used ", options: .caseInsensitive) else { return false }
+            return mine.map { !ShadowBattler.samePokemon(String(line.text[..<r.lowerBound]), $0) } ?? false
         }
     }
 

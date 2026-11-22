@@ -62,6 +62,14 @@ nonisolated struct SwitchTracker: Sendable {
     private var hp: [Int: Double] = [:]
     private var myAlive: Int?
     private var pendingTap: (card: Int, bench: [Int], t: TimeInterval)?
+    /// The last change of active Pokémon with no card tap and no faint seen before it: the game sending in the
+    /// last one after a faint whose "Pokémon left" drop is read only after the new name. If the drop follows
+    /// within `untappedSwapWindow`, the one that left is the one that fainted.
+    private var untappedSwap: (previous: Int, t: TimeInterval, voluntaryBefore: TimeInterval?)?
+    static let untappedSwapWindow: TimeInterval = 10
+    /// An unmatched header name, and how many reads in a row (see `placeIfSteady`).
+    private var unplaced: (name: String, count: Int)?
+    static let steadyReads = 5
     /// Party-select votes per slot: clusters of matching reads, each with its raw spellings' counts.
     private var votes: [[Cluster]] = [[], [], []]
     private var votesTitle: String?
@@ -132,16 +140,25 @@ nonisolated struct SwitchTracker: Sendable {
             // A full header after Pokémon were lost is a new battle whose result screen was missed.
             if !inBattle || (alive == 3 && s.opponentAlive == 3 && (myAlive ?? 3) < 3) { startBattle(at: t) }
             if let old = myAlive, alive < old {
-                if let active {
+                if let swap = untappedSwap, t - swap.t <= Self.untappedSwapWindow, swap.previous != active {
+                    // Not a switch: the faint was read late. The one that left fainted.
+                    fainted.insert(swap.previous)
+                    lastVoluntarySwitch = swap.voluntaryBefore
+                    lastForcedSwitch = swap.t
+                    cardLit = [:]
+                    note("\(roster[swap.previous] ?? "previous") fainted (read after the send-in)")
+                } else if let active {
                     fainted.insert(active)
                     cardLit = [:]
                 }
+                untappedSwap = nil
                 pendingTap = nil
                 note("\(activeName ?? "active") fainted (\(alive) left)")
             }
             myAlive = alive
         }
         if inBattle, let name = s.myName, name != activeName { activeChanged(to: name, at: t) }
+        if inBattle, let name = s.myName { placeIfSteady(name, at: t) }
 
         if let cards = s.switchCards, !cards.isEmpty {
             let bench = bench
@@ -182,6 +199,8 @@ nonisolated struct SwitchTracker: Sendable {
         lastForcedSwitch = nil
         prompt = nil
         pendingTap = nil
+        untappedSwap = nil
+        unplaced = nil
         note("battle start")
     }
 
@@ -209,6 +228,7 @@ nonisolated struct SwitchTracker: Sendable {
 
     private mutating func activeChanged(to name: String, at t: TimeInterval) {
         let previous = active, first = activeName == nil
+        let tapped = pendingTap.map { t - $0.t <= Self.tapWindow } ?? false
         activeName = name
         var index = Self.bestMatch(name, in: roster)
         if index == nil { index = place(name, first: first, at: t) }
@@ -227,10 +247,26 @@ nonisolated struct SwitchTracker: Sendable {
                 lastForcedSwitch = t
                 note("forced switch to \(name)")
             } else {
+                untappedSwap = tapped ? nil : (previous, t, lastVoluntarySwitch)
                 lastVoluntarySwitch = t
                 note("switch to \(name)")
             }
         }
+    }
+
+    /// A header name that matches no one, read steadily, when only one slot can be out (not active, not fainted):
+    /// it's that one, under a name the roster got wrong. Steady so an OCR slip isn't taken for a Pokémon.
+    private mutating func placeIfSteady(_ name: String, at t: TimeInterval) {
+        guard Self.bestMatch(name, in: roster) == nil else { unplaced = nil; return }
+        if let u = unplaced, Self.matches(u.name, name) { unplaced?.count += 1 } else { unplaced = (name, 1) }
+        let candidates = (0..<3).filter { $0 != active && !fainted.contains($0) }
+        guard let u = unplaced, u.count >= Self.steadyReads, candidates.count == 1 else { return }
+        let slot = candidates[0], old = roster[slot]
+        roster[slot] = name
+        rosterSource[slot] = "only one it can be"
+        note("roster[\(slot)] = \(name) (only one it can be\(old.map { ", was \($0)" } ?? ""))")
+        unplaced = nil
+        activeChanged(to: name, at: t)
     }
 
     /// Finds a roster slot for a name that isn't on it yet.
@@ -254,15 +290,19 @@ nonisolated struct SwitchTracker: Sendable {
         return slot
     }
 
-    /// The prompt lists the bench in party order, like the cards: fill in names that aren't known.
+    /// The prompt lists the bench in party order, like the cards: fill in names that aren't known, and replace
+    /// ones that don't match (the party screen can be misread, or read off another party in the carousel:
+    /// "Shellos41" for a Gastrodon, whose send-in then matched no one).
     private mutating func learn(fromPrompt shown: SwitchPrompt) {
         let bench = bench
         guard shown.options.count == bench.count else { return }
-        for (option, slot) in zip(shown.options, bench) where slot.name == nil {
+        for (option, slot) in zip(shown.options, bench) {
+            if let name = slot.name, Self.matches(option.name, name) { continue }
             guard Self.bestMatch(option.name, in: roster) == nil else { continue }
+            let old = roster[slot.partyIndex]
             roster[slot.partyIndex] = option.name
             rosterSource[slot.partyIndex] = "prompt"
-            note("roster[\(slot.partyIndex)] = \(option.name) (prompt)")
+            note("roster[\(slot.partyIndex)] = \(option.name) (prompt\(old.map { ", was \($0)" } ?? ""))")
         }
     }
 

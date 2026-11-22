@@ -414,8 +414,8 @@ nonisolated struct BattleAdvisor: Sendable {
         return .init(switchTo: other, reason: "\(me.speciesName) faints before \(cheapest.name) (~\(Int(theirTime.rounded()))s vs \(Int(ourTime.rounded()))s): swap so they can't farm it; it can come back to take a hit")
     }
 
-    /// The forced pick after a faint: whichever of our others plays out best from here (no switch cost —
-    /// a forced switch is free). Nil when the state can't be set up.
+    /// The forced pick after a faint: whichever of our others plays out best from here, staying in against their
+    /// active (no switch cost — a forced switch is free). Nil when the state can't be set up.
     func forcedPick(_ c: ShadowBattler.Situation, fainted: String?) -> ShadowBattler.SwitchAdvice? {
         var c = c
         // The fainted one is out of the reckoning: mark it so `rolloutState` drops it.
@@ -452,8 +452,12 @@ nonisolated struct BattleAdvisor: Sendable {
         guard let fields = sampleFields(c, revealed: revealed, size: max(revealed.count, min(3, c.opponentAlive ?? 3))) else { return nil }
         var scored: [(name: String, score: Double)] = []
         for j in mine.indices {
+            // Locked in like `switchAdvice`'s lines: each pick has to face their active first. Unlocked, the
+            // rollout switches straight to whoever it likes and the pick barely counts — it chose Crustle into
+            // Swalot, then the switch call said Gastrodon a few seconds later.
             let line = Line(team: mine, lead: j, myHP: myHP, myEnergy: myEnergy, myShields: c.myShields ?? 0,
-                            theirHP: theirHP, theirEnergy: theirEnergy, theirActive: theirActive, theirShields: c.opponentShields ?? 1)
+                            theirHP: theirHP, theirEnergy: theirEnergy, theirActive: theirActive, theirShields: c.opponentShields ?? 1,
+                            locked: true)
             scored.append((mine[j].speciesName, score(line, against: fields)))
         }
         scored.sort { $0.score > $1.score }
@@ -713,6 +717,7 @@ nonisolated struct BattleAdvisor: Sendable {
             // Holding for more energy only pays if we live to spend it: when they'd KO us first (they're
             // farming us down), any ready move now beats the big one never thrown.
             if let race = koRace(me, them) { return race }
+            if let finish = finisherNow(me, them) { return finish }
             if let better = notWorthWaiting(me, them) { return better }
             return .init(move: nil, reason: holdReason(me, them))
         }
@@ -761,6 +766,17 @@ nonisolated struct BattleAdvisor: Sendable {
         }
         guard theirTime <= ourTime else { return nil }
         return .init(move: now.name, reason: "you'd faint before \(target.name) (~\(Int(theirTime.rounded()))s vs \(Int(ourTime.rounded()))s)")
+    }
+
+    /// A ready move that faints them unless they shield, while they can throw now (or after one fast move): throw
+    /// it — it KOs or takes a shield, where holding for a bigger one hands them their throw first (Lapras holding
+    /// for Ice Beam with Sparkling Aria up while a low Gourgeist threw Seed Bomb). The cheapest such move.
+    private func finisherNow(_ me: BattlePokemon, _ them: BattlePokemon) -> ShadowBattler.ThrowAdvice? {
+        let theyCanThrow = them.chargedMoves.contains { $0.energy <= them.energy + them.fastMove.energyGain }
+        guard theyCanThrow, let move = me.chargedMoves
+            .filter({ $0.energy <= me.energy && DamageCalculator.damage(me, them, $0) >= them.hp })
+            .min(by: { $0.energy < $1.energy }) else { return nil }
+        return .init(move: move.name, reason: them.shields > 0 ? "KOs or takes a shield — they can throw" : "lethal — they can throw")
     }
 
     /// Holding a ready move for a dearer one that does less damage per energy against this opponent (Blastoise
