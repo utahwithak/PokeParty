@@ -875,19 +875,18 @@ if CommandLine.arguments.contains("--full-eval") {
     exit(0)
 }
 
-// MARK: - --blind-league: players that only see what the screen shows
+// MARK: - Blind play: shared setup (--blind-league, --throw-gen)
 
-// Every player plays with the same learned shield + switch nets; they differ in how they throw. "engine" is the
-// classic all-seeing battle AI; the others see the opponent as believed (`ThreeVThreeBattle.blindPlayers`): its
-// thrown charged moves plus the meta's moveset for the rest, its energy off by `--bias`. Round robin over random
-// teams, both seats. Prints each pairing's win rate and mean rating, and each player's average.
-if CommandLine.arguments.contains("--blind-league") {
-    let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
-    let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
-    let teamCount = flagValue("--blind-league", default: 30)
-    let seed = UInt64(flagValue("--seed", default: 777))
-    let bias = flagValue("--bias", default: 0)
-    let offMeta = flagValue("--offmeta", default: 0)   // % of team members with a non-meta charged move
+typealias BlindPlayer = (Battle, Int, BlindView) -> TimelineAction?
+
+/// Teams for blind play (some members off-meta, fixed per team) and the meta guess of an opponent's unseen moves.
+struct BlindSetup {
+    let trios: [[Int]]
+    let team: (Int) -> [BattlePokemon]?
+    let guess: (BattlePokemon, [String]) -> [BattleMove]
+}
+
+func makeBlindSetup(teamCount: Int, seed: UInt64, offMeta: Int) -> BlindSetup {
     let trios = buildTrios(count: teamCount, seed: seed)
     // Off-meta movesets, fixed per team (both seats play the same teams): one charged move swapped for another
     // the species learns, so the meta guess is wrong about it until it's thrown.
@@ -903,7 +902,7 @@ if CommandLine.arguments.contains("--blind-league") {
             offMetaMoves[t][slot] = ids
         }
     }
-    func team(_ t: Int) -> [BattlePokemon]? {
+    let team: (Int) -> [BattlePokemon]? = { t in
         ThreeVThreeBattle.makeTeam(trios[t].enumerated().map { slot, m in
             var c = pool[m].combatant
             if let ids = offMetaMoves[t][slot] { c = MatchupSimulator.Combatant(species: c.species, shadow: c.shadow, fastMoveId: c.fastMoveId, chargedMoveIds: ids) }
@@ -911,7 +910,6 @@ if CommandLine.arguments.contains("--blind-league") {
         }, stats: trios[t].map { pool[$0].stats }, movesById: movesById)
     }
     let rankMoves = Dictionary(rankings.map { ($0.speciesId, Array($0.moveset.dropFirst())) }, uniquingKeysWith: { a, _ in a })
-
     // Believed charged moves: the thrown ones, then the meta's, two in all (cached; read from many threads).
     final class GuessCache: @unchecked Sendable {   // guarded by `lock`
         var moves: [String: [BattleMove]] = [:]
@@ -925,53 +923,247 @@ if CommandLine.arguments.contains("--blind-league") {
         for id in rankMoves[truth.speciesId] ?? truth.chargedMoves.map(\.moveId) where ids.count < 2 && !ids.contains(id) {
             ids.append(id)
         }
-        let moves: [BattleMove]
-        if let species = speciesById[truth.speciesId],
-           let made = MatchupSimulator.makeBattlePokemon(
-               MatchupSimulator.Combatant(species: species, shadow: species.isShadow,
-                                          fastMoveId: truth.fastMove.moveId, chargedMoveIds: ids),
-               stats: truth.stats, movesById: movesById, shields: 0) as BattlePokemon? {
+        var moves = truth.chargedMoves
+        if let species = speciesById[truth.speciesId], let made = MatchupSimulator.makeBattlePokemon(
+            MatchupSimulator.Combatant(species: species, shadow: species.isShadow,
+                                       fastMoveId: truth.fastMove.moveId, chargedMoveIds: ids),
+            stats: truth.stats, movesById: movesById, shields: 0) {
             moves = made.chargedMoves
-        } else {
-            moves = truth.chargedMoves
         }
         cache.lock.withLock { cache.moves[key] = moves }
         return moves
     }
+    return BlindSetup(trios: trios, team: team, guess: guess)
+}
 
-    typealias Player = (Battle, Int, BlindView) -> TimelineAction?
-    func charged(_ b: Battle, _ i: Int, _ index: Int?) -> TimelineAction? {
-        guard let index else { return nil }
-        return TimelineAction(type: .charged, actor: i, turn: b.turns, value: index, priority: b.pokemon[i].priority)
+func chargedAction(_ b: Battle, _ i: Int, _ index: Int?) -> TimelineAction? {
+    guard let index else { return nil }
+    return TimelineAction(type: .charged, actor: i, turn: b.turns, value: index, priority: b.pokemon[i].priority)
+}
+
+func rulesBlindPlayer(_ rules: ThrowRules.Rules = .all) -> BlindPlayer {
+    { b, i, v in
+        let me = b.pokemon[i]
+        let call = ThrowRules.decide(b, me: me, them: v.opponent, opponentEnergyKnown: true, rules: rules)
+        return chargedAction(b, i, call.move.flatMap { name in me.chargedMoves.firstIndex { $0.name == name } })
     }
-    func rulesPlayer(_ rules: ThrowRules.Rules) -> Player {
-        { b, i, v in
-            let me = b.pokemon[i]
-            let call = ThrowRules.decide(b, me: me, them: v.opponent, opponentEnergyKnown: true, rules: rules)
-            return charged(b, i, call.move.flatMap { name in me.chargedMoves.firstIndex { $0.name == name } })
-        }
+}
+
+/// The throw net's pick, or — with a `base` — the base's pick unless the net predicts another action beats it by
+/// more than `margin` rating (conservative improvement: the net's values are "this, then the base plays on", so
+/// small differences are mostly error, and acting on them every turn compounds).
+func throwNetPlayer(_ net: ThrowPolicyNet, base: BlindPlayer? = nil, margin: Double = 0) -> BlindPlayer {
+    { b, i, v in
+        let me = b.pokemon[i]
+        let legal = ThrowObservation.legal(me)
+        guard legal.count > 1 else { return base?(b, i, v) }
+        let q = net.values(ThrowObservation.capture(me: me, view: v))
+        let best = legal.max { q[$0.rawValue] < q[$1.rawValue] } ?? .hold
+        guard let base else { return chargedAction(b, i, ThrowObservation.moveIndex(best, me)) }
+        let baseChoice = base(b, i, v)
+        let index = baseChoice?.type == .charged ? baseChoice?.value : nil
+        let baseAction = legal.first { ThrowObservation.moveIndex($0, me) == index } ?? .hold
+        // Values are in units of 100 rating (train_throw.py).
+        guard (q[best.rawValue] - q[baseAction.rawValue]) * 100 > margin else { return baseChoice }
+        return chargedAction(b, i, ThrowObservation.moveIndex(best, me))
     }
-    let players: [(name: String, play: Player?)] = [
+}
+
+/// Nets stacked over the rules, each conservative over the one below: "a.json,b.json" = b over (a over rules).
+func throwChain(_ paths: String, margin: Double) throws -> BlindPlayer {
+    var player = rulesBlindPlayer()
+    for path in paths.split(separator: ",") {
+        player = throwNetPlayer(try ThrowPolicyNet(contentsOf: URL(fileURLWithPath: String(path))), base: player, margin: margin)
+    }
+    return player
+}
+
+/// The league's players by name. Throw nets: `--throw-weights` (default data/throw_policy.json) as "throw-net",
+/// `--throw-candidate` as "throw-cand", when the files exist.
+func blindPlayerRegistry() -> [(name: String, play: BlindPlayer?)] {
+    var players: [(name: String, play: BlindPlayer?)] = [
         ("engine", nil),
         ("engine-blind", { b, i, v in ActionLogic.decideAction(b, b.pokemon[i], v.opponent) }),
-        ("rules-blind", rulesPlayer(.all)),
-        ("-cramorant", rulesPlayer(ThrowRules.Rules.all.subtracting(.cramorant))),
-        ("-farmDown", rulesPlayer(ThrowRules.Rules.all.subtracting(.farmDown))),
-        ("-koRace", rulesPlayer(ThrowRules.Rules.all.subtracting(.koRace))),
-        ("-finisher", rulesPlayer(ThrowRules.Rules.all.subtracting(.finisher))),
-        ("-notWorth", rulesPlayer(ThrowRules.Rules.all.subtracting(.notWorthWaiting))),
+        ("rules-blind", rulesBlindPlayer()),
+        ("-cramorant", rulesBlindPlayer(ThrowRules.Rules.all.subtracting(.cramorant))),
+        ("-farmDown", rulesBlindPlayer(ThrowRules.Rules.all.subtracting(.farmDown))),
+        ("-koRace", rulesBlindPlayer(ThrowRules.Rules.all.subtracting(.koRace))),
+        ("-finisher", rulesBlindPlayer(ThrowRules.Rules.all.subtracting(.finisher))),
+        ("-notWorth", rulesBlindPlayer(ThrowRules.Rules.all.subtracting(.notWorthWaiting))),
         ("nuke", { b, i, _ in
             let me = b.pokemon[i]
             guard let best = me.chargedMoves.indices.max(by: { me.chargedMoves[$0].damage < me.chargedMoves[$1].damage }),
                   me.chargedMoves[best].energy <= me.energy else { return nil }
-            return charged(b, i, best)
+            return chargedAction(b, i, best)
         }),
         ("spam", { b, i, _ in
             let me = b.pokemon[i]
-            return charged(b, i, me.chargedMoves.indices.filter { me.chargedMoves[$0].energy <= me.energy }
+            return chargedAction(b, i, me.chargedMoves.indices.filter { me.chargedMoves[$0].energy <= me.energy }
                 .min { me.chargedMoves[$0].energy < me.chargedMoves[$1].energy })
         }),
     ]
+    // Throw nets: greedy ("throw-net") and conservative over the rules ("throw-net+", margin `--margin` rating).
+    let margin = Double(flagValue("--margin", default: 10))
+    for (name, path) in [("throw-net", stringFlag("--throw-weights") ?? "\(outDir)/throw_policy.json"),
+                         ("throw-cand", stringFlag("--throw-candidate"))] {
+        guard let path, let net = try? ThrowPolicyNet(contentsOf: URL(fileURLWithPath: path)) else { continue }
+        players.append((name, throwNetPlayer(net)))
+        players.append((name + "+", throwNetPlayer(net, base: rulesBlindPlayer(), margin: margin)))
+    }
+    // A chain of nets (`--throw-chain a.json,b.json`): each round conservative over the one before.
+    if let chain = stringFlag("--throw-chain"), let player = try? throwChain(chain, margin: margin) {
+        players.append(("chain", player))
+    }
+    return players
+}
+
+/// One blind 3v3 (both sides on the learned shield + switch nets): team A's rating.
+func playBlind(_ setup: BlindSetup, _ ti: Int, _ tj: Int, _ a: BlindPlayer?, _ b: BlindPlayer?, bias: Int,
+               shieldNet: ShieldPolicyNet, switchNet: SwitchPolicyNet) -> Int? {
+    guard let ta = setup.team(ti), let tb = setup.team(tj) else { return nil }
+    var battle = ThreeVThreeBattle(teamA: ta, teamB: tb, optimalShields: false, voluntarySwitching: true,
+                                   learnedShieldNet: shieldNet)
+    battle.switchDecisionHook = { switchNet.decide($0) }
+    battle.blindPlayers = [a, b]
+    battle.blindMoveGuess = setup.guess
+    battle.blindEnergyBias = bias
+    return battle.run().ratingA
+}
+
+// MARK: - --throw-gen: rollout labels for blind throw decisions
+
+/// One blind throw decision: features, legal canonical actions (hold / cheap / dear) and the labelled side's final
+/// rating after each (the rest of the game played by the base policies).
+struct ThrowSample: Encodable {
+    let g: String
+    let x: [Double]
+    let legal: [Int]
+    let v: [Int]
+    /// The base policy's own choice (canonical action).
+    let c: Int
+}
+
+// Usage: --throw-gen N [--seed S] [--sample P%] [--offmeta P%] [--base-throw net.json] [--out file]
+if CommandLine.arguments.contains("--throw-gen") {
+    let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
+    let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
+    let teamCount = flagValue("--throw-gen", default: 60)
+    let seed = UInt64(flagValue("--seed", default: 1001))
+    let sampleRate = flagValue("--sample", default: 15)
+    let setup = makeBlindSetup(teamCount: teamCount, seed: seed, offMeta: flagValue("--offmeta", default: 30))
+    let base: BlindPlayer
+    if let path = stringFlag("--base-throw") {
+        // A net over the rules with a margin (see `throwNetPlayer`): an expert-iteration round's base.
+        let margin = Double(flagValue("--base-margin", default: 20))
+        base = try throwChain(path, margin: margin)
+        print("Base throw policy: \(path) over rules-blind, margin \(Int(margin))")
+    } else {
+        base = rulesBlindPlayer()
+        print("Base throw policy: rules-blind")
+    }
+    let registry = blindPlayerRegistry()
+    func named(_ n: String) -> BlindPlayer? { registry.first { $0.name == n }?.play ?? nil }
+    // Opponents: a mix of styles, so the labels hold against more than one way of playing.
+    let opponents: [BlindPlayer] = [base, rulesBlindPlayer(), named("engine-blind")!, named("nuke")!, named("spam")!]
+    // Opponent-energy estimate error per game, around the live tracker's (+25 on recordings): `--bias-center`.
+    let center = flagValue("--bias-center", default: 25)
+    let biases = [-10, -5, 0, 5, 10].map { center + $0 }
+
+    var games: [(ti: Int, tj: Int, side: Int)] = []
+    for i in 0..<setup.trios.count {
+        for j in (i + 1)..<setup.trios.count { games.append((i, j, 0)); games.append((i, j, 1)) }
+    }
+    print("Throw labels: \(games.count) games, \(sampleRate)% of decisions, \(setup.trios.count) teams")
+
+    final class Out: @unchecked Sendable {   // guarded by `lock`
+        var samples: [ThrowSample] = []
+        var rollouts = 0
+        var nondeterministic = 0
+        let lock = NSLock()
+    }
+    let out = Out()
+    let started = Date()
+    DispatchQueue.concurrentPerform(iterations: games.count) { k in
+        let (ti, tj, side) = games[k]
+        let opponent = opponents[k % opponents.count]
+        let bias = biases[(k / opponents.count) % biases.count]
+        // Plays the game with the labelled side's k-th throw decision forced (nil: none), recording each decision.
+        func run(force: (call: Int, action: ThrowObservation.Action)?,
+                 record: ((Int, [Double], [ThrowObservation.Action], ThrowObservation.Action) -> Void)?) -> Int? {
+            var call = 0
+            let labelled: BlindPlayer = { b, i, v in
+                let me = b.pokemon[i]
+                let legal = ThrowObservation.legal(me)
+                guard legal.count > 1 else { return base(b, i, v) }
+                defer { call += 1 }
+                if let force, force.call == call { return chargedAction(b, i, ThrowObservation.moveIndex(force.action, me)) }
+                let chosen = base(b, i, v)
+                if let record {
+                    let index = chosen?.type == .charged ? chosen?.value : nil
+                    let action = legal.first { ThrowObservation.moveIndex($0, me) == index } ?? .hold
+                    record(call, ThrowObservation.capture(me: me, view: v), legal, action)
+                }
+                return chosen
+            }
+            let r = side == 0
+                ? playBlind(setup, ti, tj, labelled, opponent, bias: bias, shieldNet: shieldNet, switchNet: switchNet)
+                : playBlind(setup, ti, tj, opponent, labelled, bias: bias, shieldNet: shieldNet, switchNet: switchNet)
+            return r.map { side == 0 ? $0 : 1000 - $0 }
+        }
+        var decisions: [(call: Int, x: [Double], legal: [ThrowObservation.Action], chosen: ThrowObservation.Action)] = []
+        guard let baseRating = run(force: nil, record: { decisions.append(($0, $1, $2, $3)) }) else { return }
+        var rng = SplitMix64(state: seed &+ UInt64(k) &* 0x9E37)
+        var samples: [ThrowSample] = [], rollouts = 0
+        // Replays must be deterministic for the labels to mean anything: forcing the base's own choice must give
+        // the base game back (spot-checked on every 20th game).
+        if k % 20 == 0, let d = decisions.first, run(force: (d.call, d.chosen), record: nil) != baseRating {
+            out.lock.withLock { out.nondeterministic += 1 }
+        }
+        let key = "\(trioKey(setup.trios[ti])) vs \(trioKey(setup.trios[tj]))"
+        for d in decisions where Int(rng.next(below: 100)) < sampleRate {
+            var v: [Int] = []
+            for a in d.legal {
+                if a == d.chosen { v.append(baseRating); continue }
+                rollouts += 1
+                v.append(run(force: (d.call, a), record: nil) ?? baseRating)
+            }
+            samples.append(ThrowSample(g: key, x: d.x, legal: d.legal.map(\.rawValue), v: v, c: d.chosen.rawValue))
+        }
+        out.lock.withLock { out.samples += samples; out.rollouts += rollouts }
+    }
+    let path = stringFlag("--out") ?? "\(outDir)/throw_dataset.jsonl"
+    let encoder = JSONEncoder()
+    var text = ""
+    for sample in out.samples { text += String(decoding: try encoder.encode(sample), as: UTF8.self) + "\n" }
+    try text.write(toFile: path, atomically: true, encoding: .utf8)
+    // How much is at stake per decision: best minus worst action.
+    let stakes = out.samples.map { ($0.v.max() ?? 0) - ($0.v.min() ?? 0) }
+    let real = stakes.filter { $0 >= 25 }.count
+    print(String(format: "%d decisions (%d rollouts) in %.0fs → %@; %d%% with stakes ≥ 25 rating",
+                 out.samples.count, out.rollouts, Date().timeIntervalSince(started), path,
+                 100 * real / max(stakes.count, 1)))
+    print("replay check: \(out.nondeterministic) of \(games.count / 20 + 1) spot checks differed")
+    let featurePath = "\(outDir)/throw_meta.json"
+    try JSONSerialization.data(withJSONObject: ["featureNames": ThrowObservation.featureNames]).write(to: URL(fileURLWithPath: featurePath))
+    exit(0)
+}
+
+// MARK: - --blind-league: players that only see what the screen shows
+
+// Every player plays with the same learned shield + switch nets; they differ in how they throw. "engine" is the
+// classic all-seeing battle AI; the others see the opponent as believed (`ThreeVThreeBattle.blindPlayers`): its
+// thrown charged moves plus the meta's moveset for the rest, its energy off by `--bias`. Round robin over random
+// teams, both seats. Prints each pairing's win rate and mean rating, and each player's average.
+if CommandLine.arguments.contains("--blind-league") {
+    let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
+    let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
+    let teamCount = flagValue("--blind-league", default: 30)
+    let seed = UInt64(flagValue("--seed", default: 777))
+    let bias = flagValue("--bias", default: 0)
+    let offMeta = flagValue("--offmeta", default: 0)   // % of team members with a non-meta charged move
+    let setup = makeBlindSetup(teamCount: teamCount, seed: seed, offMeta: offMeta)
+    let trios = setup.trios
+    let players = blindPlayerRegistry()
     let only = stringFlag("--players").map { Set($0.split(separator: ",").map(String.init)) }
     let active = players.indices.filter { only?.contains(players[$0].name) ?? true }
 
@@ -981,14 +1173,7 @@ if CommandLine.arguments.contains("--blind-league") {
 
     // Rating for player p (seat A) vs q (seat B) on teams (ti, tj).
     func play(_ ti: Int, _ tj: Int, _ p: Int, _ q: Int) -> Int? {
-        guard let a = team(ti), let b = team(tj) else { return nil }
-        var battle = ThreeVThreeBattle(teamA: a, teamB: b, optimalShields: false, voluntarySwitching: true,
-                                       learnedShieldNet: shieldNet)
-        battle.switchDecisionHook = { switchNet.decide($0) }
-        battle.blindPlayers = [players[p].play, players[q].play]
-        battle.blindMoveGuess = guess
-        battle.blindEnergyBias = bias
-        return battle.run().ratingA
+        playBlind(setup, ti, tj, players[p].play, players[q].play, bias: bias, shieldNet: shieldNet, switchNet: switchNet)
     }
 
     final class Tally: @unchecked Sendable {   // guarded by `lock`

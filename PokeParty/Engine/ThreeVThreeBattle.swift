@@ -237,7 +237,7 @@ nonisolated struct ThreeVThreeBattle {
 
     /// Wires the blind players into a segment's battle: both see each charged move thrown (the ledger), and each
     /// blind side decides against its belief of the opponent.
-    private func installBlindPlayers(_ battle: Battle, active: [Int], ledger: BlindLedger) {
+    private func installBlindPlayers(_ battle: Battle, active: [Int], ledger: BlindLedger, othersAlive: [Int]) {
         battle.moveObserver = { [unowned ledger] side, move in
             guard move.energy > 0 else { return }
             ledger.saw(move.moveId, side: side, member: active[side])
@@ -259,7 +259,8 @@ nonisolated struct ThreeVThreeBattle {
                 belief.energy = min(max(truth.energy + bias, 0), 100)
                 belief.refreshMoves(opponent: b.pokemon[i])
                 return player(b, i, BlindView(opponent: belief, opponentSeenMoves: seen,
-                                              opponentsRevealed: ledger.revealed(side: other, current: active[other])))
+                                              opponentsRevealed: ledger.revealed(side: other, current: active[other]),
+                                              myOthersAlive: othersAlive[side], opponentOthersAlive: othersAlive[other]))
             }
         }
     }
@@ -554,7 +555,8 @@ nonisolated struct ThreeVThreeBattle {
                 }
             }
             if blindPlayers.contains(where: { $0 != nil }) {
-                installBlindPlayers(battle, active: [activeA, activeB], ledger: ledger)
+                installBlindPlayers(battle, active: [activeA, activeB], ledger: ledger,
+                                    othersAlive: [teamA.count - faintedA.count - 1, teamB.count - faintedB.count - 1])
             }
             battle.simulate()
             globalTime = battle.time
@@ -1116,6 +1118,9 @@ nonisolated struct BlindView {
     var opponentSeenMoves: [String]
     /// How many of the opponent's team have been on the field.
     var opponentsRevealed: Int
+    /// Pokémon left besides the one on the field, each side (the header's balls).
+    var myOthersAlive: Int
+    var opponentOthersAlive: Int
 }
 
 /// Who has shown what, across a 3v3's segments: charged moves thrown per (side, team member) and members seen.

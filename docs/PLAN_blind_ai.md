@@ -21,9 +21,8 @@ all-seeing play, and throw / bait decisions were never learned at all (ActionLog
 2. **League** — done: `rl/generate ../bench/data 150 data --blind-league N [--seed] [--bias B] [--offmeta P]
    [--players a,b,…]`. Round robin, both seats and both team assignments; every player uses the same learned
    shield + switch nets, so only throws differ. ~1 s for 30 teams × 5 players (17k games).
-3. **Teacher + net** — next: determinized rollouts (hidden moves / energy sampled) label throw / hold / farm at each
-   decision of a blind player; train a multi-head net (throw, shield, switch, farm) on blind features; expert
-   iteration with a best-by-duel guard (PPO lost to EXIT here before: rl-selfplay-ppo).
+3. **Teacher + net (throws)** — done (2026-11-22), see "Throw net" below. Shield / switch / farm heads on blind
+   features still to do (their nets read the true opponent energy in the sim).
 4. **Live** — the net for instant calls, rollouts for close ones; score every version on the recordings.
 
 ## Baseline results (30 teams, 1740 games per pairing, seed 777)
@@ -42,3 +41,33 @@ all-seeing play, and throw / bait decisions were never learned at all (ActionLog
 - Still all-seeing in the sim: shield net features (attacker energy after the throw) and switch net features
   (opponent energy) use the true values, and opponent stats/IVs are the true ones. The opponent's fast move is
   treated as known.
+
+## Throw net (step 3)
+- Features: `Engine/ThrowObservation.swift` (39, blind: own state in full, opponent as believed, counts left);
+  canonical actions hold / cheaper move / dearer move. `ThrowPolicyNet` predicts each action's value.
+- Teacher: `rl --throw-gen N [--seed] [--sample P%] [--bias-center C] [--base-throw a.json,b.json --base-margin M]`
+  — at sampled decisions of the labelled side, replays the game once per legal action (the base's own action reuses
+  the base game: replays are deterministic, spot-checked). Opponents rotate rules / engine-blind / nuke / spam /
+  base; energy error per game is C±10 (C = 25, the live tracker's). ~100k decisions in 10–14 s.
+- Trainer: `rl/train_throw.py` — **value regression, not imitation** (the teacher knows the hidden truth; predicting
+  each action's value from blind features and taking the best averages over what's hidden correctly). Targets
+  centred per decision; checkpoint by validation regret.
+- Two lessons:
+  1. *Greedy on one-step values compounds*: labels are "this action, then the base plays on", so "hold" looks
+     nearly free; a net acting on them every turn held too much (27% vs the field). Fix: **conservative
+     improvement** — play the base, switch to the net's pick only when it predicts more than a margin (40 rating)
+     better; each expert-iteration round sits on the previous one (`--throw-chain a,b`).
+  2. *Train on the deployment's estimate error*: trained with errors 0–40 it learned to discount the estimate and
+     lost when energy was exact; trained around +25 (live) it is robust from 0 to +40.
+- Results (held-out teams seed 9090, 40 teams, 3120 games per pairing, 30% off-meta, energy +25), chain margin 40:
+
+  | round | vs rules-blind | vs engine (all-seeing) | base regret → net regret |
+  |---|---|---|---|
+  | r1b (over rules) | 54.4% | 48.8% | 57 → 52 |
+  | **r2 (over r1b)** | **61.6%** | **54.9%** | 79 → 66 |
+  | r3 (over r2) | 61.7% | 54.7% | 65 → 63 (plateau) |
+
+  r2 across energy error 0 / 10 / 40: vs engine 54.5 / 55.5 / 53.0%, vs rules 54.3 / 58.5 / 61.2%, vs nuke and
+  spam 64–69%. **Ship r2** (`rl/data/throw_policy_r1b.json` + `throw_policy_r2.json`, margin 40).
+- Next (step 4): use the chain live — `BattleAdvisor.charge` already builds `me` / believed `them`; the chain needs
+  `ThrowRules` as its base plus counts left (Situation has them). Then blind shield / switch heads.
