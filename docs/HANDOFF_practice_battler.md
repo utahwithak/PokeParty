@@ -1,8 +1,40 @@
-# Practice battler — handoff (updated 2026-11-20, night)
+# Practice battler — handoff (updated 2026-11-23)
 
 Read `docs/PLAN_practice_battler.md` first (plan + measured findings: switching, shields, windows/phones). This is
 where things stand and what to do next. Branch: `feature/practice-battler`, all committed (latest 7f09f96; the two
 `.xcscheme` files are local Xcode changes, left out on purpose).
+
+## 2026-11-23: switch rules fixed, nets retrained — START HERE
+
+Done (commits d5c9781, 191ee4c):
+- **Engine switch rules = Niantic's 2026 battle system** (pokemongo.com/news/pvp-updates2026): quick swap costs 1 turn
+  (`ThreeVThreeBattle.quickSwapTurns`, `Battle.startCooldown`), free after a charged move or a faint; a fast move under way
+  carries across segment boundaries (`Battle.carriedFastMove` / `pendingFastMove`) and lands on whoever is in. The old
+  "3 free fast moves" tempo is gone. Recordings agree: switch-ins act at the "Go, X!" banner (`/tmp`-style script:
+  first button-fill rise minus the move's duration, n=38).
+- **Nets retrained** (rl/, work dirs `rl/data_swap26` = datasets, `rl/data_new` = shipped set; old weights in
+  `rl/data/*_pre_swap26.json`): switch net now takes the heuristic's choice as input (`SwitchContext.suggestion`) + an
+  `overrideMargin` in its JSON → 52.8% vs heuristics; shield v3 54.3% vs v2; farm net ≈ never farm (farming is worthless
+  under the real rules). Full stack 66.9% vs the heuristic engine (old nets under new rules: 53.0%).
+- Advice no longer offers a fainted Pokémon (`BattleAdvisor.rosterMembers`: party names pair with team members by name,
+  then elimination, then slot order — "Togetic335" vs a Togekiss on the team broke it).
+- Minigame: fire holds still in the middle, fairy a counterclockwise ring, grass a wide sweep (user's descriptions;
+  `minigame_strokes.json` `chase` / `direction` / `hand`). Untested with the bot driving.
+- `rl/generate` leaves 2 cores free (`RL_WORKERS` overrides) — the user wants the machine usable during runs.
+
+What's left, in order:
+1. **Retrain the throw nets** (`--throw-gen` / `train_throw.py` / `--throw-rank`, see memory "Blind AI player"): they were
+   trained in 3v3 games under the old switch rules.
+2. **Shield net vs the human's live calls**: rerun the agreement check (v2 was 63/90; `replay --shield-net`, serially).
+3. **HUD coach vs bot switch advice disagree** (141345: the coach said Lapras→Hypno, the bot didn't). Show a switch only when
+   both agree, or make `BattleAdvisor.switchAdvice` the source of truth for the HUD. Repro tool: `/tmp/pp/coach` (rebuild:
+   main.swift + engine via tools/practice-battler/build.sh lists; copy the 3 policy JSONs beside the binary).
+4. **Farming opt-in**: `learnedFarming` defaults ON in TeamFinderModel / TeamOptimizer / MetaFieldTester but is worth ~0 now.
+5. **Re-rank teams** under the new rules (Team Finder / Optimizer / `--teamrank`); compare with old results.
+6. **Richer switch-net inputs** (fast-move effectiveness, per-backup 1v1 rating) — the net only beats the heuristic by ~3pts.
+7. Needs the user: bot-driven battles with fire / fairy / grass moves (strokes untested), and GBL games with switches and
+   faints (the faint pairing is verified only with a forced faint in a replay). The user's HUD team lists Togekiss but
+   the game shows Togetic — check the team entry.
 
 ## Status in one screen
 - **Perception (done, validated on 17 recordings)**: party roster, switches (24/24 → 25/25), shields (36/36 → 40/40), energy and
@@ -311,7 +343,7 @@ where things stand and what to do next. Branch: `feature/practice-battler`, all 
   (`BattleAdvisor(shieldsByNet: true)`; no 3v3 shield rollouts then). Seed Bomb at 180233 22.4 s: the net takes it.
 - rl/build.sh leaves out the practice battler's Engine files (they need the app's screen readers).
 
-## What's left (in order) — start a new chat from here
+## What's left (2026-11-20 list, superseded by the 2026-11-23 section at the top)
 1. **Opponent model** — first version done (above). Left: score how early throws are predicted, feed `observedFastMoves`
    in, run live. Original notes:
    - Fast move candidates: the species' fast moves (game master), ranked by usage (rankings), narrowed by the coach's
