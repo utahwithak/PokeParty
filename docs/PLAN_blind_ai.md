@@ -86,3 +86,12 @@ all-seeing play, and throw / bait decisions were never learned at all (ActionLog
   teams): engine vs engine with +25 energy error 0.90; engine vs rules 0.71; rules vs learned 0.57; engine vs
   learned 0.53 (top-5 overlap 0); engine vs nuke 0.46. Teams that profit from patient play rise (Talonflame +
   2 Gourgeist 67→10). Which play the finder should assume (own side learned, field like the ladder?) is open.
+
+## Live energy-estimate error (2026-11-22)
+- The "+25" was the *surplus* at their throws (upper count − the thrown move's cost), which includes energy opponents
+  really banked. Across 170 named throws on the recordings: 5th / 10th / 25th / 50th percentile 0 / 8 / 15 / 25;
+  only 4% negative (count short), 14% within 0–9. A uniform +25 overestimate would leave almost nothing below 25, so
+  the real error is small (≈0–15); without ground truth in the recordings it can't be calibrated further.
+- Retrained the throw chain around +10 (errors 0–20; `--bias-center 10`, two rounds): head to head with the +25 chain
+  52.0% / 51.3% / 49.7% at error 0 / 10 / 25, vs engine and rules within ±1 of it. Shipped as
+  Resources/throw_policy_r1/r2.json (rl/data/throw_policy_c10r1/r2.json); the +25 pair stays in rl/data.

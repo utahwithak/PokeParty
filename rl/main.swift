@@ -1019,6 +1019,10 @@ func blindPlayerRegistry() -> [(name: String, play: BlindPlayer?)] {
         players.append(("chain", player))
         if let keep = try? throwChain(chain, margin: margin, keepLethal: true) { players.append(("chain-keepKO", keep)) }
     }
+    // A second chain to play against the first (`--throw-chain2`).
+    if let chain = stringFlag("--throw-chain2"), let player = try? throwChain(chain, margin: margin) {
+        players.append(("chain2", player))
+    }
     return players
 }
 

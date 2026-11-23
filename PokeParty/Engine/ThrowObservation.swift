@@ -160,9 +160,9 @@ nonisolated struct LearnedThrow: Sendable {
 
 nonisolated extension ThreeVThreeBattle {
     /// Both sides throw like the shipped learned player, seeing the opponent as a live player would (moves shown so
-    /// far, energy estimated with the live tracker's typical error — what the nets were trained on). Nil: no-op.
+    /// far, energy estimated with the live tracker's likely error, ≈+10 — what the nets were trained around). Nil: no-op.
     mutating func applyLearnedThrows(_ learned: LearnedThrow?, moveGuess: ((BattlePokemon, [String]) -> [BattleMove])? = nil,
-                                     energyBias: Int = 25) {
+                                     energyBias: Int = 10) {
         guard let learned else { return }
         let player = learned.player()
         blindPlayers = [player, player]
