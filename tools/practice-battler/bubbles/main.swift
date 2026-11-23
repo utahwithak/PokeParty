@@ -124,3 +124,81 @@ if let flag = CommandLine.arguments.firstIndex(of: "--strokes"), flag + 1 < Comm
     }
     try? handle.close()
 }
+
+// --export <out.jsonl>: every bubble detection during each of our minigames, for fitting a stroke path per move type.
+// A minigame: "Get Ready!" followed within 9 s by a "… used <move>!" banner naming a charged move (the opponent's
+// moves show no bubbles on our screen). Each line: session, move, type, seconds since "Get Ready!", x, y (screen
+// fractions), and the distance to the finger then (the human's drag, or the bot's logged cursor; width units), so the
+// trail and touch ring can be left out. Appends.
+if let flag = CommandLine.arguments.firstIndex(of: "--export"), flag + 1 < CommandLine.arguments.count {
+    struct Saved: Decodable { var t: Double; var snapshot: BattleSnapshot? }
+    let saved = ((try? String(contentsOf: folder.appending(path: "readings.jsonl"), encoding: .utf8)) ?? "").split(separator: "\n")
+        .compactMap { try? decoder.decode(Saved.self, from: Data($0.utf8)) }
+    let gm = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().deletingLastPathComponent()
+        .appending(path: "../../../PokeParty/Resources/seed_gamemaster.json")
+    var typeOf: [String: (name: String, type: String)] = [:]
+    if let json = try? JSONSerialization.jsonObject(with: Data(contentsOf: gm)) as? [String: Any], let moves = json["moves"] as? [[String: Any]] {
+        for m in moves { if let n = m["name"] as? String, let ty = m["type"] as? String, (m["energy"] as? Int ?? 0) > 0 { typeOf[n.uppercased().filter { $0.isLetter }] = (n, ty) } }
+    }
+    // Our team's charged moves (team.json ids, letters only — the same keys as `typeOf`'s names mostly are).
+    let teamJSON = (try? JSONSerialization.jsonObject(with: Data(contentsOf: folder.appending(path: "team.json")))) as? [[String: Any]] ?? []
+    let teamIds = Set(teamJSON.flatMap { ($0["chargedMoveIds"] as? [String]) ?? [] }.map { $0.uppercased().filter(\.isLetter) })
+    // `typeOf` is keyed by name; names with a form read "Weather Ball (Ice)" → WEATHERBALLICE, the id's letters too.
+    let teamMoves = Set(typeOf.keys.filter { teamIds.contains($0) })
+    var readies: [Double] = [], banners: [(t: Double, move: (name: String, type: String))] = []
+    for line in saved {
+        for text in line.snapshot?.screenText ?? [] {
+            let upper = text.text.uppercased()
+            if upper.filter(\.isLetter).hasPrefix("GETREADY"), readies.last.map({ line.t - $0 > 3 }) ?? true { readies.append(line.t) }
+            guard let r = text.text.range(of: " used ", options: .caseInsensitive) else { continue }
+            let key = String(text.text[r.upperBound...]).uppercased().filter { $0.isLetter }
+            // A banner names the move without its form ("Weather Ball" for Weather Ball (Ice)): the team's move it starts.
+            let teamMove = typeOf.first { teamMoves.contains($0.key) && $0.key.hasPrefix(key) && key.count >= 5 }?.value
+            guard let move = typeOf[key] ?? teamMove ?? typeOf.first(where: { FaintedMessage.editDistance($0.key, key) <= max(2, key.count / 5) })?.value,
+                  banners.last.map({ line.t - $0.t > 5 }) ?? true else { continue }
+            banners.append((line.t, move))
+        }
+    }
+    // The finger, as screen fractions over time: the human's drag events, and the bot's stroke cursor (strokes.jsonl,
+    // uptime clock; each stroke's first line gives the recording's start on it).
+    var finger: [(t: Double, x: Double, y: Double)] = clicks.filter { $0.kind != "up" }.map { c in
+        (c.t, (c.x * size.width - rect.minX) / rect.width, (c.y * size.height - rect.minY) / rect.height)
+    }
+    var start = 0.0
+    for line in ((try? String(contentsOf: folder.appending(path: "strokes.jsonl"), encoding: .utf8)) ?? "").split(separator: "\n") {
+        guard let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { continue }
+        if let s = obj["startUptime"] as? Double { start = s; continue }
+        guard let t = obj["t"] as? Double, let c = obj["cursor"] as? [Double], c.count == 2 else { continue }
+        finger.append((t - start, (c[0] * size.width - rect.minX) / rect.width, (c[1] * size.height - rect.minY) / rect.height))
+    }
+    finger.sort { $0.t < $1.t }
+    let aspect = rect.height / rect.width
+    let out = URL(fileURLWithPath: CommandLine.arguments[flag + 1])
+    if !FileManager.default.fileExists(atPath: out.path) { FileManager.default.createFile(atPath: out.path, contents: nil) }
+    let handle = try! FileHandle(forWritingTo: out)
+    handle.seekToEndOfFile()
+    var games = 0
+    for ready in readies {
+        guard let banner = banners.first(where: { $0.t > ready && $0.t - ready <= 9 }) else { continue }
+        games += 1
+        var recent: [[Bubble]] = []
+        for e in entries where e.t >= ready && e.t <= banner.t {
+            guard let img = load(e.file), let crop = img.cropping(to: rect), let pb = BattleFrameReader.pixelBuffer(from: crop) else { continue }
+            let raw = BubbleReader.read(pb)
+            let found = raw.filter { b in recent.filter { frame in frame.contains { hypot($0.x - b.x, $0.y - b.y) < 0.025 } }.count < 3 }
+            recent.append(raw)
+            if recent.count > 5 { recent.removeFirst() }
+            let fingers = finger.filter { abs($0.t - e.t) <= 0.12 }
+            for b in found {
+                let d = fingers.map { hypot($0.x - b.x, ($0.y - b.y) * aspect) }.min() ?? 9
+                let record: [String: Any] = ["session": folder.lastPathComponent, "move": banner.move.name, "type": banner.move.type,
+                                             "game": ready, "dt": ((e.t - ready) * 100).rounded() / 100,
+                                             "x": (b.x * 1000).rounded() / 1000, "y": (b.y * 1000).rounded() / 1000,
+                                             "finger": (d * 1000).rounded() / 1000]
+                if let data = try? JSONSerialization.data(withJSONObject: record) { handle.write(data); handle.write(Data("\n".utf8)) }
+            }
+        }
+    }
+    try? handle.close()
+    print("exported \(games) minigames")
+}
