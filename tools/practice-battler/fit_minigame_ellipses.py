@@ -66,6 +66,7 @@ if '--write' in sys.argv:
     d=json.load(open(p))
     for typ,f in result.items():
         if f['games']<3 or f['held_new']<=f['held_cur']: continue
+        if d.get(typ,{}).get('chase') is False or d.get(typ,{}).get('hand'): continue   # set by hand (fire: hold still, fairy: ccw ring, grass)
         entry=d.get(typ,{}); entry['ellipse']=f['ellipse']; entry.pop('note',None)
         entry['fit']=(f"fitted to BubbleReader detections away from the finger in {f['games']} minigames ({', '.join(f['moves'])}); "
                       f"held-out share of bubbles passed {f['held_cur']:.0%} → {f['held_new']:.0%}")

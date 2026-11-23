@@ -262,7 +262,10 @@ final class BattleDriver {
         reader.readBubbles { bubbles, t in
             tracker.update(bubbles.compactMap { b in reader.windowPoint(screenX: b.x, y: b.y).map { CGPoint(x: $0.x, y: $0.y) } }, at: t)
         }
-        let circle = Self.strokePath(reader: reader, around: moveTypes[EnergyTracker.key(move)].flatMap { MinigameGestures.ellipses[$0] })
+        let ellipse = moveTypes[EnergyTracker.key(move)].flatMap { MinigameGestures.ellipses[$0] }
+        let circle = Self.strokePath(reader: reader, around: ellipse)
+        // Fire (hold in the middle) and fairy (one ring) hit every bubble by the pattern alone: chasing pulls off it.
+        let chase = ellipse?.chase ?? true
         let path = (gesture ?? []).filter(\.down)
         let useGesture = Self.followGestures
         let base: @Sendable (Double) -> CGPoint = { elapsed in
@@ -278,7 +281,7 @@ final class BattleDriver {
             do {
                 if !flag.isSet {
                     try await scanner.steerInSession(maxDuration: Self.minigameLimit, base: base,
-                                                     target: { tracker.target(near: $0) }, shouldStop: { flag.isSet })
+                                                     target: { chase ? tracker.target(near: $0) : nil }, shouldStop: { flag.isSet })
                 }
             } catch {
                 self?.stop(reason: "input failed: \(error.localizedDescription)")
@@ -303,11 +306,13 @@ final class BattleDriver {
     }
 
     /// An ellipse round where the human swipes for the move's type (`MinigameGestures.ellipses`), else round the
-    /// middle of the screen (x 0.3–0.65, y 0.45–0.8), in window fractions, about 0.4 s per lap.
+    /// middle of the screen (x 0.3–0.65, y 0.45–0.8), in window fractions, about 0.4 s per lap. Zero radii hold
+    /// the finger still.
     private static func strokePath(reader: ShadowReader, around ellipse: MinigameGestures.Ellipse? = nil) -> [CGPoint] {
         let e = ellipse ?? MinigameGestures.Ellipse(x: 0.48, y: 0.62, rx: 0.15, ry: 0.12)
         return (0..<e.lapPoints).compactMap { i in
-            let angle = Double(i) / Double(e.lapPoints) * 2 * .pi
+            // Screen y points down, so a rising angle runs clockwise on screen.
+            let angle = Double(i) / Double(e.lapPoints) * 2 * .pi * (e.clockwise ? 1 : -1)
             return reader.windowPoint(screenX: e.x + e.rx * cos(angle), y: e.y + e.ry * sin(angle))
                 .map { CGPoint(x: $0.x, y: $0.y) }
         }
@@ -430,10 +435,13 @@ nonisolated enum MinigameGestures {
 
     /// Where the stroke circles for a type: centre and radii (screen fractions) — the human's strokes' centre and
     /// 1.2 × their spread, or fitted to the bubbles seen (electric). `lapPoints`: one lap's points, 16 ms apart
-    /// (fewer = faster; 24 ≈ 0.38 s a lap).
+    /// (fewer = faster; 24 ≈ 0.38 s a lap). `clockwise` on screen (fairy's ring runs counterclockwise); `chase`:
+    /// steer toward the bubbles seen, off by the user's word for fire (hold still in the middle) and fairy.
     struct Ellipse: Sendable {
         var x: Double; var y: Double; var rx: Double; var ry: Double
         var lapPoints = 24
+        var clockwise = true
+        var chase = true
     }
 
     /// The resource, read once by each table below (the parsed JSON isn't Sendable, so it isn't kept).
@@ -450,7 +458,8 @@ nonisolated enum MinigameGestures {
 
     static let ellipses: [String: Ellipse] = load().compactMapValues { entry in
         (entry["ellipse"] as? [Double]).flatMap { e in
-            e.count >= 4 ? Ellipse(x: e[0], y: e[1], rx: e[2], ry: e[3], lapPoints: e.count > 4 ? max(8, Int(e[4])) : 24) : nil
+            e.count >= 4 ? Ellipse(x: e[0], y: e[1], rx: e[2], ry: e[3], lapPoints: e.count > 4 ? max(8, Int(e[4])) : 24,
+                                   clockwise: entry["direction"] as? String != "ccw", chase: entry["chase"] as? Bool ?? true) : nil
         }
     }
 }
