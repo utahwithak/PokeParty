@@ -22,6 +22,27 @@
 
 import Foundation
 
+// MARK: - Parallelism
+
+/// Worker threads for the parallel loops: all cores but two, so the machine stays usable while a run goes
+/// (RL_WORKERS=n overrides).
+let workerCount = ProcessInfo.processInfo.environment["RL_WORKERS"].flatMap(Int.init)
+    ?? max(1, ProcessInfo.processInfo.activeProcessorCount - 2)
+
+/// `DispatchQueue.concurrentPerform`, but on at most `workerCount` threads: each worker takes the next
+/// iteration until none are left.
+func parallelPerform(iterations: Int, execute work: (Int) -> Void) {
+    let lock = NSLock()
+    nonisolated(unsafe) var next = 0
+    DispatchQueue.concurrentPerform(iterations: min(workerCount, max(iterations, 1))) { _ in
+        while true {
+            let i: Int = lock.withLock { defer { next += 1 }; return next }
+            guard i < iterations else { return }
+            work(i)
+        }
+    }
+}
+
 // MARK: - Data loading (mirrors bench/main.swift)
 
 struct GameMasterFile: Decodable {
@@ -235,7 +256,7 @@ if CommandLine.arguments.contains("--dagger") {
     nonisolated(unsafe) var daggerChunks = [[Sample]](repeating: [], count: dChunks)
 
     let dStart = ContinuousClock.now
-    DispatchQueue.concurrentPerform(iterations: dChunks) { c in
+    parallelPerform(iterations: dChunks) { c in
         var local: [Sample] = []
         var k = c
         while k < trainPairs.count {
@@ -400,7 +421,7 @@ if CommandLine.arguments.contains("--switch-gen") {
     nonisolated(unsafe) var chunkOut = [[SwitchSample]](repeating: [], count: chunks)
 
     let t0 = ContinuousClock.now
-    DispatchQueue.concurrentPerform(iterations: chunks) { c in
+    parallelPerform(iterations: chunks) { c in
         var local: [SwitchSample] = []
         var k = c
         while k < games.count {
@@ -509,7 +530,7 @@ if CommandLine.arguments.contains("--shield3-gen") {
     nonisolated(unsafe) var chunkOut = [[Sample]](repeating: [], count: chunks)
     nonisolated(unsafe) var chunkSeen = [Int](repeating: 0, count: chunks)
     let t0 = ContinuousClock.now
-    DispatchQueue.concurrentPerform(iterations: chunks) { c in
+    parallelPerform(iterations: chunks) { c in
         var local: [Sample] = [], seen = 0
         var k = c
         while k < games.count {
@@ -564,7 +585,7 @@ if CommandLine.arguments.contains("--shield3-eval") {
     for i in 0..<trios.count { for j in (i + 1)..<trios.count { games.append((i, j)) } }
     let cores = ProcessInfo.processInfo.activeProcessorCount
     nonisolated(unsafe) var results = [(rating: Int, win: Double)?](repeating: nil, count: games.count * 2)
-    DispatchQueue.concurrentPerform(iterations: cores * 4) { c in
+    parallelPerform(iterations: cores * 4) { c in
         var k = c
         while k < games.count * 2 {
             let (ti, tj) = games[k / 2]
@@ -633,7 +654,7 @@ if CommandLine.arguments.contains("--farm-gen") {
     nonisolated(unsafe) var chunkOut = [[FarmSample]](repeating: [], count: chunks)
 
     let t0 = ContinuousClock.now
-    DispatchQueue.concurrentPerform(iterations: chunks) { c in
+    parallelPerform(iterations: chunks) { c in
         var local: [FarmSample] = []
         var k = c
         while k < games.count {
@@ -1092,7 +1113,7 @@ if CommandLine.arguments.contains("--throw-gen") {
     }
     let out = Out()
     let started = Date()
-    DispatchQueue.concurrentPerform(iterations: games.count) { k in
+    parallelPerform(iterations: games.count) { k in
         let (ti, tj, side) = games[k]
         let opponent = opponents[k % opponents.count]
         let bias = biases[(k / opponents.count) % biases.count]
@@ -1183,7 +1204,7 @@ if CommandLine.arguments.contains("--throw-rank") {
         let acc = Acc(n)
         var pairs: [(Int, Int)] = []
         for i in 0..<n { for j in 0..<n where j != i { pairs.append((i, j)) } }
-        DispatchQueue.concurrentPerform(iterations: pairs.count) { k in
+        parallelPerform(iterations: pairs.count) { k in
             let (i, j) = pairs[k]
             guard let r = playBlind(setup, i, j, player, player, bias: bias, shieldNet: shieldNet, switchNet: switchNet) else { return }
             acc.lock.withLock {
@@ -1260,7 +1281,7 @@ if CommandLine.arguments.contains("--blind-league") {
     for x in active.indices { for y in active.indices where y > x { matchups.append((active[x], active[y])) } }
     let started = Date()
     for (p, q) in matchups {
-        DispatchQueue.concurrentPerform(iterations: pairs.count) { k in
+        parallelPerform(iterations: pairs.count) { k in
             let (ti, tj) = pairs[k]
             // Both seats, and both team assignments: p plays each team once from each side.
             for (x, y, ta, tb) in [(p, q, ti, tj), (q, p, ti, tj), (p, q, tj, ti), (q, p, tj, ti)] {
@@ -1324,7 +1345,7 @@ if CommandLine.arguments.contains("--lead-eval") {
     for iteration in 0..<2 {
         nonisolated(unsafe) var newBest = bestLead
         let current = bestLead
-        DispatchQueue.concurrentPerform(iterations: trios.count) { t in
+        parallelPerform(iterations: trios.count) { t in
             var rng = SplitMix64(state: seed ^ UInt64(t) &* 0x9E37_79B9)
             var sums = [0.0, 0.0, 0.0]
             var counted = 0
@@ -1399,7 +1420,7 @@ if CommandLine.arguments.contains("--faint-diag") {
     }
     let acc = Acc()
     let lock = NSLock()
-    DispatchQueue.concurrentPerform(iterations: n) { i in
+    parallelPerform(iterations: n) { i in
         let local = Acc()
         for j in 0..<n where j != i {
             for side in 0...1 {
@@ -1512,7 +1533,7 @@ if CommandLine.arguments.contains("--skill-gap") {
         nonisolated(unsafe) var rates = [Double](repeating: 0, count: n)
         nonisolated(unsafe) var diffs = 0
         nonisolated(unsafe) let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: cores * 4) { c in
+        parallelPerform(iterations: cores * 4) { c in
             var team = c
             while team < n {
                 var total = 0.0, games = 0.0
@@ -1602,7 +1623,7 @@ if CommandLine.arguments.contains("--switch-diag") {
         nonisolated(unsafe) var total = 0.0
         nonisolated(unsafe) var games = 0.0
         nonisolated(unsafe) let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: n) { i in
+        parallelPerform(iterations: n) { i in
             var t = 0.0, g = 0.0
             for j in 0..<n where j != i {
                 for xSide in 0...1 {
@@ -1685,7 +1706,7 @@ if CommandLine.arguments.contains("--skill-noise") {
     for (k, eps) in epsilons.enumerated() {
         nonisolated(unsafe) var rates = [Double](repeating: 0, count: n)
         nonisolated(unsafe) let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: cores * 4) { c in
+        parallelPerform(iterations: cores * 4) { c in
             var team = c
             while team < n {
                 var total = 0.0, games = 0.0
@@ -1757,7 +1778,6 @@ if CommandLine.arguments.contains("--skill-noise") {
 // Faint replacements are split out too (net pick vs the built-in best-matchup).
 if CommandLine.arguments.contains("--switch-kinds") {
     ThreeVThreeBattle.ratesCarriedState = CommandLine.arguments.contains("--carried")
-    ThreeVThreeBattle.switchTempoFastMoves = flagValue("--tempo", default: 3)
     let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
     let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
     let trios = buildTrios(count: flagValue("--switch-kinds", default: 120), seed: UInt64(flagValue("--seed", default: 424242)))
@@ -1798,7 +1818,7 @@ if CommandLine.arguments.contains("--switch-kinds") {
             nonisolated(unsafe) var total = 0.0
             nonisolated(unsafe) var games = 0.0
             nonisolated(unsafe) let lock = NSLock()
-            DispatchQueue.concurrentPerform(iterations: n) { i in
+            parallelPerform(iterations: n) { i in
                 var t = 0.0, g = 0.0
                 for j in 0..<n where j != i {
                     for side in 0...1 {
@@ -1844,7 +1864,7 @@ if CommandLine.arguments.contains("--teamrank") {
         let cores = ProcessInfo.processInfo.activeProcessorCount
         let chunks = cores * 4
         nonisolated(unsafe) var results = [[(Int, Int, Double)]](repeating: [], count: chunks)
-        DispatchQueue.concurrentPerform(iterations: chunks) { c in
+        parallelPerform(iterations: chunks) { c in
             var local: [(Int, Int, Double)] = []
             var k = c
             while k < pairs.count {
@@ -2023,7 +2043,7 @@ if CommandLine.arguments.contains("--selfplay-batch") {
     nonisolated(unsafe) var chunkOut = [[Transition]](repeating: [], count: chunks)
 
     let t0 = ContinuousClock.now
-    DispatchQueue.concurrentPerform(iterations: chunks) { c in
+    parallelPerform(iterations: chunks) { c in
         var local: [Transition] = []
         var rng = SplitMix64(state: seed &* 0x9E37_79B9_7F4A_7C15 &+ UInt64(c))
         var g = c
@@ -2098,7 +2118,7 @@ let chunkCount = cores * 4
 nonisolated(unsafe) var chunkSamples = [[Sample]](repeating: [], count: chunkCount)
 
 let start = ContinuousClock.now
-DispatchQueue.concurrentPerform(iterations: chunkCount) { c in
+parallelPerform(iterations: chunkCount) { c in
     var local: [Sample] = []
     var k = c
     while k < pairs.count {

@@ -54,18 +54,12 @@ nonisolated struct TeamBattleLog: Sendable, Hashable {
         let log: BattleLog
         /// Shield-scenario distribution for this segment (when optimal shields were used).
         let shieldScenario: ShieldSearch.Solution?
-        /// Side (0 = team A, 1 = team B) that spent this boundary voluntarily switching
-        /// instead of attacking, if any. Faint-forced replacements leave this nil — the
-        /// fainted Pokémon already spent its turn dying, so there's no extra tempo cost.
+        /// Side (0 = team A, 1 = team B) that voluntarily switched into this segment, if any. Faint-forced
+        /// replacements leave this nil (they're free).
         let voluntarySwitchSide: Int?
-        /// Energy the opponent's active Pokémon banked for free while `voluntarySwitchSide`
-        /// spent its turn switching (the tempo cost of a voluntary switch). 0 when
-        /// `voluntarySwitchSide` is nil.
-        let switchTempoEnergy: Int
-        /// Damage those same free fast moves dealt to the Pokémon that just switched
-        /// in (clamped so it can't faint before its segment even starts). 0 when
-        /// `voluntarySwitchSide` is nil.
-        let switchTempoDamage: Int
+        /// Turns `voluntarySwitchSide`'s new Pokémon waited before it could act: 1 for a quick swap, 0 for a
+        /// swap at the end of a charged move (free), plus any turns its predecessor's fast move still had to run.
+        let switchLostTurns: Int
     }
     let segments: [Segment]
     let result: TeamBattleResult
@@ -165,6 +159,9 @@ nonisolated struct ThreeVThreeBattle {
     /// "switch" option has just paid for its swap. Off by default, which lets the
     /// finder's leads make a turn-0 safe swap.
     var teamASwitchLockedAtStart = false
+    /// Team A's lead is coming in on a quick swap (a coach weighing "switch now"): it loses the swap's turn
+    /// before it can act (`quickSwapTurns`), while team B's active carries on.
+    var teamASwappingIn = false
 
     /// Turns farming on, driven by the learned farm-vs-switch policy. A no-op when
     /// `net` is nil: ungated farming (every safe window) measured as a wash in
@@ -205,10 +202,12 @@ nonisolated struct ThreeVThreeBattle {
     /// reach at least this rating: it spends our own switch clock even though the
     /// target can't escape, so only a dominant answer is worth it.
     private static let counterSwitchDominance = 650
-    /// Tempo cost of switching: the side that stays gets this many free fast moves —
-    /// energy for itself, and real fast-move damage against whichever Pokémon just
-    /// switched in — while the other spends its turn switching.
-    nonisolated(unsafe) static var switchTempoFastMoves = 3   // EXPERIMENT: was a private let
+    /// What a voluntary switch costs, per the 2026 battle system (pokemongo.com/news/pvp-updates2026): a quick
+    /// swap costs one turn; a swap at the end of a charged move's sequence and a forced swap after a faint cost
+    /// none. Damage and energy land at the end of a fast move's last turn, and swaps resolve first — so a fast
+    /// move already under way finishes on whoever is in by then (its energy to its user), and a side can't swap
+    /// in the middle of its own fast move. The side staying in gets no free moves beyond that lost turn.
+    static let quickSwapTurns = 1
     /// A catch swap must bring in a backup that beats this rating — dodging one
     /// super-effective move isn't worth 30s locked into a losing matchup.
     private static let catchMinRating = 475
@@ -328,6 +327,10 @@ nonisolated struct ThreeVThreeBattle {
             + (voluntarySwitching && farming ? 2 * battleTimeLimit / (Self.minFarmFastMoves * 500) : 0)
         var segment = 0
         let ledger = BlindLedger()
+        // Each side's fast move under way when the last segment stopped short of a faint (an interrupt), and
+        // whether that stop came right after a charged move (a swap then is free).
+        var carried: [(elapsedTurns: Int, cooldown: Int)?] = [nil, nil]
+        var afterChargedMove = false
 
         while segment < maxSegments {
             segment += 1
@@ -336,8 +339,9 @@ nonisolated struct ThreeVThreeBattle {
             // tempo cost it paid (see the "Tempo cost" block below) — carried through
             // to the recorded segment so the UI can show the turn's cost.
             var voluntarySwitchSide: Int?
-            var switchTempoEnergy = 0
-            var switchTempoDamage = 0
+            var switchLostTurns = 0
+            var switchedA = false, switchedB = false
+            let outgoingA = activeA, outgoingB = activeB
             // End time (battle-ms) of a farm window per side; 0 = not farming.
             var farmEndA = 0
             var farmEndB = 0
@@ -430,35 +434,44 @@ nonisolated struct ThreeVThreeBattle {
                         }
                     }
                 }
-                // Tempo cost: if exactly one side switched, the other gets free fast
-                // moves — energy for itself, and real damage against whoever just
-                // switched in (it's still on the field for those turns; switching
-                // doesn't dodge them). The switch-in's HP is floored at 1 rather than
-                // cascading into a pre-battle faint replacement — modeling that chain
-                // isn't worth it for a case this exotic.
-                if aSwitched != bSwitched {
-                    if aSwitched {
-                        let before = teamB[activeB].startEnergy
-                        teamB[activeB].startEnergy = min(100, before + teamB[activeB].fastMove.energyGain * Self.switchTempoFastMoves)
-                        voluntarySwitchSide = 0
-                        switchTempoEnergy = teamB[activeB].startEnergy - before
-                        switchTempoDamage = Self.tempoDamage(staying: teamB[activeB], switchedIn: teamA[activeA])
-                        teamA[activeA].startHp = max(1, Self.carriedHp(teamA[activeA]) - switchTempoDamage)
-                    } else {
-                        let before = teamA[activeA].startEnergy
-                        teamA[activeA].startEnergy = min(100, before + teamA[activeA].fastMove.energyGain * Self.switchTempoFastMoves)
-                        voluntarySwitchSide = 1
-                        switchTempoEnergy = teamA[activeA].startEnergy - before
-                        switchTempoDamage = Self.tempoDamage(staying: teamA[activeA], switchedIn: teamB[activeB])
-                        teamB[activeB].startHp = max(1, Self.carriedHp(teamB[activeB]) - switchTempoDamage)
-                    }
-                }
+                switchedA = aSwitched
+                switchedB = bSwitched
+                if aSwitched != bSwitched { voluntarySwitchSide = aSwitched ? 0 : 1 }
             }
 
             teamA[activeA].startingShields = teamAShields
             teamB[activeB].startingShields = teamBShields
 
+            // The turn rules at this boundary. A side that stays keeps its fast move under way: it lands on
+            // whoever is in now. A side that swaps finishes its own move first (it can't swap mid-move) — that
+            // lands on the opponent now, its energy to the Pokémon going out — then loses the swap's turn unless
+            // the swap came at the end of a charged move.
+            var startCooldown = [0, 0], carriedFast: [Int?] = [nil, nil]
+            for side in 0..<2 {
+                let switched = side == 0 ? switchedA : switchedB
+                guard let pending = carried[side] else {
+                    if switched && !afterChargedMove { startCooldown[side] = 500 * (Self.quickSwapTurns + 1) }
+                    continue
+                }
+                if switched {
+                    if side == 0 {
+                        Self.land(fastMoveOf: &teamA[outgoingA], on: &teamB[activeB])
+                    } else {
+                        Self.land(fastMoveOf: &teamB[outgoingB], on: &teamA[activeA])
+                    }
+                    // Its move frees it on turn max(1, cooldown / 500); the swap takes that turn.
+                    startCooldown[side] = max(500 * (Self.quickSwapTurns + 1), pending.cooldown + 500 * Self.quickSwapTurns)
+                } else {
+                    carriedFast[side] = pending.elapsedTurns
+                    startCooldown[side] = pending.cooldown
+                }
+            }
+            if segment == 1 && teamASwappingIn { startCooldown[0] = max(startCooldown[0], 500 * (Self.quickSwapTurns + 1)) }
+            if let side = voluntarySwitchSide { switchLostTurns = max(0, startCooldown[side] / 500 - 1) }
+
             let battle = Battle(teamA[activeA], teamB[activeB], startTime: globalTime, record: record)
+            battle.carriedFastMove = carriedFast
+            battle.startCooldown = startCooldown
             // Mid-segment escape (M8.3b): a side that enters this segment stuck in a
             // losing matchup because its switch timer is still running gets the
             // segment stopped the moment the timer expires, so the boundary logic
@@ -562,12 +575,15 @@ nonisolated struct ThreeVThreeBattle {
             }
             battle.simulate()
             globalTime = battle.time
+            // A fast move under way only carries over an interrupt; after a faint the fresh matchup starts clean.
+            let stoppedBothAlive = battle.pokemon[0].hp > 0 && battle.pokemon[1].hp > 0
+            carried = stoppedBothAlive ? [battle.pendingFastMove(0), battle.pendingFastMove(1)] : [nil, nil]
+            afterChargedMove = battle.lastTurnHadChargedMove
             if record {
                 segments.append(.init(indexA: activeA, indexB: activeB,
                                       log: battle.makeLog(), shieldScenario: shieldSolution,
                                       voluntarySwitchSide: voluntarySwitchSide,
-                                      switchTempoEnergy: switchTempoEnergy,
-                                      switchTempoDamage: switchTempoDamage))
+                                      switchLostTurns: switchLostTurns))
             }
 
             // Carry each combatant's state forward from the battle's internal copies.
@@ -657,20 +673,22 @@ nonisolated struct ThreeVThreeBattle {
         guard let hook = switchDecisionHook,
               Self.hasBackup(count: team.count, fainted: fainted, active: active)
         else { return heuristic() }
-        let ctx = SwitchContext(
+        let suggested = heuristic()
+        var ctx = SwitchContext(
             side: side, team: team, fainted: fainted, active: active,
             opponent: opponent, teamShields: teamShields,
             opponentShields: opponentShields, time: time,
             opponentLocked: opponentLocked, mandatory: mandatory)
+        ctx.suggestion = .some(suggested)
         switch hook(ctx) {
         case .heuristic:
-            return heuristic()
+            return suggested
         case .stay:
             // Staying isn't an option when replacing a faint.
-            return mandatory ? heuristic() : nil
+            return mandatory ? suggested : nil
         case .switchTo(let i):
             guard team.indices.contains(i), i != active, !fainted.contains(i)
-            else { return heuristic() }
+            else { return suggested }
             return i
         }
     }
@@ -959,15 +977,16 @@ nonisolated struct ThreeVThreeBattle {
         p.startHp > 0 ? min(p.startHp, p.stats.hp) : p.stats.hp
     }
 
-    /// Total damage `staying`'s fast move deals to `switchedIn` over the tempo
-    /// window (`switchTempoFastMoves` hits), using each side's carried stat-buff
-    /// stage — the same state `Battle.reset` would load for their next segment.
-    private static func tempoDamage(staying: BattlePokemon, switchedIn: BattlePokemon) -> Int {
-        var attacker = staying
-        attacker.statBuffs = attacker.startStatBuffs
-        var defender = switchedIn
-        defender.statBuffs = defender.startStatBuffs
-        return DamageCalculator.damage(attacker, defender, attacker.fastMove) * switchTempoFastMoves
+    /// A fast move under way finishing between segments: its damage on `target` (floored at 1 HP rather than
+    /// cascading into a faint replacement before the next segment), its energy to `attacker`. Uses each side's
+    /// carried stat-buff stage — the state `Battle.reset` would load.
+    private static func land(fastMoveOf attacker: inout BattlePokemon, on target: inout BattlePokemon) {
+        var a = attacker, d = target
+        a.statBuffs = a.startStatBuffs
+        d.statBuffs = d.startStatBuffs
+        let damage = DamageCalculator.damage(a, d, a.fastMove)
+        target.startHp = max(1, carriedHp(target) - damage)
+        attacker.startEnergy = min(100, attacker.startEnergy + attacker.fastMove.energyGain)
     }
 
     /// Chooses which Pokémon a team brings in next. For `.bestMatchup`, each alive

@@ -38,6 +38,9 @@ nonisolated struct SwitchContext {
     let time: Int                  // battle clock, ms
     let opponentLocked: Bool       // opponent just switched: on its switch timer
     let mandatory: Bool            // faint replacement: staying is not an option
+    /// The built-in heuristic's choice (team index; nil = stay), when it was worked out — the net learns when
+    /// to overrule it rather than rediscovering it from features too thin to rank the matchups.
+    var suggestion: Int?? = nil
 }
 
 nonisolated enum SwitchObservation {
@@ -70,7 +73,10 @@ nonisolated enum SwitchObservation {
     /// Slot 0 is the active mon; slots 1–2 the canonical backups (zeroed when
     /// absent). Damage estimates are the largest charged hit each way, normalised
     /// by the target's max HP — a sim-free proxy for matchup quality.
-    static let featureNames: [String] = {
+    static let featureNames: [String] = baseFeatureNames + ["sugg_stay", "sugg_b1", "sugg_b2"]
+
+    /// The state features alone (also the farm net's, `FarmObservation`).
+    static let baseFeatureNames: [String] = {
         var names: [String] = []
         for s in 0..<3 {
             names += ["s\(s)_alive", "s\(s)_hp_frac", "s\(s)_energy",
@@ -84,9 +90,24 @@ nonisolated enum SwitchObservation {
     static var featureCount: Int { featureNames.count }
 
     static func capture(_ ctx: SwitchContext) -> [Double] {
+        var x = captureBase(ctx)
+        // The heuristic's choice, one-hot in canonical action order (all zero when not worked out).
+        var suggested = [0.0, 0.0, 0.0]
+        if let choice = ctx.suggestion {
+            if let target = choice {
+                if let k = backups(ctx).firstIndex(of: target) { suggested[k + 1] = 1 }
+            } else {
+                suggested[0] = 1
+            }
+        }
+        x += suggested
+        return x
+    }
+
+    static func captureBase(_ ctx: SwitchContext) -> [Double] {
         // Pre-allocate full zeroed buffer — avoids append/resize overhead and
         // eliminates the [0,0,0,0,0] temporary arrays for absent slots.
-        var x = [Double](repeating: 0, count: featureCount)
+        var x = [Double](repeating: 0, count: baseFeatureNames.count)
         var i = 0
 
         fillSlot(&x, into: &i, ctx.team[ctx.active], ctx, alive: !ctx.fainted.contains(ctx.active))

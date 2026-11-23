@@ -313,18 +313,16 @@ struct TeamBattleView: View {
         let outName: String
         let inName: String
         let cause: SwitchCause
-        /// Energy the opponent banked for free while this side spent its turn
-        /// switching. Always 0 for `.fainted` (a faint doesn't cost extra tempo).
-        let tempoEnergy: Int
-        /// Damage those same free fast moves dealt to the Pokémon switching in.
-        let tempoDamage: Int
+        /// Turns the Pokémon switching in waited before it could act (a quick swap's turn, plus any its
+        /// predecessor's fast move still had to run). Always 0 for `.fainted` and swaps after a charged move.
+        let lostTurns: Int
         let opponentName: String
     }
 
     /// The switches (if any) that happened between two consecutive segments —
     /// a side's active Pokémon differs either because it fainted or because it
-    /// voluntarily switched, which (unlike a faint) spends a turn and lets the
-    /// opponent bank free energy and free damage.
+    /// voluntarily switched, which (unlike a faint, or a swap after a charged
+    /// move) costs the incoming Pokémon a turn.
     private func switchTransitions(from previous: TeamBattleLog.Segment, to current: TeamBattleLog.Segment) -> [SwitchTransition] {
         var out: [SwitchTransition] = []
         if current.indexA != previous.indexA {
@@ -335,8 +333,7 @@ struct TeamBattleView: View {
                 outName: participant(model.members, index: previous.indexA).name,
                 inName: participant(model.members, index: current.indexA).name,
                 cause: cause,
-                tempoEnergy: voluntary ? current.switchTempoEnergy : 0,
-                tempoDamage: voluntary ? current.switchTempoDamage : 0,
+                lostTurns: voluntary ? current.switchLostTurns : 0,
                 opponentName: participant(model.opponentMembers, index: current.indexB).name))
         }
         if current.indexB != previous.indexB {
@@ -347,8 +344,7 @@ struct TeamBattleView: View {
                 outName: participant(model.opponentMembers, index: previous.indexB).name,
                 inName: participant(model.opponentMembers, index: current.indexB).name,
                 cause: cause,
-                tempoEnergy: voluntary ? current.switchTempoEnergy : 0,
-                tempoDamage: voluntary ? current.switchTempoDamage : 0,
+                lostTurns: voluntary ? current.switchLostTurns : 0,
                 opponentName: participant(model.members, index: current.indexA).name))
         }
         return out
@@ -369,8 +365,7 @@ struct TeamBattleView: View {
                 outName: participant(model.members, index: leadA).name,
                 inName: participant(model.members, index: first.indexA).name,
                 cause: .voluntary,
-                tempoEnergy: voluntary ? first.switchTempoEnergy : 0,
-                tempoDamage: voluntary ? first.switchTempoDamage : 0,
+                lostTurns: voluntary ? first.switchLostTurns : 0,
                 opponentName: participant(model.opponentMembers, index: first.indexB).name))
         }
         if first.indexB != leadB {
@@ -380,8 +375,7 @@ struct TeamBattleView: View {
                 outName: participant(model.opponentMembers, index: leadB).name,
                 inName: participant(model.opponentMembers, index: first.indexB).name,
                 cause: .voluntary,
-                tempoEnergy: voluntary ? first.switchTempoEnergy : 0,
-                tempoDamage: voluntary ? first.switchTempoDamage : 0,
+                lostTurns: voluntary ? first.switchLostTurns : 0,
                 opponentName: participant(model.members, index: first.indexA).name))
         }
         return out
@@ -405,28 +399,19 @@ struct TeamBattleView: View {
                  ? "\(t.outName) fainted — \(t.inName) in"
                  : "\(t.outName) switched out for \(t.inName)")
                 .font(.caption.weight(.medium))
-            if t.cause == .voluntary, t.tempoEnergy > 0 {
+            if t.cause == .voluntary {
                 Spacer(minLength: 4)
-                tempoBar(t.tempoEnergy)
-                Text("\(t.opponentName) gets +\(t.tempoEnergy) energy and hits \(t.inName) for \(t.tempoDamage)")
+                Text(t.lostTurns > 0
+                     ? "\(t.inName) loses \(t.lostTurns) turn\(t.lostTurns == 1 ? "" : "s") coming in"
+                     : "free swap (after a charged move)")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Theme.loss)
+                    .foregroundStyle(t.lostTurns > 0 ? Theme.loss : .secondary)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(Color.primary.opacity(0.03), in: RoundedRectangle(cornerRadius: 8))
-        .help("Switching spends this side's whole turn — the opponent's Pokémon stays on the field and gets free energy and damage in while the new one comes in.")
-    }
-
-    private func tempoBar(_ energy: Int) -> some View {
-        Capsule()
-            .fill(Color.primary.opacity(0.08))
-            .overlay(alignment: .leading) {
-                Capsule().fill(Theme.loss)
-                    .scaleEffect(x: Double(energy) / 100.0, y: 1, anchor: .leading)
-            }
-            .frame(width: 36, height: 5)
+        .help("A quick swap costs the incoming Pokémon a turn; a swap right after a charged move, or after a faint, is free. A fast move already under way still lands on whoever is in.")
     }
 
     // MARK: - Helpers

@@ -172,6 +172,8 @@ nonisolated enum BattleCoach {
                             voluntarySwitching: true,
                             learnedShieldNet: shieldNet)
                         battle.teamASwitchLockedAtStart = true
+                        // A switch option comes in on a quick swap: it loses that turn.
+                        battle.teamASwappingIn = option.action != .stay
                         battle.startingHpFractionA = state.myHP
                         battle.startingHpFractionB = state.opponentHP
                         battle.startingEnergyA = state.myEnergy

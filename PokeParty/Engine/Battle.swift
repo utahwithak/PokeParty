@@ -61,6 +61,22 @@ nonisolated final class Battle {
     var interruptCheck: ((Battle) -> Bool)?
     private(set) var interrupted = false
 
+    /// Carried in from the segment before (3v3, see `ThreeVThreeBattle`), per side: a fast move under way when
+    /// that segment stopped — turns since it started; it lands on whoever is in now, its energy to its user — and
+    /// the milliseconds before the side may act (its cooldown at the start: 500 acts on the first turn, 1000
+    /// on the second — a quick swap's lost turn).
+    var carriedFastMove: [Int?] = [nil, nil]
+    var startCooldown = [0, 0]
+    /// Whether the last turn played had a charged move: a swap at the end of the charged sequence is free.
+    private(set) var lastTurnHadChargedMove = false
+
+    /// Per side, the fast move under way when the battle stopped (turns since it started), and its cooldown —
+    /// what `carriedFastMove` and `startCooldown` take to pick it up in the next segment.
+    func pendingFastMove(_ i: Int) -> (elapsedTurns: Int, cooldown: Int)? {
+        guard let action = queuedActions.first(where: { $0.actor == i && $0.type == .fast }) else { return nil }
+        return (turns - action.turn, pokemon[i].cooldown)
+    }
+
     /// Farming: a side flagged here only throws fast moves (the AI's charged-move
     /// choices are downgraded to fast), banking energy while it waits out a bad
     /// matchup. The 3v3 orchestrator sets this for the duration of a farm window.
@@ -109,6 +125,15 @@ nonisolated final class Battle {
         queuedActions = []
         turnActions = []
         previousTurnActions = []
+        lastTurnHadChargedMove = false
+        for i in 0..<2 {
+            pokemon[i].cooldown = startCooldown[i]
+            if let elapsed = carriedFastMove[i] {
+                // Started `elapsed` turns ago: resolves when its full duration has passed, as if never stopped.
+                queuedActions.append(TimelineAction(type: .fast, actor: i, turn: turns - elapsed, value: 0,
+                                                    priority: pokemon[i].priority))
+            }
+        }
         shieldOpportunities = [0, 0]
         frames = []
         recordFrame(nil)   // initial full-state frame
@@ -239,6 +264,7 @@ nonisolated final class Battle {
 
         lastProcessedTurn = turns
         turns += 1
+        lastTurnHadChargedMove = roundChargedMoveUsed > 0
 
         // After a charged move, both Pokémon's fast-move cooldowns reset.
         if roundChargedMoveUsed > 0 {

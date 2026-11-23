@@ -345,10 +345,9 @@ nonisolated struct BattleAdvisor: Sendable {
     /// rollouts are noisy. As `BattleCoach.switchMargin`.
     static let switchMargin = 0.06
 
-    /// Stay in or switch, from 3v3 rollouts on the tracked state. A switch isn't free: while ours comes in,
-    /// theirs gets `ThreeVThreeBattle.switchTempoFastMoves` fast moves (damage on the newcomer, energy for
-    /// them), as the engine's own switches pay — `BattleCoach.advise` leaves that out, which favours
-    /// switching. Slow; run it off the main thread. Nil when the state can't be set up.
+    /// Stay in or switch, from 3v3 rollouts on the tracked state. A quick swap costs our newcomer a turn
+    /// (`ThreeVThreeBattle.quickSwapTurns`), as the engine's own switches pay. Slow; run it off the main
+    /// thread. Nil when the state can't be set up.
     func switchAdvice(_ c: ShadowBattler.Situation) async -> ShadowBattler.SwitchAdvice? {
         if let shredded = shreddedSwap(c) { return shredded }
         if let doomed = doomedSwap(c) { return doomed }
@@ -362,17 +361,10 @@ nonisolated struct BattleAdvisor: Sendable {
         stay.locked = true
         let stayScore = score(stay, against: fields)
         var best: (name: String, score: Double)?
-        let tempo = ThreeVThreeBattle.switchTempoFastMoves
         for j in s.mine.indices where j != s.myActive {
             var line = base
             line.lead = j
-            var incoming = s.mine[j], them = s.them
-            incoming.startHp = Self.hp(s.myHP[j], of: incoming)
-            incoming.reset(opponent: them)
-            them.reset(opponent: incoming)
-            let chip = DamageCalculator.damage(them, incoming, them.fastMove) * tempo
-            line.myHP[j] = max(0.01, Double(incoming.hp - chip) / Double(max(incoming.stats.hp, 1)))
-            line.theirEnergy[s.theirActive] = min(100, (s.theirEnergy[s.theirActive] ?? 0) + them.fastMove.energyGain * tempo)
+            line.swappingIn = true
             let value = score(line, against: fields)
             if value > best?.score ?? -1 { best = (s.mine[j].speciesName, value) }
         }
@@ -396,8 +388,7 @@ nonisolated struct BattleAdvisor: Sendable {
         them.startHp = Self.hp(c.opponentHP, of: them)
         them.startEnergy = s.theirEnergy[s.theirActive] ?? Int((c.opponentEnergy ?? 0).rounded())
         them.startingShields = c.opponentShields ?? 1
-        let tempo = ThreeVThreeBattle.switchTempoFastMoves
-        // Our member `j` against them from now, 1v1 (500 = even); `switching` pays the switch's tempo first.
+        // Our member `j` against them from now, 1v1 (500 = even); `switching` loses the quick swap's turn first.
         func rating(_ j: Int, switching: Bool) -> Int {
             var me = s.mine[j], opp = them
             me.startHp = Self.hp(s.myHP[j], of: me)
@@ -405,11 +396,8 @@ nonisolated struct BattleAdvisor: Sendable {
             me.startingShields = c.myShields ?? 1
             me.reset(opponent: opp)
             opp.reset(opponent: me)
-            if switching {
-                me.startHp = max(1, me.hp - DamageCalculator.damage(opp, me, opp.fastMove) * tempo)
-                opp.startEnergy = min(100, opp.energy + opp.fastMove.energyGain * tempo)
-            }
             let battle = Battle(me, opp)
+            if switching { battle.startCooldown = [500 * (ThreeVThreeBattle.quickSwapTurns + 1), 0] }
             battle.simulate()
             return battle.battleRating(forIndex: 0)
         }
@@ -470,9 +458,9 @@ nonisolated struct BattleAdvisor: Sendable {
         // The prompt lists exactly who's left; the roster's faints are a fallback (without a party screen the
         // tracker can pin a faint on the wrong slot).
         let listed = team.indices.filter { m in c.promptOptions.contains { member(m, isNamed: $0) } }
+        let slots = rosterMembers(c)
         let others = !listed.isEmpty ? listed : team.indices.filter { m in
-            !(fainted.map { member(m, isNamed: $0) } ?? false)
-                && !c.myFainted.contains { i in c.myRoster.indices.contains(i) && c.myRoster[i].map { member(m, isNamed: $0) } == true }
+            !(fainted.map { member(m, isNamed: $0) } ?? false) && !c.myFainted.contains { slots[$0] == m }
         }
         guard !others.isEmpty, let them = theirPokemon(c) else { return nil }
         var mine: [BattlePokemon] = [], myHP: [Int: Double] = [:], myEnergy: [Int: Int] = [:]
@@ -647,6 +635,8 @@ nonisolated struct BattleAdvisor: Sendable {
         var theirBuffs: [Int: [Int]] = [:]
         /// Our lead can't switch out at once (a switch just happened, or "stay" means fight on).
         var locked = false
+        /// Our lead comes in on a quick swap: it loses the swap's turn (`ThreeVThreeBattle.quickSwapTurns`).
+        var swappingIn = false
     }
 
     /// The line's blended score (wins + HP margin, as `BattleCoach.Option.score`), averaged over `fields`,
@@ -659,6 +649,7 @@ nonisolated struct BattleAdvisor: Sendable {
                 shieldsA: line.myShields, shieldsB: line.theirShields, switchPolicy: .bestMatchup,
                 optimalShields: false, voluntarySwitching: true, learnedShieldNet: shieldNet)
             battle.teamASwitchLockedAtStart = line.locked
+            battle.teamASwappingIn = line.swappingIn
             battle.startingHpFractionA = line.myHP
             battle.startingHpFractionB = line.theirHP
             battle.startingEnergyA = line.myEnergy
@@ -682,16 +673,35 @@ nonisolated struct BattleAdvisor: Sendable {
         return team.firstIndex { $0.battler.speciesId == p.speciesId }
     }
 
-    /// Team members still alive: all but those the roster says fainted (matched by name, nickname prefix).
+    /// Team members still alive: all but those the roster says fainted (`rosterMembers`).
     private func aliveMembers(_ c: ShadowBattler.Situation, active: Int) -> [Int] {
-        let faintedNames = c.myFainted.compactMap { c.myRoster.indices.contains($0) ? c.myRoster[$0] : nil }
-        var alive = team.indices.filter { m in
-            m == active || !faintedNames.contains { member(m, isNamed: $0) }
-        }
-        // Unmatched faints (nicknames): drop from the end until the count fits.
+        let slots = rosterMembers(c)
+        let faintedMembers = Set(c.myFainted.compactMap { slots[$0] })
+        var alive = team.indices.filter { $0 == active || !faintedMembers.contains($0) }
+        // Faints on a slot no member could be pinned to: drop from the end until the count fits.
         let expected = 3 - c.myFainted.count
         while alive.count > max(expected, 1), let drop = alive.last(where: { $0 != active }) { alive.removeAll { $0 == drop } }
         return alive
+    }
+
+    /// The team member in each party slot: by name (nickname prefix) first, then by elimination — one slot and
+    /// one member left over pair up, and otherwise a leftover slot takes the member at its own index (the party
+    /// is in team order). The party screen's name needn't be the team's species: "Togetic335" for a Togekiss
+    /// on the team matched nothing, so its faint went to the last member and the advice switched to it.
+    private func rosterMembers(_ c: ShadowBattler.Situation) -> [Int: Int] {
+        var slots: [Int: Int] = [:]
+        for (i, name) in c.myRoster.enumerated() {
+            guard let name else { continue }
+            if let m = team.indices.first(where: { !slots.values.contains($0) && member($0, isNamed: name) }) { slots[i] = m }
+        }
+        var spareSlots = c.myRoster.indices.filter { slots[$0] == nil }
+        let spareMembers = team.indices.filter { !slots.values.contains($0) }
+        if spareSlots.count == 1, spareMembers.count == 1 {
+            slots[spareSlots[0]] = spareMembers[0]
+            spareSlots = []
+        }
+        for i in spareSlots where spareMembers.contains(i) && !slots.values.contains(i) { slots[i] = i }
+        return slots
     }
 
     private func member(_ m: Int, isNamed name: String) -> Bool {
@@ -700,7 +710,8 @@ nonisolated struct BattleAdvisor: Sendable {
     }
 
     private func benchHP(_ c: ShadowBattler.Situation, member m: Int) -> Double? {
-        c.myBenchHP.first { index, _ in c.myRoster.indices.contains(index) && c.myRoster[index].map { member(m, isNamed: $0) } == true }?.value
+        let slots = rosterMembers(c)
+        return c.myBenchHP.first { index, _ in slots[index] == m }?.value
     }
 
     /// Banked energy for a benched member, by its charged moves.
