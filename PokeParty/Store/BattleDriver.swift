@@ -306,8 +306,8 @@ final class BattleDriver {
     /// middle of the screen (x 0.3–0.65, y 0.45–0.8), in window fractions, about 0.4 s per lap.
     private static func strokePath(reader: ShadowReader, around ellipse: MinigameGestures.Ellipse? = nil) -> [CGPoint] {
         let e = ellipse ?? MinigameGestures.Ellipse(x: 0.48, y: 0.62, rx: 0.15, ry: 0.12)
-        return (0..<24).compactMap { i in
-            let angle = Double(i) / 24 * 2 * .pi
+        return (0..<e.lapPoints).compactMap { i in
+            let angle = Double(i) / Double(e.lapPoints) * 2 * .pi
             return reader.windowPoint(screenX: e.x + e.rx * cos(angle), y: e.y + e.ry * sin(angle))
                 .map { CGPoint(x: $0.x, y: $0.y) }
         }
@@ -428,8 +428,13 @@ nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lo
 nonisolated enum MinigameGestures {
     struct Point: Sendable { var t: Double; var x: Double; var y: Double; var down: Bool }
 
-    /// Where the human's strokes for a type go: their centre, and 1.2 × their spread (screen fractions).
-    struct Ellipse: Sendable { var x: Double; var y: Double; var rx: Double; var ry: Double }
+    /// Where the stroke circles for a type: centre and radii (screen fractions) — the human's strokes' centre and
+    /// 1.2 × their spread, or fitted to the bubbles seen (electric). `lapPoints`: one lap's points, 16 ms apart
+    /// (fewer = faster; 24 ≈ 0.38 s a lap).
+    struct Ellipse: Sendable {
+        var x: Double; var y: Double; var rx: Double; var ry: Double
+        var lapPoints = 24
+    }
 
     /// The resource, read once by each table below (the parsed JSON isn't Sendable, so it isn't kept).
     private static func load() -> [String: [String: Any]] {
@@ -444,7 +449,9 @@ nonisolated enum MinigameGestures {
     }
 
     static let ellipses: [String: Ellipse] = load().compactMapValues { entry in
-        (entry["ellipse"] as? [Double]).flatMap { $0.count == 4 ? Ellipse(x: $0[0], y: $0[1], rx: $0[2], ry: $0[3]) : nil }
+        (entry["ellipse"] as? [Double]).flatMap { e in
+            e.count >= 4 ? Ellipse(x: e[0], y: e[1], rx: e[2], ry: e[3], lapPoints: e.count > 4 ? max(8, Int(e[4])) : 24) : nil
+        }
     }
 }
 

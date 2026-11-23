@@ -267,7 +267,11 @@ nonisolated enum BattleReplay {
             }
             if let request = shadow.takeSwitchRequest() {
                 let situation = request.situation
-                shadow.refineSwitch(Self.blocking { await advisor.switchAdvice(situation) }, id: request.id, at: t)
+                let advice = Self.blocking { await advisor.switchAdvice(situation) }
+                if ProcessInfo.processInfo.environment["SWITCH_ADVICE"] != nil {
+                    print("\(BattleReplay.format(t)) switch advice vs \(situation.opponent): \(advice.map { "\($0.switchTo ?? "stay") — \($0.reason)" } ?? "none")")
+                }
+                shadow.refineSwitch(advice, id: request.id, at: t)
             }
         }
         // The taps: the recorded mouse clicks moved onto the phone's screen, or (`videoTaps`) the

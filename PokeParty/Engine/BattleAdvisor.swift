@@ -350,6 +350,7 @@ nonisolated struct BattleAdvisor: Sendable {
     /// them), as the engine's own switches pay — `BattleCoach.advise` leaves that out, which favours
     /// switching. Slow; run it off the main thread. Nil when the state can't be set up.
     func switchAdvice(_ c: ShadowBattler.Situation) async -> ShadowBattler.SwitchAdvice? {
+        if let shredded = shreddedSwap(c) { return shredded }
         if let doomed = doomedSwap(c) { return doomed }
         guard let s = rolloutState(c), s.mine.count > 1,
               let fields = sampleFields(c, revealed: s.revealed, size: s.theirSize) else { return nil }
@@ -381,6 +382,50 @@ nonisolated struct BattleAdvisor: Sendable {
         }
         return .init(switchTo: best.name, reason: "\(best.name) \(pct(best.score)) vs stay \(pct(stayScore))")
     }
+
+    /// Being shredded: their fast move hits ours super effectively, the 1v1 from here is lost badly, and someone on
+    /// the bench does clearly better against them (after the switch's tempo cost) — swap at once. Gastrodon farming
+    /// into a Leafeon's Razor Leaf; Primeape, two moves banked, into a Flamigo (banked energy stays on the bench).
+    /// Checked before the rollouts: they take seconds, and in a game that looks lost they score staying and
+    /// switching both near zero (stay 9 vs 6, 5 vs 3), so they don't tell the two apart.
+    private func shreddedSwap(_ c: ShadowBattler.Situation) -> ShadowBattler.SwitchAdvice? {
+        guard let s = rolloutState(c), s.mine.count > 1 else { return nil }
+        let active = s.mine[s.myActive]
+        var them = s.them
+        guard TypeChart.effectiveness(moveType: them.fastMove.type, targetTypes: active.types) > 1.5 else { return nil }
+        them.startHp = Self.hp(c.opponentHP, of: them)
+        them.startEnergy = s.theirEnergy[s.theirActive] ?? Int((c.opponentEnergy ?? 0).rounded())
+        them.startingShields = c.opponentShields ?? 1
+        let tempo = ThreeVThreeBattle.switchTempoFastMoves
+        // Our member `j` against them from now, 1v1 (500 = even); `switching` pays the switch's tempo first.
+        func rating(_ j: Int, switching: Bool) -> Int {
+            var me = s.mine[j], opp = them
+            me.startHp = Self.hp(s.myHP[j], of: me)
+            me.startEnergy = s.myEnergy[j] ?? 0
+            me.startingShields = c.myShields ?? 1
+            me.reset(opponent: opp)
+            opp.reset(opponent: me)
+            if switching {
+                me.startHp = max(1, me.hp - DamageCalculator.damage(opp, me, opp.fastMove) * tempo)
+                opp.startEnergy = min(100, opp.energy + opp.fastMove.energyGain * tempo)
+            }
+            let battle = Battle(me, opp)
+            battle.simulate()
+            return battle.battleRating(forIndex: 0)
+        }
+        let stay = rating(s.myActive, switching: false)
+        guard stay < Self.shreddedStay else { return nil }
+        guard let best = s.mine.indices.filter({ $0 != s.myActive }).map({ ($0, rating($0, switching: true)) })
+            .max(by: { $0.1 < $1.1 }), best.1 >= Self.shreddedBackup, best.1 - stay >= Self.shreddedGain else { return nil }
+        let name = s.mine[best.0].speciesName
+        return .init(switchTo: name, reason: "shredded: \(them.fastMove.name) is super effective on \(active.speciesName) (1v1 \(stay); \(name) \(best.1))")
+    }
+
+    /// `shreddedSwap`: staying loses the 1v1 at least this badly (rating, 500 = even), the backup reaches this, and
+    /// beats staying by this much. Guesses.
+    static let shreddedStay = 300
+    static let shreddedBackup = 400
+    static let shreddedGain = 250
 
     /// Two left and ours is done for: no charged move ready, and they'd knock it out before it reaches one.
     /// Then switch to the other even though it locks the switch — it would faint anyway, so they don't get to
