@@ -456,6 +456,11 @@ nonisolated struct ShadowBattler: Sendable {
     private var switchInFlight = false
     /// The latest switch advice, for the matchup it was worked out for.
     private(set) var switchAdvice: (key: String, t: TimeInterval, advice: SwitchAdvice)?
+    /// Who the switch advice for the matchup on screen says to bring in; nil: stay, or not advised yet.
+    var adviceSwitchTarget: String? {
+        guard let switchAdvice, switchAdvice.key == matchupKey else { return nil }
+        return switchAdvice.advice.switchTo
+    }
     /// The open "switch to …" call, and the voluntary switch last seen.
     private var voluntaryCall: Int?
     private var lastVoluntarySeen: TimeInterval?

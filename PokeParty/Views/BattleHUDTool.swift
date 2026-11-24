@@ -352,6 +352,8 @@ struct BattleHUDDetailView: View {
             // coach's banner stands in; here it's left out — its switch calls were often wrong where these are better.
             #if os(macOS) && BETA_SCAN
             ShadowCallCard(source: screenSource)
+                .onChange(of: screenSource.botSwitchTarget, initial: true) { syncBotSwitch() }
+                .onChange(of: screenSource.isRunning) { syncBotSwitch() }
             #else
             CoachBanner(coach: coach)
             #endif
@@ -365,6 +367,11 @@ struct BattleHUDDetailView: View {
     /// Left column: connection, battle inputs, and both teams. In a narrow
     /// window the coaching content sits on top, since there's no room beside it.
     #if os(macOS) && BETA_SCAN
+    /// Hands the bot's switch advice to the matchup coach, which only passes on a switch the bot agrees with.
+    private func syncBotSwitch() {
+        coach.botSwitchTarget = screenSource.isRunning ? .some(screenSource.botSwitchTarget) : nil
+    }
+
     /// The Read Screen shadow battler's shield and throw calls for this team (see `BattleAdvisor`).
     private var advisor: BattleAdvisor? {
         guard let built = TeamBuilderModel.buildTeam(model.members, store: store) else { return nil }

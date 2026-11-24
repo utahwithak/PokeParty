@@ -45,6 +45,8 @@ final class ScreenCoachSource {
     private(set) var shadowCalls: [ShadowBattler.Call] = []
     /// The opponent model's line for the opponent on the field (fast move, energy).
     private(set) var opponentLine: String?
+    /// Who the bot would switch to in the matchup on screen (`ShadowBattler.adviceSwitchTarget`); nil: stay.
+    private(set) var botSwitchTarget: String?
     /// Our Pokémon's energy as read off the buttons, each by its charged moves (see `EnergyTracker.energies`).
     @ObservationIgnored var onEnergy: (([(moves: [String], energy: Double)]) -> Void)?
     /// HP and who's out, as the trackers see them, for the HUD coach's inputs.
@@ -272,6 +274,7 @@ final class ScreenCoachSource {
         if shadowCalls != calls { shadowCalls = calls }
         let line = shadow.opponentLine(at: ProcessInfo.processInfo.systemUptime - startUptime)
         if opponentLine != line { opponentLine = line }
+        if botSwitchTarget != shadow.adviceSwitchTarget { botSwitchTarget = shadow.adviceSwitchTarget }
     }
 }
 

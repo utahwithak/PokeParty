@@ -58,6 +58,12 @@ final class BattleCoachModel {
     }
 
     var inputs = Inputs()
+    /// The screen-reading bot's switch advice while Read Screen runs: `.some(name)` = switch to it, `.some(nil)` =
+    /// stay (or not advised yet), nil = no bot. A switch the coach calls is only passed on when the bot agrees — on
+    /// a 3v3 coin flip the two can pull opposite ways (Lapras into Shelgon: coach Hypno 24 vs stay 21, bot stay).
+    var botSwitchTarget: String?? = nil {
+        didSet { if botSwitchTarget != oldValue { lastNarrated = nil; narrate() } }
+    }
     private(set) var phase: Phase = .needsTeam
     private(set) var advice: BattleCoach.Advice?
     /// Opponent fast moves inferred from effectiveness labels, by species id.
@@ -926,7 +932,9 @@ final class BattleCoachModel {
         }
 
         let call = advice.recommended
-        let key = "\(matchup)|\(call.action == .stay ? "stay" : call.pokemonName)"
+        // With the bot watching, a switch needs its agreement (names: species, as both sides use).
+        let vetoed = call.action != .stay && botSwitchTarget.map { $0 != call.pokemonName } == true
+        let key = "\(matchup)|\(call.action == .stay || vetoed ? "stay" : call.pokemonName)"
         guard key != lastNarrated else { return }
 
         let (team, opponents, store) = (narration.team, narration.opponents, narration.store)
@@ -937,8 +945,9 @@ final class BattleCoachModel {
             myName: myName, theirName: theirName,
             myShields: inputs.myShields, theirShields: inputs.opponentShields)
         context.lead = inLead ? leadPlan : nil
-        context.action = call.action
-        if call.action != .stay { context.switchName = call.pokemonName }
+        context.action = vetoed ? .stay : call.action
+        if call.action != .stay && !vetoed { context.switchName = call.pokemonName }
+        if vetoed { context.overruled = call.pokemonName }
         context.backup = advice.options.first { $0.action != .stay && $0.action != call.action }?.pokemonName
         if !inLead {
             context.bait = midInsight?.bait
