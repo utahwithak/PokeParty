@@ -69,7 +69,7 @@ nonisolated enum MetaFieldTester {
         movesById: [String: Move],
         learnedShields: Bool = true,
         learnedSwitches: Bool = true,
-        learnedFarming: Bool = true,
+        learnedFarming: Bool = false,
         onProgress: (@Sendable (Double) -> Void)? = nil,
         onResults: (@Sendable (Results) -> Void)? = nil
     ) async -> Results {

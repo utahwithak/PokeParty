@@ -62,7 +62,7 @@ extension TeamFinderModel {
     /// The preset the current settings exactly match, or nil once any of its
     /// settings has been adjusted by hand ("Custom").
     var currentPreset: Preset? {
-        guard learnedShields, learnedSwitches, learnedFarming, !optimalShields else { return nil }
+        guard learnedShields, learnedSwitches, !learnedFarming, !optimalShields else { return nil }
         return Preset.allCases.first {
             $0.poolSize == poolSize && $0.fieldSize == fieldSize
                 && $0.restarts == restarts && $0.simulateCounterswaps == simulateCounterswaps
@@ -76,7 +76,8 @@ extension TeamFinderModel {
         simulateCounterswaps = preset.simulateCounterswaps
         learnedShields = true
         learnedSwitches = true
-        learnedFarming = true
+        // Off: under the 2026 swap rules farming measured worthless (the retrained farm net almost never farms).
+        learnedFarming = false
         optimalShields = false
     }
 }
