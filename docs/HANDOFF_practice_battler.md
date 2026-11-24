@@ -22,19 +22,21 @@ Done (commits d5c9781, 191ee4c):
   `minigame_strokes.json` `chase` / `direction` / `hand`). Untested with the bot driving.
 - `rl/generate` leaves 2 cores free (`RL_WORKERS` overrides) — the user wants the machine usable during runs.
 
-What's left, in order:
-1. **Retrain the throw nets** (`--throw-gen` / `train_throw.py` / `--throw-rank`, see memory "Blind AI player"): they were
-   trained in 3v3 games under the old switch rules.
-2. **Shield net vs the human's live calls**: rerun the agreement check (v2 was 63/90; `replay --shield-net`, serially).
-3. **HUD coach vs bot switch advice disagree** (141345: the coach said Lapras→Hypno, the bot didn't). Show a switch only when
-   both agree, or make `BattleAdvisor.switchAdvice` the source of truth for the HUD. Repro tool: `/tmp/pp/coach` (rebuild:
-   main.swift + engine via tools/practice-battler/build.sh lists; copy the 3 policy JSONs beside the binary).
-4. **Farming opt-in**: `learnedFarming` defaults ON in TeamFinderModel / TeamOptimizer / MetaFieldTester but is worth ~0 now.
-5. **Re-rank teams** under the new rules (Team Finder / Optimizer / `--teamrank`); compare with old results.
-6. **Richer switch-net inputs** (fast-move effectiveness, per-backup 1v1 rating) — the net only beats the heuristic by ~3pts.
-7. Needs the user: bot-driven battles with fire / fairy / grass moves (strokes untested), and GBL games with switches and
-   faints (the faint pairing is verified only with a forced faint in a replay). The user's HUD team lists Togekiss but
-   the game shows Togetic — check the team entry.
+Also done 2026-11-23 (later):
+- Throw nets: the shipped chain still beats rules 57.0% / engine 56.5% under the new rules; a full-scale retrain
+  (124k+135k decisions, `rl/data_new/throw_policy_n1/n2.json`) only tied it (50.1%) → kept.
+- Shield net v3 agrees with the human's live calls 95/147 (rules 95, v2 107) — not a quality metric for this user.
+- HUD: the matchup coach only calls a switch the bot agrees with (commit 90e3c67).
+- Farming off in finder presets + TeamOptimizer/MetaFieldTester defaults (722ab48); `TeamFinderModel.learnedFarming`
+  default still true (file had other work in progress).
+- Team rankings old vs new rules (`TEAMRANK_DUMP`): Spearman 0.73, top-10 overlap 4/10; the top teams mostly hold.
+- Switch net + 12 fast-move matchup features (47743c2): full AI stack 68.8% (was 66.9%).
+
+What's left (needs the user):
+1. Bot-driven battles with fire / fairy / grass moves (strokes untested driven).
+2. GBL games with switches and faints (the faint pairing is verified only with a forced faint in a replay);
+   check the HUD team entry (Togekiss vs the Togetic shown in game).
+3. `TeamFinderModel.learnedFarming` default → false once the Team Finder work in progress is committed.
 
 ## Status in one screen
 - **Perception (done, validated on 17 recordings)**: party roster, switches (24/24 → 25/25), shields (36/36 → 40/40), energy and
