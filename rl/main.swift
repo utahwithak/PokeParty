@@ -1957,6 +1957,11 @@ if CommandLine.arguments.contains("--teamrank") {
     for (k, i) in (0..<n).sorted(by: { rateA[$0] > rateA[$1] }).prefix(5).enumerated() {
         print(String(format: "  %2d. %.3f  %@", k + 1, rateA[i], trioKey(trios[i])))
     }
+    // TEAMRANK_DUMP=path: every team's raw round-robin win rate under AI play, for comparing runs.
+    if let path = ProcessInfo.processInfo.environment["TEAMRANK_DUMP"] {
+        try (0..<n).map { String(format: "%.4f\t%@", rateA[$0], trioKey(trios[$0])) }.joined(separator: "\n")
+            .write(toFile: path, atomically: true, encoding: .utf8)
+    }
     exit(0)
 }
 
