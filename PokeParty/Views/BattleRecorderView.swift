@@ -54,6 +54,7 @@ struct BattleRecorderView: View {
             Toggle("Shadow mode: show what the bot would do", isOn: $model.shadowMode)
                 .disabled(model.isRecording)
                 .help("Reads the battle live while recording and logs the bot's call beside yours at each choice. Nothing is tapped.")
+            BackgroundInputToggle()
 
             Button {
                 if model.isRecording { model.stop() } else { model.start() }
@@ -114,8 +115,9 @@ struct BattleRecorderView: View {
             HStack {
                 Text("Sessions").font(.headline)
                 Spacer()
-                Button("Show in Finder") { model.revealInFinder() }
+                RecordingsFolderMenu { model.reloadSessions() }
                     .controlSize(.small)
+                    .disabled(model.isRecording || model.replaying != nil)
             }
             if model.sessions.isEmpty {
                 Text("No recordings yet.")
@@ -187,6 +189,8 @@ struct LatencyProbeView: View {
                 .disabled(probe.isRunning)
             Toggle("Quick click (shorter press; needs session input)", isOn: $probe.quickClick)
                 .disabled(probe.isRunning || !probe.useSession)
+            BackgroundInputToggle()
+                .disabled(probe.isRunning)
             Picker("Taps", selection: $probe.taps) {
                 Text("12").tag(12)
                 Text("30").tag(30)

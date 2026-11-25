@@ -218,9 +218,8 @@ final class BattleRecorderModel {
     private var shadow: ShadowBattler?
     private var writer: RecordingWriter?
     private var startUptime: TimeInterval = 0
-    static var recordingsFolder: URL {
-        URL.applicationSupportDirectory.appending(path: "PokeParty/Recordings", directoryHint: .isDirectory)
-    }
+    /// Where sessions are saved (`RecordingsLocation`: the default, or a folder picked in the recorder or the HUD).
+    static var recordingsFolder: URL { RecordingsLocation.folder }
 
     /// A new session's folder: the start time, then the note if there is one.
     static func sessionFolder(started: Date, name: String) -> URL {
