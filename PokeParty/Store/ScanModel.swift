@@ -356,13 +356,16 @@ final class ScanModel {
         let level = determinedLevel(store: store)
         let cpm = level.flatMap { IVCalculator.cpm(forLevel: $0) }
         var best: RankHit?
-        for pokemon in store.family(for: sid, excludingPreEvolutions: true) {
+        // Megas keep the owned Pokémon's IVs, so a rank-29 Mega Sableye in
+        // Great League counts as a Great League hit for the Sableye scanned.
+        for pokemon in store.familyIncludingMegas(for: sid, excludingPreEvolutions: true) {
             // The optimal-build rank below assumes the Pokémon could be
             // leveled down to whatever fits a league's cap — but a scan
             // reports an actual, fixed CP. Skip leagues the Pokémon is
             // really over cap for right now, mirroring the eligibility
-            // check IVLeagueGridView uses for its red-X cells.
-            let nowCP = cpm.map {
+            // check IVLeagueGridView uses for its red-X cells. Megas are
+            // exempt: they're scaled down to fit the league's cap.
+            let nowCP = pokemon.isMegaEvolution ? nil : cpm.map {
                 IVCalculator.cp(
                     baseAtk: pokemon.baseStats.atk, baseDef: pokemon.baseStats.def, baseHp: pokemon.baseStats.hp,
                     ivs: ivs, cpm: $0)
