@@ -4,9 +4,12 @@
 //
 //  Auto Trader: trades Pokémon back and forth between two phones, one shown in
 //  iPhone Mirroring and one in Device Hub's View Screen, by driving both the
-//  way a person would — screenshot, OCR, tap, wait, look again. The two phones
-//  are stepped together so each side reaches every screen at about the same
-//  time (a local trade connects when both open it together).
+//  way a person would — screenshot, OCR, tap, wait, look again. Both phones
+//  open the trade back to back (a local trade connects when both open it
+//  together); from there each phone runs through the trade on its own, at the
+//  same time as the other, and they only wait for each other before picking
+//  (so an empty search on one doesn't leave the other with a Pokémon offered)
+//  and at the end of each trade. Taps take turns: there's one cursor.
 //
 //  Each trade, on both phones:
 //   1. On the friend's profile, tap TRADE (or LOCAL TRADE when that's offered).
@@ -235,6 +238,34 @@ enum AutoTraderError: LocalizedError {
     }
 }
 
+// MARK: - Shared input
+
+/// The one cursor and keyboard both phones' windows share. Screenshots and OCR
+/// run on both phones at once, but taps and typing take turns through here, and
+/// the window last brought to the front is remembered so a phone tapped twice
+/// in a row isn't raised again.
+@MainActor
+final class TradeInputLock {
+    /// The phone whose window was last raised and made main.
+    var focused: ScreenScanner.CaptureSource?
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    /// Runs `body` once nothing else holds the input, first come first served.
+    func run(_ body: @MainActor () async throws -> Void) async throws {
+        if busy {
+            // `busy` stays set: the holder hands the input straight to the next waiter.
+            await withCheckedContinuation { waiters.append($0) }
+        } else {
+            busy = true
+        }
+        defer {
+            if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
+        }
+        try await body()
+    }
+}
+
 // MARK: - One phone
 
 /// One phone and the window that shows it: its own scanner (capture and input
@@ -248,13 +279,23 @@ final class TradeDevice {
     let checksAndTransfers: Bool
     private let scanner = ScreenScanner()
     private let cropper: ScreenCropper
+    private let input: TradeInputLock
+    /// Where the phone's screen sat in the window at the last capture, as
+    /// fractions of the window — for fixed-position taps without a fresh read.
+    private var screenRect: CGRect?
 
     var name: String { source.rawValue }
 
-    init(source: ScreenScanner.CaptureSource, search: String, checksAndTransfers: Bool) async {
+    /// The app that owns this phone's window.
+    private var bundleIdentifier: String {
+        source == .deviceHub ? "com.apple.dt.Devices" : "com.apple.ScreenContinuity"
+    }
+
+    init(source: ScreenScanner.CaptureSource, search: String, checksAndTransfers: Bool, input: TradeInputLock) async {
         self.source = source
         self.search = search
         self.checksAndTransfers = checksAndTransfers
+        self.input = input
         cropper = ScreenCropper(style: source == .deviceHub ? .deviceFrame : .uniformBezel)
         await scanner.use(source)
     }
@@ -262,6 +303,16 @@ final class TradeDevice {
     /// Reads this phone's appraisals; kept for the whole run so its species
     /// name table is built once.
     let scan = ScanModel()
+
+    /// Looks up the window once for the whole run, so each tap skips the
+    /// window lookups `tapMirroring` repeats (see `beginInputSession`).
+    func beginInput() async throws {
+        try await windowCall { try await self.scanner.beginInputSession() }
+    }
+
+    func endInput() async {
+        await scanner.endInputSession()
+    }
 
     func read() async throws -> TradeScreen {
         let (screen, fraction) = try await capture()
@@ -284,31 +335,52 @@ final class TradeDevice {
         let width = Double(image.width), height = Double(image.height)
         let fraction = CGRect(x: rect.minX / width, y: rect.minY / height,
                               width: rect.width / width, height: rect.height / height)
+        screenRect = fraction
         return (screen, fraction)
     }
 
-    /// Taps a point given as fractions of the phone's screen. The window is
-    /// brought to the front first: the other phone's window was likely the
-    /// last one touched.
+    /// Taps a point given as fractions of the phone's screen.
     func tap(_ point: CGPoint, on screen: TradeScreen) async throws {
-        let target = screen.windowPoint(point)
-        try await windowCall {
-            try await self.scanner.focusMirroringWindow()
-            try await self.scanner.tapMirroring(x: target.x, y: target.y)
+        try await tap(windowPoint: screen.windowPoint(point))
+    }
+
+    /// Taps a fixed point (fractions of the phone's screen), placed by the
+    /// last capture — no fresh read needed.
+    func tap(_ point: CGPoint) async throws {
+        guard let rect = screenRect else { throw AutoTraderError.screenNotFound(device: name) }
+        try await tap(windowPoint: CGPoint(x: rect.minX + point.x * rect.width, y: rect.minY + point.y * rect.height))
+    }
+
+    private func tap(windowPoint target: CGPoint) async throws {
+        // Quick clicks are measured on Mirroring only; Device Hub keeps the standard ones.
+        let speed: ScreenScanner.ClickSpeed = source == .iPhoneMirroring ? .quick : .standard
+        try await withInput {
+            _ = try await self.scanner.tapInSession(x: target.x, y: target.y, speed: speed)
         }
     }
 
     func type(_ text: String) async throws {
-        try await windowCall {
-            try await self.scanner.focusMirroringWindow()
-            try await self.scanner.typeInMirroring(text)
-        }
+        try await withInput { try await self.scanner.typeInMirroring(text) }
     }
 
     func pressReturn() async throws {
+        try await withInput { try await self.scanner.pressReturnInMirroring() }
+    }
+
+    /// Runs one tap or keystroke burst with the input to itself. The window is
+    /// brought to the front first unless it was the last one raised and its
+    /// app is still frontmost — usually the other phone's window was.
+    private func withInput(_ body: @escaping @MainActor () async throws -> Void) async throws {
         try await windowCall {
-            try await self.scanner.focusMirroringWindow()
-            try await self.scanner.pressReturnInMirroring()
+            try await self.input.run {
+                if self.input.focused != self.source
+                    || NSWorkspace.shared.frontmostApplication?.bundleIdentifier != self.bundleIdentifier {
+                    self.input.focused = nil
+                    try await self.scanner.focusMirroringWindow()
+                    self.input.focused = self.source
+                }
+                try await body()
+            }
         }
     }
 
@@ -563,27 +635,37 @@ final class AutoTraderModel {
             CGRequestScreenCaptureAccess()
             throw AutoTraderError.screenRecordingDenied
         }
+        let input = TradeInputLock()
         devices = [
-            await TradeDevice(source: .iPhoneMirroring, search: mirroring, checksAndTransfers: mirroringChecks),
-            await TradeDevice(source: .deviceHub, search: deviceHub, checksAndTransfers: deviceHubChecks),
+            await TradeDevice(source: .iPhoneMirroring, search: mirroring, checksAndTransfers: mirroringChecks, input: input),
+            await TradeDevice(source: .deviceHub, search: deviceHub, checksAndTransfers: deviceHubChecks, input: input),
         ]
         guard await devices[0].hasAccessibilityAccess() else {
             throw BetaScanError.accessibilityDenied
         }
+        for device in devices { try await device.beginInput() }
+        defer {
+            let devices = devices
+            Task { for device in devices { await device.endInput() } }
+        }
 
         step("Checking both phones are on a friend's profile")
-        for device in devices {
+        var profiles = try await onEachDevice { _, device in
             let screen = try await device.read()
             guard screen.kind == .profile else {
-                saveDebugImage(screen.image, named: "autotrader-\(device.source)-start.png")
+                self.saveDebugImage(screen.image, named: "autotrader-\(device.source)-start.png")
                 throw AutoTraderError.notOnProfile(device: device.name, saw: screen.summary)
             }
+            return screen
         }
 
         while maxTrades == 0 || tradesDone < maxTrades {
             try Task.checkCancellation()
-            if let emptyDevice = try await tradeOnce() {
+            switch try await tradeOnce(from: profiles) {
+            case .searchEmpty(let emptyDevice):
                 return "No Pokémon left matching \"\(emptyDevice.search)\" on \(emptyDevice.name). Made \(tradesDone) trade\(tradesDone == 1 ? "" : "s")."
+            case .traded(let next):
+                profiles = next
             }
             tradesDone += 1
             append("Trade \(tradesDone) done")
@@ -591,105 +673,158 @@ final class AutoTraderModel {
         return "Made \(tradesDone) trade\(tradesDone == 1 ? "" : "s"), the set limit."
     }
 
-    /// Makes one trade. Returns the phone whose search came back empty, if
-    /// one did (no trade is made then).
-    private func tradeOnce() async throws -> TradeDevice? {
+    private enum TradeOutcome {
+        /// Both phones are back on the friend's profile, shown here in device order.
+        case traded([TradeScreen])
+        /// This phone's search came back empty; no trade was made.
+        case searchEmpty(TradeDevice)
+    }
+
+    /// Runs `body` on every phone at once and returns the results in device
+    /// order. The phones' screenshots and OCR overlap, and while one waits for
+    /// its screen to change the other can be tapped; the taps themselves take
+    /// turns (`TradeInputLock`). The first error stops every phone.
+    private func onEachDevice<T: Sendable>(
+        _ body: @escaping @Sendable @MainActor (Int, TradeDevice) async throws -> T
+    ) async throws -> [T] {
+        let devices = devices
+        let results = PerDeviceResults<T>()
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for (index, device) in devices.enumerated() {
+                group.addTask { @MainActor in
+                    results.values[index] = try await body(index, device)
+                }
+            }
+            // Throws the first error; leaving the group then cancels the other phone.
+            try await group.waitForAll()
+        }
+        return devices.indices.compactMap { results.values[$0] }
+    }
+
+    /// Where `onEachDevice`'s phones leave their results.
+    @MainActor
+    private final class PerDeviceResults<T> {
+        var values: [Int: T] = [:]
+    }
+
+    /// Makes one trade, starting with both phones on the friend's profile
+    /// (`profiles`, in device order).
+    private func tradeOnce(from profiles: [TradeScreen]) async throws -> TradeOutcome {
         let number = tradesDone + 1
 
         step("Trade \(number): opening the trade on both phones")
-        for device in devices {
-            let screen = try await device.read()
-            guard screen.kind == .profile else {
-                saveDebugImage(screen.image, named: "autotrader-\(device.source)-profile.png")
-                throw AutoTraderError.notOnProfile(device: device.name, saw: screen.summary)
-            }
+        // Back to back: a local trade connects only when both phones open it together.
+        for (device, screen) in zip(devices, profiles) {
             guard let button = screen.tradeButton else {
                 throw AutoTraderError.buttonNotFound(device: device.name, label: "TRADE button")
             }
             try await device.tap(button.center, on: screen)
         }
 
-        step("Trade \(number): waiting for the trade to connect")
-        var lastLocalTradeTap: [Int: ContinuousClock.Instant] = [:]
-        _ = try await waitAll(.pokemonList, within: .seconds(30)) { index, device, screen in
-            // A local/remote choice may come up after TRADE; pick local (at most every 2 s).
-            guard let local = screen.line(containing: "LOCAL TRADE") else { return }
+        step("Trade \(number): connecting and searching")
+        let firsts = try await onEachDevice { _, device in
+            try await self.connectAndSearch(on: device)
+        }
+        // Nothing is picked until both searches found something, so an empty
+        // search on one phone doesn't leave the other with a Pokémon offered.
+        var picks: [OCRLine] = []
+        for (device, first) in zip(devices, firsts) {
+            guard let first else { return .searchEmpty(device) }
+            picks.append(first)
+        }
+
+        step("Trade \(number): picking, confirming and waiting out the trade")
+        let next = try await onEachDevice { index, device in
+            try await self.finishTrade(on: device, picking: picks[index])
+        }
+        return .traded(next)
+    }
+
+    /// From the TRADE tap to the searched list: waits for the trade to connect,
+    /// types the search and returns the first match (nil when nothing matches).
+    private func connectAndSearch(on device: TradeDevice) async throws -> OCRLine? {
+        var lastTradeTap = ContinuousClock.now
+        _ = try await waitFor(.pokemonList, on: device, within: .seconds(30)) { screen in
             let now = ContinuousClock.now
-            if let last = lastLocalTradeTap[index], now - last < .seconds(2) { return }
-            lastLocalTradeTap[index] = now
-            self.append("\(device.name): choosing Local Trade")
-            try await device.tap(local.center, on: screen)
+            // A local/remote choice may come up after TRADE; pick local (at most
+            // every 2 s). A TRADE tap that didn't register leaves the phone on
+            // the profile, so that's tapped again after 3 s.
+            if let local = screen.line(containing: "LOCAL TRADE"), now - lastTradeTap >= .seconds(2) {
+                self.append("\(device.name): choosing Local Trade")
+                try await device.tap(local.center, on: screen)
+                lastTradeTap = now
+            } else if screen.kind == .profile, let button = screen.tradeButton, now - lastTradeTap >= .seconds(3) {
+                self.append("\(device.name): still on the profile — tapping TRADE again")
+                try await device.tap(button.center, on: screen)
+                lastTradeTap = now
+            }
         }
+        try await enterSearch(on: device)
+        return try await firstResult(on: device)
+    }
 
-        step("Trade \(number): searching")
-        for device in devices {
-            try await enterSearch(on: device)
-        }
-        var firsts: [OCRLine] = []
-        for device in devices {
-            guard let first = try await firstResult(on: device) else { return device }
-            firsts.append(first)
-        }
+    /// From the searched list back to the profile: picks `first`, taps NEXT and
+    /// CONFIRM, waits out the trade, checks (and maybe transfers) the Pokémon
+    /// received and closes it. Returns the profile screen it ends on.
+    private func finishTrade(on device: TradeDevice, picking first: OCRLine) async throws -> TradeScreen {
+        try await device.tap(Self.pickPoint(for: first))
 
-        step("Trade \(number): picking the first match on each phone")
-        var lastPickTap: [Int: ContinuousClock.Instant] = [:]
-        var pickRetries: [Int: Int] = [:]
-        for (index, (device, cell)) in zip(devices, firsts).enumerated() {
-            let screen = try await device.read()
-            try await device.tap(Self.pickPoint(for: cell), on: screen)
-            lastPickTap[index] = .now
-        }
-
-        var lastWarningTap: [Int: ContinuousClock.Instant] = [:]
-        let acceptWarning: (Int, TradeDevice, TradeScreen) async throws -> Void = { index, device, screen in
+        var lastWarningTap: ContinuousClock.Instant?
+        let acceptWarning: (TradeScreen) async throws -> Void = { screen in
             guard screen.kind == .tradeWarning else { return }
             let now = ContinuousClock.now
-            if let last = lastWarningTap[index], now - last < .seconds(2) { return }
+            if let last = lastWarningTap, now - last < .seconds(2) { return }
             try await self.acceptTradeWarning(on: device, screen: screen)
-            lastWarningTap[index] = now
+            lastWarningTap = now
         }
-        // A tap on the list sometimes doesn't register; if a phone is still
+        // A tap on the list sometimes doesn't register; if the phone is still
         // on the list a while after its tap, tap its first match again.
-        let retryPick: (Int, TradeDevice, TradeScreen) async throws -> Void = { index, device, screen in
-            guard screen.kind == .pokemonList, let cell = screen.pokemonCells.first else { return }
-            let now = ContinuousClock.now
-            if let last = lastPickTap[index], now - last < .seconds(3) { return }
-            let retries = pickRetries[index, default: 0]
-            guard retries < Self.maxPickRetries else { return }
-            pickRetries[index] = retries + 1
-            self.append("\(device.name): still on the list — tapping the first match again (retry \(retries + 1))")
+        var lastPickTap = ContinuousClock.now
+        var pickRetries = 0
+        let next = try await waitFor(.next, on: device, within: .seconds(20)) { screen in
+            try await acceptWarning(screen)
+            guard screen.kind == .pokemonList, let cell = screen.pokemonCells.first,
+                  ContinuousClock.now - lastPickTap >= .seconds(2), pickRetries < Self.maxPickRetries else { return }
+            pickRetries += 1
+            self.append("\(device.name): still on the list — tapping the first match again (retry \(pickRetries))")
             try await device.tap(Self.pickPoint(for: cell), on: screen)
-            lastPickTap[index] = .now
+            lastPickTap = .now
         }
-        let nexts = try await waitAll(.next, within: .seconds(20)) { index, device, screen in
-            try await acceptWarning(index, device, screen)
-            try await retryPick(index, device, screen)
+        guard let nextButton = next.line(exactly: "NEXT") else {
+            throw AutoTraderError.buttonNotFound(device: device.name, label: "NEXT button")
         }
-        for (device, screen) in zip(devices, nexts) {
-            guard let next = screen.line(exactly: "NEXT") else {
-                throw AutoTraderError.buttonNotFound(device: device.name, label: "NEXT button")
-            }
-            try await device.tap(next.center, on: screen)
-        }
+        try await device.tap(nextButton.center, on: next)
 
-        step("Trade \(number): confirming")
-        let confirms = try await waitAll(.confirm, within: .seconds(30), nudge: acceptWarning)
-        for (device, screen) in zip(devices, confirms) {
-            guard let confirm = screen.line(exactly: "CONFIRM") else {
-                throw AutoTraderError.buttonNotFound(device: device.name, label: "CONFIRM button")
-            }
-            try await device.tap(confirm.center, on: screen)
+        step("\(device.name): confirming")
+        var lastNextTap = ContinuousClock.now
+        let confirm = try await waitFor(.confirm, on: device, within: .seconds(30)) { screen in
+            try await acceptWarning(screen)
+            // NEXT only moves this phone on to its CONFIRM screen, so a missed tap is safe to repeat.
+            guard screen.kind == .next, let button = screen.line(exactly: "NEXT"),
+                  ContinuousClock.now - lastNextTap >= .seconds(2) else { return }
+            self.append("\(device.name): still on NEXT — tapping it again")
+            try await device.tap(button.center, on: screen)
+            lastNextTap = .now
         }
+        guard let confirmButton = confirm.line(exactly: "CONFIRM") else {
+            throw AutoTraderError.buttonNotFound(device: device.name, label: "CONFIRM button")
+        }
+        try await device.tap(confirmButton.center, on: confirm)
 
-        step("Trade \(number): waiting out the trade")
+        step("\(device.name): waiting out the trade")
         // Only once CONFIRM is tapped does the game say whether this is a Special Trade.
-        let details = try await waitAll(.details, within: .seconds(90), stopsOnSpecialTrade: true)
-        let transferred = try await checkAndTransfer(details)
-        for (index, device) in devices.enumerated() where !transferred.contains(index) {
-            try await device.tap(Self.closeButton, on: try await device.read())
+        let details = try await waitFor(.details, on: device, within: .seconds(90), stopsOnSpecialTrade: true)
+        if device.checksAndTransfers, try await checkAndTransfer(on: device, details: details) {
+            return try await waitFor(.profile, on: device, within: .seconds(15))
         }
-        _ = try await waitAll(.profile, within: .seconds(15))
-        return nil
+        try await device.tap(Self.closeButton)
+        var lastCloseTap = ContinuousClock.now
+        return try await waitFor(.profile, on: device, within: .seconds(15)) { screen in
+            guard screen.kind == .details, ContinuousClock.now - lastCloseTap >= .seconds(2) else { return }
+            self.append("\(device.name): still on the details — tapping X again")
+            try await device.tap(Self.closeButton, on: screen)
+            lastCloseTap = .now
+        }
     }
 
     /// Taps the list's search field and types the phone's search, unless the
@@ -709,12 +844,18 @@ final class AutoTraderModel {
         if !screen.searchFieldIsEmpty {
             append("\(device.name): clearing \"\(field.text)\" from the search")
             try await device.tap(CGPoint(x: Self.clearSearchX, y: field.center.y), on: screen)
-            try await Task.sleep(for: .milliseconds(600))
-            screen = try await device.read()
+            // On as soon as the field reads empty; if it never does, carry on with the last read.
+            let deadline = ContinuousClock.now + .milliseconds(1500)
+            repeat {
+                try await Task.sleep(for: Self.pollInterval)
+                screen = try await device.read()
+            } while !screen.searchFieldIsEmpty && ContinuousClock.now < deadline
             field = screen.searchField ?? field
         }
         try await device.tap(field.center, on: screen)
-        try await Task.sleep(for: .milliseconds(600))
+        // Let the keyboard come up so the first keystroke isn't lost. The other
+        // phone can be tapped meanwhile: the input isn't held while waiting.
+        try await Task.sleep(for: .milliseconds(450))
         try await device.type(device.search)
         try await device.pressReturn()
         append("\(device.name): searched \"\(device.search)\"")
@@ -735,7 +876,7 @@ final class AutoTraderModel {
                 return first
             }
             last = screen
-            try await Task.sleep(for: .milliseconds(300))
+            try await Task.sleep(for: Self.pollInterval)
         } while ContinuousClock.now < deadline
         guard let last else { return nil }
         guard last.showsSearch(device.search) else {
@@ -746,56 +887,45 @@ final class AutoTraderModel {
         return nil
     }
 
-    /// Polls every phone until each reads as `kind`, returning the matching
-    /// screens in device order. `nudge` is called on any other screen, to act
-    /// on in-between screens. A game message on either phone stops the run, and
+    /// The pause between reads while polling a phone. Each read (screenshot
+    /// plus OCR) already takes a few hundred ms, which spaces them out.
+    private static let pollInterval: Duration = .milliseconds(100)
+
+    /// Polls one phone until it reads as `kind`. `nudge` is called on any other
+    /// screen, to act on in-between screens. A game message stops the run, and
     /// so does a Special Trade notice when `stopsOnSpecialTrade` is set.
-    private func waitAll(
-        _ kind: TradeScreen.Kind, within timeout: Duration,
+    private func waitFor(
+        _ kind: TradeScreen.Kind, on device: TradeDevice, within timeout: Duration,
         stopsOnSpecialTrade: Bool = false,
-        nudge: ((Int, TradeDevice, TradeScreen) async throws -> Void)? = nil
-    ) async throws -> [TradeScreen] {
+        nudge: ((TradeScreen) async throws -> Void)? = nil
+    ) async throws -> TradeScreen {
         let deadline = ContinuousClock.now + timeout
-        var found: [Int: TradeScreen] = [:]
-        var last: [Int: TradeScreen] = [:]
-        // During a long wait, say now and then what a phone still shows, so a
+        var last: TradeScreen?
+        // During a long wait, say now and then what the phone still shows, so a
         // screen that isn't being recognized shows up in the log.
         var nextReport = ContinuousClock.now + .seconds(15)
         repeat {
             try Task.checkCancellation()
             if ContinuousClock.now >= nextReport {
                 nextReport = ContinuousClock.now + .seconds(15)
-                for (index, device) in devices.enumerated() where found[index] == nil {
-                    let shown = last[index].map { "\($0.kind?.rawValue ?? "unrecognized screen"): \($0.summary)" } ?? "nothing read yet"
-                    append("\(device.name): still waiting for the \(kind.rawValue); on screen: \(shown)")
-                }
+                let shown = last.map { "\($0.kind?.rawValue ?? "unrecognized screen"): \($0.summary)" } ?? "nothing read yet"
+                append("\(device.name): still waiting for the \(kind.rawValue); on screen: \(shown)")
             }
-            for (index, device) in devices.enumerated() where found[index] == nil {
-                let screen = try await device.read()
-                if stopsOnSpecialTrade { try stopIfSpecialTrade(screen, on: device) }
-                if screen.kind == kind {
-                    found[index] = screen
-                    continue
-                }
-                if screen.kind == .dialog {
-                    saveDebugImage(screen.image, named: "autotrader-\(device.source)-message.png")
-                    throw AutoTraderError.gameMessage(device: device.name, text: screen.summary)
-                }
-                last[index] = screen
-                try await nudge?(index, device, screen)
+            let screen = try await device.read()
+            if stopsOnSpecialTrade { try stopIfSpecialTrade(screen, on: device) }
+            if screen.kind == kind { return screen }
+            if screen.kind == .dialog {
+                saveDebugImage(screen.image, named: "autotrader-\(device.source)-message.png")
+                throw AutoTraderError.gameMessage(device: device.name, text: screen.summary)
             }
-            let screens = devices.indices.compactMap { found[$0] }
-            if screens.count == devices.count { return screens }
-            try await Task.sleep(for: .milliseconds(300))
+            last = screen
+            try await nudge?(screen)
+            try await Task.sleep(for: Self.pollInterval)
         } while ContinuousClock.now < deadline
-        let index = devices.indices.first { found[$0] == nil } ?? 0
-        if let screen = last[index] {
-            saveDebugImage(screen.image, named: "autotrader-\(devices[index].source)-unexpected.png")
-        }
+        if let last { saveDebugImage(last.image, named: "autotrader-\(device.source)-unexpected.png") }
         throw AutoTraderError.unexpectedScreen(
-            device: devices[index].name, expected: kind.rawValue, saw: last[index]?.summary ?? "nothing readable")
+            device: device.name, expected: kind.rawValue, saw: last?.summary ?? "nothing readable")
     }
-
     /// Warnings the run says YES to. Anything else on the warning stops the
     /// run, so a consequence nobody has looked at is never accepted blindly.
     private static let acceptedWarnings = ["MAX MOVE", "SPECIAL BACKGROUND"]
@@ -834,36 +964,10 @@ final class AutoTraderModel {
     /// transferred (the details screen is gone then). Anything uncertain —
     /// the IVs not fully read, the species not matched, the IVs not
     /// reproducing the CP on screen — keeps it: a transfer can't be undone.
-    private func checkAndTransfer(_ details: [TradeScreen]) async throws -> Set<Int> {
-        // Open the appraisal on each phone in turn (taps can't overlap: they
-        // share the one cursor), then read every phone's IVs at once.
-        var appraising: [Int] = []
-        for (index, (device, screen)) in zip(devices, details).enumerated() where device.checksAndTransfers {
-            if try await openAppraisal(on: device, details: screen) { appraising.append(index) }
-        }
-        guard !appraising.isEmpty else { return [] }
-        step("Reading IVs on \(appraising.map { devices[$0].name }.joined(separator: " and "))")
-        let verdicts = try await withThrowingTaskGroup(of: (Int, Verdict, UUID).self) { group in
-            for index in appraising {
-                let device = devices[index]
-                group.addTask {
-                    let (verdict, id) = try await self.appraise(on: device)
-                    return (index, verdict, id)
-                }
-            }
-            var results: [Int: (Verdict, UUID)] = [:]
-            for try await (index, verdict, id) in group { results[index] = (verdict, id) }
-            return results
-        }
-
-        var transferred: Set<Int> = []
-        for index in appraising {
-            guard let (verdict, checkID) = verdicts[index] else { continue }
-            if try await finishCheck(on: devices[index], verdict: verdict, checkID: checkID) {
-                transferred.insert(index)
-            }
-        }
-        return transferred
+    private func checkAndTransfer(on device: TradeDevice, details: TradeScreen) async throws -> Bool {
+        guard try await openAppraisal(on: device, details: details) else { return false }
+        let (verdict, checkID) = try await appraise(on: device)
+        return try await finishCheck(on: device, verdict: verdict, checkID: checkID)
     }
 
     /// Opens the appraisal through to its IV bars. Returns false, having
@@ -879,12 +983,13 @@ final class AutoTraderModel {
         // rather than after a fixed wait; if it never reads, tap on anyway.
         let speech: TradeScreen
         do {
-            speech = try await waitUntil(on: device, within: .milliseconds(2500), expected: "appraisal", poll: .milliseconds(100)) {
+            speech = try await waitUntil(on: device, within: .milliseconds(2500), expected: "appraisal") {
                 $0.contains("OVERALL")
             }
         } catch is AutoTraderError {
             append("\(device.name): didn't read the appraisal's speech; tapping on anyway")
-            speech = try await device.read()
+            try await device.tap(Self.appraisalTap)
+            return true
         }
         try await device.tap(Self.appraisalTap, on: speech)
         return true
@@ -894,7 +999,7 @@ final class AutoTraderModel {
     /// Pokémon was transferred (the details screen is gone then).
     private func finishCheck(on device: TradeDevice, verdict: Verdict, checkID: UUID) async throws -> Bool {
         // One more tap closes the appraisal.
-        try await device.tap(Self.appraisalTap, on: try await device.read())
+        try await device.tap(Self.appraisalTap)
         let back = try await waitFor(.details, on: device, within: .seconds(8))
 
         switch verdict {
@@ -1020,9 +1125,16 @@ final class AutoTraderModel {
             }
             if prompt > 1 { append("\(device.name): confirming again (\(confirm.summary))") }
             try await device.tap(yes.center, on: confirm)
-            try await Task.sleep(for: .milliseconds(1200))
-            // Another prompt, or done?
-            let next = try await device.read()
+            // Done as soon as the phone is back on the profile. Otherwise look
+            // again after the prompt has had time to go: a chained prompt can
+            // replace it right away, so its going away alone proves nothing.
+            let deadline = ContinuousClock.now + .milliseconds(1200)
+            var next: TradeScreen
+            repeat {
+                try await Task.sleep(for: Self.pollInterval)
+                next = try await device.read()
+                if next.kind == .profile { return }
+            } while ContinuousClock.now < deadline
             guard Self.isTransferPrompt(next) else { return }
             confirm = next
         }
@@ -1037,15 +1149,10 @@ final class AutoTraderModel {
         screen.line(exactly: "YES") != nil && screen.contains("TRANSFER")
     }
 
-    /// Polls one phone until it reads as `kind`.
-    private func waitFor(_ kind: TradeScreen.Kind, on device: TradeDevice, within timeout: Duration) async throws -> TradeScreen {
-        try await waitUntil(on: device, within: timeout, expected: kind.rawValue) { $0.kind == kind }
-    }
-
     /// Polls one phone until `matches` accepts its screen.
     private func waitUntil(
         on device: TradeDevice, within timeout: Duration, expected: String,
-        poll: Duration = .milliseconds(300), _ matches: (TradeScreen) -> Bool
+        poll: Duration = pollInterval, _ matches: (TradeScreen) -> Bool
     ) async throws -> TradeScreen {
         let deadline = ContinuousClock.now + timeout
         var last: TradeScreen?
