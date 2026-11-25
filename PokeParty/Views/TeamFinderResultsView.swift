@@ -25,7 +25,7 @@ struct TeamFinderResultsView: View {
         Group {
             if let graded = model.gradedTeams {
                 GradedTeamsView(
-                    teams: graded,
+                    teams: bulkRanked(graded),
                     format: model.resultsFormat,
                     poolSize: model.resultsPoolSize,
                     isSafeLead: model.method == .safeLeadCover,
@@ -41,9 +41,10 @@ struct TeamFinderResultsView: View {
                     openInBuilder: { openInTeamBuilder($0.members.map(\.member)) })
             } else if let standings = model.standings {
                 TeamFinderSimulationView(
-                    standings: standings,
+                    standings: bulkRanked(standings),
                     format: model.resultsFormat,
                     poolSize: model.resultsPoolSize,
+                    bulkGrade: { model.teamBulkGrade($0.members.map(\.bulkMember), pokemonById: store.pokemonById) },
                     openInBuilder: { openInTeamBuilder($0.members.map(\.member)) })
             } else {
                 ContentUnavailableView(
@@ -55,6 +56,24 @@ struct TeamFinderResultsView: View {
         }
         .navigationTitle("Suggested Teams")
         .inlineNavigationTitle()
+    }
+
+    /// The tournament standings with `bulkPreference` applied to the order.
+    private func bulkRanked(_ standings: TeamFinder.Standings) -> TeamFinder.Standings {
+        var standings = standings
+        standings.teams = model.bulkRanked(
+            standings.teams, pokemonById: store.pokemonById,
+            score: \.winRate, members: { $0.members.map(\.bulkMember) })
+        return standings
+    }
+
+    /// Graded teams with `bulkPreference` applied. Their methods rank by
+    /// different keys, so list position stands in as the score.
+    private func bulkRanked(_ graded: [GradeFinder.GradedTeam]) -> [GradeFinder.GradedTeam] {
+        let ranked = model.bulkRanked(
+            Array(graded.enumerated()), pokemonById: store.pokemonById,
+            score: { -Double($0.offset) }, members: { $0.element.members.map(\.bulkMember) })
+        return ranked.map(\.element)
     }
 
     private var emptyDescription: String {

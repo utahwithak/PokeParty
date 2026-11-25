@@ -16,6 +16,8 @@ struct TeamFinderSimulationView: View {
     /// The format and pool size the run was started with (for the caption).
     let format: RankingFormat?
     let poolSize: Int
+    /// Each team's Bulk grade, shown on its row (nil hides it).
+    var bulkGrade: (TeamFinder.RankedTeam) -> LetterGrade? = { _ in nil }
     let openInBuilder: (TeamFinder.RankedTeam) -> Void
 
     var body: some View {
@@ -27,7 +29,8 @@ struct TeamFinderSimulationView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(standings.teams.enumerated()), id: \.element.id) { index, team in
-                        LeaderboardRow(rank: index + 1, team: team, format: format) {
+                        LeaderboardRow(rank: index + 1, team: team, format: format,
+                                       bulkGrade: bulkGrade(team)) {
                             openInBuilder(team)
                         }
                         .transition(.asymmetric(
@@ -79,10 +82,24 @@ struct TeamFinderSimulationView: View {
 
 /// One leaderboard entry: rank, the three members (lead first), and the
 /// accumulated round-robin record.
+/// "· Bulk B" — a team's Team Builder Bulk grade on a results row.
+private struct BulkGradeTag: View {
+    let grade: LetterGrade
+
+    var body: some View {
+        Text("· Bulk \(grade.rawValue)")
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .help("Team bulk (mean Def × HP, shadows included) against the league goal.")
+    }
+}
+
 private struct LeaderboardRow: View {
     let rank: Int
     let team: TeamFinder.RankedTeam
     let format: RankingFormat?
+    let bulkGrade: LetterGrade?
     let openInBuilder: () -> Void
 
     var body: some View {
@@ -136,6 +153,9 @@ private struct LeaderboardRow: View {
             .contentTransition(.numericText())
             // Reports its full width so ViewThatFits wraps rather than truncating it.
             .fixedSize()
+        if let bulkGrade {
+            BulkGradeTag(grade: bulkGrade)
+        }
     }
 
     @ViewBuilder
@@ -178,8 +198,17 @@ struct OptimizerResultsView: View {
 
     /// Broad-field win rate re-sorts the list once a validation pass has
     /// produced any results; otherwise the curated meta-field ranking stands.
+    /// Either way, the bulk preference then tilts the order.
     private var displayedTeams: [TeamOptimizer.OptimizedTeam] {
-        model.broadFieldResults?.teams ?? results.teams
+        if let broad = model.broadFieldResults?.teams {
+            // Teams the validation pass hasn't reached yet stay at the bottom.
+            return model.bulkRanked(
+                broad, pokemonById: store.pokemonById,
+                score: { $0.broadWinRate ?? 0 }, members: { $0.members.map(\.bulkMember) })
+        }
+        return model.bulkRanked(
+            results.teams, pokemonById: store.pokemonById,
+            score: \.metaScore, members: { $0.members.map(\.bulkMember) })
     }
 
     var body: some View {
@@ -204,7 +233,10 @@ struct OptimizerResultsView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(displayedTeams.enumerated()), id: \.element.id) { index, team in
-                            OptimizerTeamRow(rank: index + 1, team: team, format: format, movesById: movesById) {
+                            OptimizerTeamRow(
+                                rank: index + 1, team: team, format: format, movesById: movesById,
+                                bulkGrade: model.teamBulkGrade(
+                                    team.members.map(\.bulkMember), pokemonById: store.pokemonById)) {
                                 openInBuilder(team)
                             }
                             .transition(.asymmetric(
@@ -311,6 +343,7 @@ private struct OptimizerTeamRow: View {
     let team: TeamOptimizer.OptimizedTeam
     let format: RankingFormat?
     let movesById: [String: Move]
+    let bulkGrade: LetterGrade?
     let openInBuilder: () -> Void
 
     var body: some View {
@@ -351,6 +384,9 @@ private struct OptimizerTeamRow: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
                 .contentTransition(.numericText())
+            if let bulkGrade {
+                BulkGradeTag(grade: bulkGrade)
+            }
             if let broadWinRate = team.broadWinRate {
                 Text("· \(broadWinRate, format: .percent.precision(.fractionLength(0))) vs \(team.broadGamesPlayed ?? 0) random")
                     .font(.caption.monospacedDigit())

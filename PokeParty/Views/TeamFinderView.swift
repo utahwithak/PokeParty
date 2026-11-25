@@ -52,6 +52,7 @@ struct TeamFinderView: View {
         Form {
             setupSection
             methodSection
+            bulkSection
             if model.runsTournament { tournamentFieldSection }
             if model.method.isOptimizer { constraintsSection }
             excludedSection
@@ -179,6 +180,35 @@ struct TeamFinderView: View {
             }
 
             if model.usesObservedMeta { opponentSampleNote }
+        }
+        .themedRow()
+    }
+
+    /// Tilts every results list toward bulky (or glassy) teams — display
+    /// only, so it stays live during and after a run.
+    private var bulkSection: some View {
+        Section("Results") {
+            VStack(alignment: .leading, spacing: 4) {
+                LabeledContent("Bulk preference") {
+                    Text(TeamFinderModel.bulkPreferenceLabel(model.bulkPreference))
+                        .foregroundStyle(.secondary)
+                }
+                Slider(
+                    value: Bindable(model).bulkPreference,
+                    in: TeamFinderModel.bulkPreferenceRange,
+                    step: 0.25
+                ) {
+                    Text("Bulk preference")
+                } minimumValueLabel: {
+                    Text("Glassy").font(.caption)
+                } maximumValueLabel: {
+                    Text("Bulky").font(.caption)
+                }
+                .labelsHidden()
+                Text("Re-ranks the suggested teams by team bulk (Def × HP; shadows count as glassy). Bulky teams are more forgiving to play. Applies instantly — no re-run needed.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .themedRow()
     }
@@ -706,6 +736,10 @@ struct TeamFinderView: View {
                 ForEach(model.savedTournaments.runs) { run in
                     SavedTournamentRow(run: run) {
                         model.load(run)
+                        #if os(iOS)
+                        // Results live in a pushed screen on iOS.
+                        showingResults = true
+                        #endif
                     } onDelete: {
                         model.savedTournaments.delete(run)
                     }
