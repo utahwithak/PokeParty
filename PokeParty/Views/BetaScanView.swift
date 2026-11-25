@@ -48,13 +48,13 @@ extension ScreenScanner {
     }
 
     /// The window's frame plus the app that owns it.
-    private func mirroringWindowTarget() async throws -> (frame: CGRect, app: NSRunningApplication?) {
+    private func mirroringWindowTarget() async throws -> (frame: CGRect, app: NSRunningApplication?, windowID: CGWindowID) {
         let content = try await SCShareableContent.current
         guard let window = findMirroringWindow(in: content) else {
             throw ScanError.windowNotFound
         }
         let app = window.owningApplication.flatMap { NSRunningApplication(processIdentifier: $0.processID) }
-        return (window.frame, app)
+        return (window.frame, app, window.windowID)
     }
 
     /// Brings `app` to the front and waits until it's frontmost. Goes
@@ -78,8 +78,14 @@ extension ScreenScanner {
     /// mirroring window would otherwise receive none of them (and whatever
     /// covers it would). Returns the pid of the app that was displaced, if
     /// any, so the caller can bring it back (`bringToFront(pid:)`) when done.
+    /// With background input on, nothing is raised: the window is only
+    /// remembered as where events go.
     func raiseMirroringIfNeeded() async throws -> pid_t? {
         let target = try await mirroringWindowTarget()
+        if usesBackgroundInput, let app = target.app {
+            backgroundTarget = BackgroundInput.Target(pid: app.processIdentifier, windowID: target.windowID)
+            return nil
+        }
         let previousApp = NSWorkspace.shared.frontmostApplication
         guard let app = target.app, previousApp?.processIdentifier != app.processIdentifier else { return nil }
         await bringToFront(app)
@@ -168,11 +174,14 @@ extension ScreenScanner {
     /// Raises the window once and remembers where it is, so a long run of taps (the
     /// practice battler) skips the window lookup `tapMirroring` repeats every time —
     /// about 100 ms, as long as the phone takes to answer. Taps go through
-    /// `tapInSession`; call `endInputSession` when done.
+    /// `tapInSession`; call `endInputSession` when done. Sessions always raise the
+    /// window and click for real, even with background input on: the battler's taps
+    /// must land on time, and background taps only sometimes reach the phone.
     func beginInputSession() async throws {
         guard hasAccessibilityAccess(prompt: true) else {
             throw BetaScanError.accessibilityDenied
         }
+        inInputSession = true
         _ = try await raiseMirroringIfNeeded()
         let content = try await SCShareableContent.current
         guard let window = findMirroringWindow(in: content), let app = window.owningApplication else {
@@ -183,6 +192,12 @@ extension ScreenScanner {
 
     func endInputSession() {
         inputTarget = nil
+        inInputSession = false
+    }
+
+    /// Whether input goes through `BackgroundInput` right now.
+    private var usesBackgroundInput: Bool {
+        BackgroundInput.isEnabled && !inInputSession
     }
 
     /// A tap at a point given as fractions of the window, like `tapMirroring`, using the
@@ -191,7 +206,7 @@ extension ScreenScanner {
     func tapInSession(x: Double, y: Double, speed: ClickSpeed = .quick) async throws -> TapTiming {
         let start = ProcessInfo.processInfo.systemUptime
         guard var target = inputTarget else { throw BetaScanError.noInputSession }
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid {
+        if !usesBackgroundInput, NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid {
             // Something covered it; bring it back (slow, but rare).
             _ = try await raiseMirroringIfNeeded()
         }
@@ -220,7 +235,7 @@ extension ScreenScanner {
                         base: @Sendable (Double) -> CGPoint, target: @Sendable (CGPoint) -> CGPoint?,
                         shouldStop: @Sendable () -> Bool) async throws {
         guard let session = inputTarget else { throw BetaScanError.noInputSession }
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier != session.pid {
+        if !usesBackgroundInput, NSWorkspace.shared.frontmostApplication?.processIdentifier != session.pid {
             _ = try await raiseMirroringIfNeeded()
         }
         guard let frame = Self.liveFrame(ofWindow: session.windowID) else { throw ScanError.windowNotFound }
@@ -370,6 +385,10 @@ extension ScreenScanner {
         guard let source = CGEventSource(stateID: .hidSystemState) else {
             throw BetaScanError.inputSynthesisFailed
         }
+        let background = usesBackgroundInput ? backgroundTarget : nil
+        let previous = background.flatMap(BackgroundInput.activateWithoutRaising)
+        defer { if let previous { BackgroundInput.restore(previous) } }
+        if let background { BackgroundInput.makeKey(background) }
         func post(_ code: CGKeyCode, down: Bool, text: String?) throws {
             guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else {
                 throw BetaScanError.inputSynthesisFailed
@@ -379,7 +398,11 @@ extension ScreenScanner {
                 let units = Array(text.utf16)
                 event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
             }
-            event.post(tap: .cghidEventTap)
+            if let background {
+                BackgroundInput.postKey(event, to: background)
+            } else {
+                event.post(tap: .cghidEventTap)
+            }
         }
         let shiftKey: CGKeyCode = 56
         if shift { try post(shiftKey, down: true, text: nil) }
@@ -452,11 +475,29 @@ extension ScreenScanner {
     /// Runs `body` with the cursor decoupled from the mouse, handing it a
     /// poster for HID-level mouse events; warps the cursor back to where it
     /// was afterward so the user's pointer doesn't end up in Mirroring.
+    /// With background input on, the poster instead sends each event straight
+    /// to the mirroring window and the cursor is left alone.
     private func withDetachedCursor(
         _ body: (_ post: (CGEventType, CGPoint) throws -> Void) async throws -> Void
     ) async throws {
         guard let source = CGEventSource(stateID: .hidSystemState) else {
             throw BetaScanError.inputSynthesisFailed
+        }
+        if usesBackgroundInput {
+            if backgroundTarget == nil { _ = try await raiseMirroringIfNeeded() }
+            if var background = backgroundTarget {
+                guard let frame = Self.liveFrame(ofWindow: background.windowID) else { throw ScanError.windowNotFound }
+                background.origin = frame.origin
+                // Re-asserted every gesture: a click elsewhere takes active and key status away.
+                let previous = BackgroundInput.activateWithoutRaising(background)
+                defer { if let previous { BackgroundInput.restore(previous) } }
+                BackgroundInput.makeKey(background)
+                let eventNumber = Int64.random(in: 1...Int64(Int32.max))
+                try await body { type, point in
+                    try BackgroundInput.postMouse(type, at: point, to: background, eventNumber: eventNumber, source: source)
+                }
+                return
+            }
         }
         source.localEventsSuppressionInterval = 0
         let originalLocation = CGEvent(source: nil)?.location
@@ -628,6 +669,16 @@ final class AutoAdvanceModel {
 // MARK: - Content column
 
 /// The regular live scan view with the auto-advance controls above it.
+/// The opt-in for `BackgroundInput`, shared by every screen that drives the phone.
+struct BackgroundInputToggle: View {
+    @AppStorage(BackgroundInput.defaultsKey) private var isOn = false
+
+    var body: some View {
+        Toggle("Background Input", isOn: $isOn)
+            .help("Experimental: send taps straight to the iPhone Mirroring window without raising it or moving the pointer.")
+    }
+}
+
 struct BetaScanLiveView: View {
     let store: RankingsStore
     let model: ScanModel
@@ -657,6 +708,8 @@ struct BetaScanLiveView: View {
                     set: { autoAdvance.setEnabled($0) }
                 ))
                 .toggleStyle(.switch)
+                BackgroundInputToggle()
+                    .toggleStyle(.switch)
                 Spacer()
                 Button("Tap Next") { autoAdvance.advanceManually() }
                     .buttonStyle(.bordered)

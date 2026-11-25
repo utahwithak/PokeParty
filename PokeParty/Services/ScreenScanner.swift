@@ -87,6 +87,9 @@ actor ScreenScanner {
 
     func use(_ source: CaptureSource) {
         self.source = source
+        #if BETA_SCAN
+        backgroundTarget = nil
+        #endif
     }
 
     #if BETA_SCAN
@@ -97,6 +100,10 @@ actor ScreenScanner {
         var pid: pid_t
     }
     var inputTarget: InputSessionTarget?
+    /// The window background input goes to (see `BackgroundInput`), set when it's looked up.
+    var backgroundTarget: BackgroundInput.Target?
+    /// Between `beginInputSession` and `endInputSession`, which never use background input.
+    var inInputSession = false
     #endif
 
     /// The Device Hub window showing the phone ("View Screen"). With several open

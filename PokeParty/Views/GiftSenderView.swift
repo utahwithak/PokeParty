@@ -64,6 +64,7 @@ struct GiftSenderView: View {
                 optionToggle(
                     "Skip animations", isOn: $model.skipsAnimations,
                     detail: "After Open or Send, taps the X as soon as the button disappears, skipping the animation and rewards.")
+                BackgroundInputToggle()
             }
 
             if model.openLimitReached {
