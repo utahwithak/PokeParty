@@ -27,7 +27,8 @@ nonisolated enum ThrowRules {
         static let koRace = Rules(rawValue: 4)
         static let finisher = Rules(rawValue: 8)
         static let notWorthWaiting = Rules(rawValue: 16)
-        static let all: Rules = [.cramorant, .farmDown, .koRace, .finisher, .notWorthWaiting]
+        static let atCap = Rules(rawValue: 32)
+        static let all: Rules = [.cramorant, .farmDown, .koRace, .finisher, .notWorthWaiting, .atCap]
     }
 
     /// The share of a charged move's damage an undercharged throw (stopped at NICE!) is taken to deal. A guess:
@@ -59,6 +60,7 @@ nonisolated enum ThrowRules {
             if rules.contains(.koRace), let race = koRace(me, them) { return race }
             if rules.contains(.finisher), let finish = finisherNow(me, them) { return finish }
             if rules.contains(.notWorthWaiting), let better = notWorthWaiting(me, them) { return better }
+            if rules.contains(.atCap), let spend = spendAtCap(me, them) { return spend }
             return .init(move: nil, reason: holdReason(me, them))
         }
         let damage = DamageCalculator.damage(me, them, move)
@@ -145,6 +147,28 @@ nonisolated enum ThrowRules {
               let waiting = me.chargedMoves.filter({ $0.energy > me.energy }).max(by: { $0.energy < $1.energy }),
               dpe(best) >= dpe(waiting) else { return nil }
         return .init(move: best.name, reason: "\(best.name) hits harder per energy than \(waiting.name)")
+    }
+
+    /// Whether the next fast move would push energy past the cap (100): holding then throws energy away.
+    static func atCap(_ me: BattlePokemon) -> Bool {
+        me.fastMove.energyGain > 0 && me.energy + me.fastMove.energyGain > Int(EnergyTracker.maxEnergy)
+            && me.chargedMoves.contains { $0.energy <= me.energy }
+    }
+
+    /// At the cap a hold only wastes the fast moves' energy (live 2026-11-24 Crustle sat at 100 for seconds,
+    /// neither damaging nor burning the switch clock): throw. The cheaper move first while they have shields and
+    /// the dearer one stays affordable after it (a bait that keeps the nuke); else the hardest-hitting ready move.
+    /// Farming down and Cramorant's catch (checked before this) are the only holds left at the cap.
+    static func spendAtCap(_ me: BattlePokemon, _ them: BattlePokemon) -> Call? {
+        guard atCap(me) else { return nil }
+        let ready = me.chargedMoves.filter { $0.energy <= me.energy }
+        if them.shields > 0, let cheap = ready.min(by: { $0.energy < $1.energy }),
+           let dear = me.chargedMoves.max(by: { $0.energy < $1.energy }), dear.moveId != cheap.moveId,
+           me.energy - cheap.energy >= dear.energy {
+            return .init(move: cheap.name, reason: "full energy: bait with \(cheap.name), \(dear.name) still banked")
+        }
+        guard let best = ready.max(by: { DamageCalculator.damage(me, them, $0) < DamageCalculator.damage(me, them, $1) }) else { return nil }
+        return .init(move: best.name, reason: "full energy: holding wastes fast moves")
     }
 
     /// Could they faint us before our next fast move lands: a ready charged move through no shield, or fast moves.

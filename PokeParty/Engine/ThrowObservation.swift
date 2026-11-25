@@ -125,7 +125,9 @@ nonisolated struct LearnedThrow: Sendable {
 
     func decide(_ battle: Battle, me: BattlePokemon, view: BlindView, opponentEnergyKnown: Bool) -> ThrowRules.Call {
         let call = ThrowRules.decide(battle, me: me, them: view.opponent, opponentEnergyKnown: opponentEnergyKnown)
-        let legal = ThrowObservation.legal(me)
+        var legal = ThrowObservation.legal(me)
+        // At the cap the rules' throw stands against a net's hold (`ThrowRules.spendAtCap`): it would waste energy.
+        if call.move != nil, ThrowRules.atCap(me) { legal.removeAll { $0 == .hold } }
         // Without an energy estimate the nets' inputs are unlike anything they were trained on (the estimate there
         // is never missing): the rules alone.
         guard legal.count > 1, opponentEnergyKnown else { return call }
