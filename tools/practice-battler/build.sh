@@ -9,6 +9,8 @@
 #   hud    <frames dir> <mirror|hub> <frame…>   runs the HP-bar / charged-button / switch-card readers on frames
 #   buttons <session folder> [from to]   re-reads the charged-move buttons only (no OCR) where readings.jsonl had
 #                             move names; prints fills in the time range and a jitter score (fill drops)
+#   getready <session folder> [from to]   runs the driver's banner-only "Get Ready!" watch (GetReadyReader) on every
+#                             frame, against the full OCR's reads in readings.jsonl, with its time per frame
 #   view   <frames dir> <mirror|hub> <out.jpg> <x0> <x1> <y0> <y1> <cols> <tileWidth> <frame…>
 #                             crops frames to the phone's screen and tiles a region, for looking at the pixels
 set -e
@@ -29,5 +31,6 @@ swiftc -O -o bin/view view/main.swift $S/ScreenCrop.swift
 swiftc -O -o bin/buttons buttons/main.swift replay/stub.swift "${READERS[@]}"
 swiftc -O -o bin/taps taps/main.swift replay/stub.swift "${READERS[@]}"
 swiftc -O -o bin/bubbles bubbles/main.swift replay/stub.swift "${READERS[@]}"
+swiftc -O -o bin/getready getready/main.swift replay/stub.swift $S/GetReadyReader.swift "${READERS[@]}"
 swiftc -O -o bin/hp hp/main.swift replay/stub.swift ../../PokeParty/Engine/HPTracker.swift "${READERS[@]}"
-echo "Built tools/practice-battler/bin/{replay,hud,view,buttons,taps,hp,bubbles}"
+echo "Built tools/practice-battler/bin/{replay,hud,view,buttons,taps,hp,bubbles,getready}"
