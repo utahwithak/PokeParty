@@ -139,7 +139,7 @@ nonisolated enum BaitCall {
                 : " — \(theirName)'s unseen moves are a guess until they're thrown"
             switch (shield.isEmpty, take.isEmpty) {
             case (false, false):
-                lines.append("Shield \(joined(shield.map(\.name))); take \(joined(take.map(\.name)))\(caveat).")
+                lines.append("Shield \(joined(shield.map(\.name))); tank \(joined(take.map(\.name)))\(caveat).")
             case (false, true):
                 lines.append("Shield \(joined(shield.map(\.name))) when thrown\(caveat).")
             case (true, false):

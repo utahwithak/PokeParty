@@ -319,7 +319,7 @@ private func makePoke(_ id: String, type: String, atk: Double, def: Double, hp: 
     @Test func shieldCallSplitsTheirMoves() {
         let lines = BaitCall.lines(mine: [], theirs: [theirs("Brave Bird", shield: true), theirs("Incinerate", shield: false)],
                                    myShields: 1, theirShields: 0, theirName: "Talonflame")
-        #expect(lines.contains { $0.hasPrefix("Shield Brave Bird; take Incinerate") })
+        #expect(lines.contains { $0.hasPrefix("Shield Brave Bird; tank Incinerate") })
         // With no shield of your own there's no call to make.
         let none = BaitCall.lines(mine: [], theirs: [theirs("Brave Bird", shield: true)],
                                   myShields: 0, theirShields: 0, theirName: "Talonflame")

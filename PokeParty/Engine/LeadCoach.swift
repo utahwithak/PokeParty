@@ -297,10 +297,10 @@ nonisolated enum LeadCoach {
         if !line.theirs.isEmpty {
             if line.theirs.allSatisfy({ !$0.shielded }) {
                 let moves = list(line.theirs.map(\.move))
-                steps.append("Save your shields — take \(opponent)'s \(moves).")
+                steps.append("Save your shields — tank \(opponent)'s \(moves).")
             } else {
                 let parts = line.theirs.enumerated().map { index, thrown in
-                    let verb = thrown.shielded ? "shield" : "take"
+                    let verb = thrown.shielded ? "shield" : "tank"
                     return index == 0
                         ? "\(verb) their first \(thrown.move)"
                         : "\(verb) the \(ordinals[min(index, ordinals.count - 1)]) \(thrown.move)"
