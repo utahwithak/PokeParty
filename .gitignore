@@ -64,3 +64,5 @@ bench/*.swiftsourceinfo
 # Practice battler recordings (large; copied out of the app container)
 recordings/
 tools/practice-battler/bin/
+# RL scratch runs (datasets + intermediate nets; hundreds of MB)
+rl/data_*/
