@@ -30,6 +30,10 @@ struct ScreenCoachRow: View {
                 Toggle("Record", isOn: $source.records)
                     .disabled(source.isRunning)
                     .help("Also save the frames and your clicks as a Battle Recorder session, to replay and score offline.")
+                if source.records {
+                    RecordingsFolderMenu()
+                        .disabled(source.isRunning)
+                }
                 Toggle("Drive", isOn: $source.drives)
                     .disabled(source.isRunning)
                     .help("The bot plays: it taps fast moves, throws, shields and switches on the phone. It takes over the mouse; press Esc to stop.")
@@ -52,9 +56,15 @@ struct ScreenCoachRow: View {
                     .foregroundStyle(.orange)
             }
             if source.isRunning, source.records {
-                Label("Recording · \(source.recordedFrames) frames", systemImage: "record.circle")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.red)
+                if source.recordingSaved {
+                    Label("Battle over · recording saved (\(source.recordedFrames) frames)", systemImage: "checkmark.circle")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                } else {
+                    Label("Recording · \(source.recordedFrames) frames", systemImage: "record.circle")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.red)
+                }
             }
             if let error = source.errorMessage {
                 Text(error)
@@ -105,9 +115,7 @@ struct ShadowCallCard: View {
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
                 if let reason = parts.reason {
-                    Text(reason)
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
+                    instruction(reason, icon: "lightbulb.fill", color: tint == .secondary ? .yellow : tint)
                 }
             } else {
                 Text("Start Read Screen (below) to get calls for throws, shields and switches as you play.")
@@ -115,14 +123,16 @@ struct ShadowCallCard: View {
                     .foregroundStyle(.secondary)
             }
             if let line = source.opponentLine {
-                Text(line)
-                    .font(.callout.monospacedDigit())
+                instruction(line, icon: "eye.fill", color: .secondary)
             }
-            ForEach(Array(source.shadowCalls.prefix(5).enumerated()), id: \.offset) { _, call in
-                Text(call.line)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(call.agrees == false ? .orange : .secondary)
-                    .lineLimit(2)
+            if !source.shadowCalls.isEmpty {
+                Text("Recent calls")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
+                ForEach(Array(source.shadowCalls.prefix(5).enumerated()), id: \.offset) { _, call in
+                    callRow(call)
+                }
             }
         }
         .padding(16)
@@ -130,6 +140,67 @@ struct ShadowCallCard: View {
         .background(tint.opacity(source.shadowIntent == nil ? 0.06 : 0.16), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(tint.opacity(0.35), lineWidth: source.shadowIntent == nil ? 0 : 1.5))
         .animation(.easeInOut(duration: 0.15), value: source.shadowIntent)
+    }
+
+    /// One line of advice with its icon, as the matchup coach's lines.
+    private func instruction(_ text: String, icon: String, color: Color) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: icon).foregroundStyle(color).frame(width: 18)
+            Text(text)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// A past call: what the coach said and what you did (marked when they differ), then why, smaller.
+    private func callRow(_ call: ShadowBattler.Call) -> some View {
+        let (icon, color) = Self.style(call.kind)
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: icon).foregroundStyle(color).frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                let said = Text(Self.said(call)).fontWeight(.semibold)
+                let did = Text("· you \(Self.did(call))").foregroundStyle(call.agrees == false ? .orange : .secondary)
+                Text("\(said) \(did)")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let reason = call.reason {
+                    Text(reason)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 0)
+            Image(systemName: call.agrees.map { $0 ? "checkmark.circle.fill" : "xmark.circle.fill" } ?? "ellipsis.circle")
+                .foregroundStyle(call.agrees.map { $0 ? Color.green : Color.orange } ?? .secondary)
+                .help(call.agrees.map { $0 ? "You did what the coach said" : "You did something else" } ?? "Waiting to see what you do")
+        }
+    }
+
+    private static func style(_ kind: ShadowBattler.Call.Kind) -> (String, Color) {
+        switch kind {
+        case .charge: ("bolt.fill", .orange)
+        case .shield: ("shield.lefthalf.filled", .purple)
+        case .switch: ("arrow.triangle.swap", .teal)
+        case .forcedSwitch: ("arrow.right.circle", .teal)
+        }
+    }
+
+    /// "switch to Lapras" → "Switch to Lapras"; a hold that became a throw says both.
+    private static func said(_ call: ShadowBattler.Call) -> String {
+        var text = call.intended
+        if call.botAt != nil, let move = call.move { text += ", then throw \(move)" }
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// What you did, with the move's proper name for a throw ("threw BODYSLAM" → "threw Body Slam").
+    private static func did(_ call: ShadowBattler.Call) -> String {
+        guard let human = call.human else { return "…" }
+        if human.hasPrefix("threw "), let move = call.move, EnergyTracker.sameMove(String(human.dropFirst(6)), move) {
+            return "threw \(move)"
+        }
+        return human
     }
 }
 

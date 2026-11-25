@@ -64,7 +64,8 @@ nonisolated struct SwitchTracker: Sendable {
     private(set) var notes: [String] = []
 
     private var hp: [Int: Double] = [:]
-    private var myAlive: Int?
+    /// Our Pokémon left, as the header last showed it.
+    private(set) var myAlive: Int?
     private var pendingTap: (card: Int, bench: [Int], t: TimeInterval)?
     /// The last change of active Pokémon with no card tap and no faint seen before it: the game sending in the
     /// last one after a faint whose "Pokémon left" drop is read only after the new name. If the drop follows
@@ -105,6 +106,11 @@ nonisolated struct SwitchTracker: Sendable {
 
     /// Seconds until a voluntary switch is allowed (0: now). From our own timer; the cards' lit share
     /// (`cardLit`) is there to confirm it.
+    /// A bench card was tapped this recently and the swap hasn't been read yet (a new name, a prompt).
+    func cardTapPending(at t: TimeInterval) -> Bool {
+        pendingTap.map { t - $0.t <= Self.tapWindow } ?? false
+    }
+
     func switchReadyIn(at t: TimeInterval) -> TimeInterval {
         guard let last = lastVoluntarySwitch else { return 0 }
         return max(0, last + Self.cooldown - t)
@@ -286,10 +292,21 @@ nonisolated struct SwitchTracker: Sendable {
     }
 
     /// The bench card for a species the advice names (`BattleAdvisor` speaks species) whose party name is a
-    /// nickname: "switch to Gastrodon" with "Shellos41" on the roster.
+    /// nickname: "switch to Gastrodon" with "Shellos41" on the roster — or whose name isn't known at all yet.
     func benchSlot(forSpecies name: String) -> BenchSlot? {
-        guard let slot = orphanSlot(forSpecies: name) else { return nil }
+        guard let slot = orphanSlot(forSpecies: name) ?? teamOrderSlot(forSpecies: name) else { return nil }
         return bench.first { $0.partyIndex == slot }
+    }
+
+    /// With no party screen read (a rematch, or a recording started after it) the bench's names stay unknown
+    /// until a prompt or a switch shows them, but the party is in the team's order: the unnamed slot where the
+    /// team has `name`, as long as every name the roster does have sits where the team has it.
+    private func teamOrderSlot(forSpecies name: String) -> Int? {
+        guard teamNames.count == roster.count, let index = teamNames.firstIndex(where: { Self.matches($0, name) }),
+              roster[index] == nil,
+              roster.indices.allSatisfy({ i in roster[i].map { Self.matches(teamNames[i], $0) } ?? true })
+        else { return nil }
+        return index
     }
 
     /// A species name from the team for the one roster slot under a nickname that's no team species.
@@ -346,8 +363,23 @@ nonisolated struct SwitchTracker: Sendable {
     /// Letters only, lowercased, accents folded: the header drops a nickname's digits
     /// ("Reshiram16" → "Reshiram") and OCR sometimes adds or splits them.
     static func normalized(_ name: String) -> String {
-        name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased().filter(\.isLetter)
+        latinLookalikes(name).folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased().filter(\.isLetter)
     }
+
+    /// Vision sometimes reads a name in Cyrillic or Greek letters that look Latin ("Тохареx" for Toxapex):
+    /// each such letter as its Latin twin, so the name matches.
+    static func latinLookalikes(_ text: String) -> String {
+        guard text.unicodeScalars.contains(where: { $0.value >= 0x370 && $0.value < 0x530 }) else { return text }
+        return String(text.map { lookalikes[$0] ?? $0 })
+    }
+
+    private static let lookalikes: [Character: Character] = {
+        var map: [Character: Character] = [:]
+        // Cyrillic, then Greek; capitals and small letters.
+        for (from, to) in zip("АВЕКМНОРСТУХаеорсухіјѕԁԛԝ", "ABEKMHOPCTYXaeopcyxijsdqw") { map[from] = to }
+        for (from, to) in zip("ΑΒΕΖΗΙΚΜΝΟΡΤΥΧοικνρυ", "ABEZHIKMNOPTYXoikvpu") { map[from] = to }
+        return map
+    }()
 
     static func distance(_ a: String, _ b: String) -> Int {
         FaintedMessage.editDistance(normalized(a), normalized(b))
@@ -367,5 +399,49 @@ nonisolated struct SwitchTracker: Sendable {
     static func bestMatch(_ name: String, in roster: [String?]) -> Int? {
         let candidates = roster.indices.filter { roster[$0].map { matches($0, name) } ?? false }
         return candidates.min { distance(roster[$0]!, name) < distance(roster[$1]!, name) }
+    }
+}
+
+// MARK: - Party select
+
+nonisolated extension SwitchTracker {
+    /// How a party on the party-select screen compares with our team.
+    enum PartyMatch: Equatable, Sendable {
+        /// Our team, in our order (the lead first).
+        case matches
+        /// Our team, but in another order: the lead and the switch cards would differ from what the bot expects.
+        case wrongOrder
+        case noMatch
+    }
+
+    /// The party's names (left to right, as read) against our team's species (in order). A name matches a species
+    /// by `ShadowBattler.samePokemon` (a nickname that starts like it, OCR slips), else by its first four letters
+    /// ("Lantum14" is Lanturn). One name that matches none is taken as the one species left over — never two — as
+    /// long as it isn't another species: no species at all ("Lappy", "ML 2") or one of the same family ("Togetic335"
+    /// for Togekiss, "Shellos41" for Gastrodon), by `family` (nil: any name goes).
+    static func partyMatch(_ names: [String], team: [String], family: ((String) -> String?)? = nil) -> PartyMatch {
+        guard names.count == 3, team.count == 3 else { return .noMatch }
+        var assigned = [Int?](repeating: nil, count: 3)
+        for (i, name) in names.enumerated() {
+            var candidates = team.indices.filter { ShadowBattler.samePokemon(name, team[$0]) }
+            if candidates.isEmpty {
+                let key = normalized(name)
+                candidates = team.indices.filter { key.count >= 4 && normalized(team[$0]).hasPrefix(String(key.prefix(4))) }
+            }
+            if candidates.count == 1 { assigned[i] = candidates[0] }
+            else if candidates.count > 1 { assigned[i] = candidates.contains(i) ? i : candidates[0] }
+        }
+        let unmatched = assigned.indices.filter { assigned[$0] == nil }
+        if unmatched.count == 1 {
+            let left = Set(team.indices).subtracting(assigned.compactMap { $0 })
+            guard left.count == 1, let only = left.first else { return .noMatch }
+            if let family, let theirs = family(names[unmatched[0]]), theirs != family(team[only]) { return .noMatch }
+            assigned[unmatched[0]] = only
+        } else if !unmatched.isEmpty {
+            return .noMatch
+        }
+        let mapping = assigned.compactMap { $0 }
+        guard Set(mapping).count == 3 else { return .noMatch }
+        return mapping == [0, 1, 2] ? .matches : .wrongOrder
     }
 }

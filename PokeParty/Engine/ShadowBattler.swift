@@ -108,6 +108,16 @@ nonisolated struct ShadowBattler: Sendable {
 
     /// Species, moves and damage for the opponent model; without it the model has no candidates.
     let catalog: OpponentCatalog?
+    /// Our team's fast moves by species name (from the advisor), for telling our effectiveness labels from theirs.
+    var myFastMoves: [String: String] = [:]
+    /// When an effectiveness label was last seen (a label stays up for a few frames: one per appearance).
+    private var lastLabelAt: TimeInterval = -100
+    /// Before the battle: when an opponent's send-in banner ("Go, Girafarig!") was read. The countdown follows it
+    /// ("3", "2", "1" aren't read by Vision), so fast moves are tapped from here — taps before "GO" do nothing,
+    /// and "GO" itself is read late or missed now and then (live 2026-11-24 the bot sat idle at the start).
+    private var sendInAt: TimeInterval?
+    /// Fast moves are tapped this long after an opponent's send-in banner while the battle isn't seen to start.
+    static let preStartTaps: TimeInterval = 8
     /// Our HP-bar drops already passed to the opponent model, and whose they were.
     private var dropsSeen = 0
     private var hpFor: String?
@@ -167,14 +177,25 @@ nonisolated struct ShadowBattler: Sendable {
     /// The shield offer is answered this long after it shows, and a throw waits this long after the buttons do.
     static let offerSettle: TimeInterval = 0.35
     static let buttonsSettle: TimeInterval = 0.4
+    /// The settle only matters this soon after one of ours came in (a switch, a pick, the lead). When the buttons
+    /// come back after a charged move the game takes a throw at once — and a Pokémon on its last hit can't wait:
+    /// live 2026-11-24 Crustle at 4% fainted to the fast move that landed in those 0.4 s.
+    static let settleAfterSwitch: TimeInterval = 3
+    /// From a frame to the game taking our tap: capture, reading, deciding and the tap (~0.15 s) add up to about a
+    /// turn. Throw calls are made for the opponent as they'll be then (`estimate(at: t + actionLag)`), so "they can
+    /// throw" trips a turn sooner — live 2026-11-24 a hold-then-bait called at the last safe moment lost the tap
+    /// to Golurk's Shadow Punch.
+    static let actionLag: TimeInterval = 0.5
     /// A forced pick waits this long for the rollouts' choice, then takes the quick one.
     static let pickWait: TimeInterval = 1.5
+    /// Effectiveness labels read less than this apart are the same label on consecutive frames.
+    static let labelGap: TimeInterval = 0.3
 
     /// What the bot would do now, from the same decisions as the calls: a shield answer while the offer is up,
     /// the forced pick, a throw, a switch, else fast moves while the buttons show. Nil: nothing to do (an
     /// animation, the minigame, a menu, not in battle).
     func plannedAction(at t: TimeInterval) -> Action? {
-        guard switches.inBattle else { return nil }
+        guard switches.inBattle else { return sendInAt.map { t - $0 <= Self.preStartTaps } ?? false ? .fastMove : nil }
         // The shield answer once the offer has settled (its text is read before the icon takes taps).
         if shields.awaitingDecision {
             guard let offer = shields.throwsAtUs.last?.offerAt, t - offer >= Self.offerSettle else { return nil }
@@ -183,7 +204,12 @@ nonisolated struct ShadowBattler: Sendable {
         if let prompt = switches.prompt, !prompt.options.isEmpty {
             guard let i = switchCall, calls[i].human == nil, calls[i].reason != nil || t - calls[i].t >= Self.pickWait,
                   case let name = String(calls[i].intended.dropFirst("pick ".count)),
-                  let option = prompt.options.first(where: { Self.samePokemon($0.name, name) }) ?? prompt.options.first
+                  // Someone already came in (the pick went, and the prompt is read on for a moment): no second pick.
+                  switches.activeName.map({ active in fainted.map { Self.samePokemon(active, $0) } ?? true }) ?? true,
+                  let option = prompt.options.first(where: { Self.samePokemon($0.name, name) })
+                      // The first option only when the pick's name wasn't read on the prompt at all — not when it
+                      // was and has gone (it's the one coming in; the option left is the wrong Pokémon).
+                      ?? (lastPromptOptions.contains { Self.samePokemon($0, name) } ? nil : prompt.options.first)
             else { return nil }
             return .pick(x: option.x, name: option.name)
         }
@@ -195,7 +221,9 @@ nonisolated struct ShadowBattler: Sendable {
         }
         // A throw: the advisor's move if it's ready, else (no advisor) the plain choice. Not in the buttons' first
         // moments — after a switch they show before the game takes a throw (a snipe tapped then doesn't go).
-        if energy.shownFor(at: t) >= Self.buttonsSettle {
+        let cameIn = [switches.lastVoluntarySwitch, switches.lastForcedSwitch, battleStartedAt].compactMap { $0 }.max()
+        let settle = cameIn.map { t - $0 < Self.settleAfterSwitch } ?? true ? Self.buttonsSettle : 0
+        if energy.shownFor(at: t) >= settle {
             if let advice = throwAdvice {
                 if let name = advice.move,
                    let move = energy.moves.first(where: { EnergyTracker.sameMove($0.name, name) && energy.isReady($0.slot)
@@ -207,8 +235,9 @@ nonisolated struct ShadowBattler: Sendable {
             }
         }
         // A switch the advice wants, when the timer allows.
+        // Not again while a card tap waits to be read (it'd only be guarded, and taps stop meanwhile).
         if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo,
-           switches.switchReadyIn(at: t) == 0,
+           switches.switchReadyIn(at: t) == 0, !switches.cardTapPending(at: t),
            // By name; with one on the bench (names unknown without a party screen) it's that card.
            let slot = switches.bench.first(where: { $0.name.map { Self.samePokemon($0, target) } ?? false })
                ?? switches.benchSlot(forSpecies: target)
@@ -360,6 +389,15 @@ nonisolated struct ShadowBattler: Sendable {
         /// HP from the switch cards by party index.
         var myRoster: [String?] = []
         var myFainted: Set<Int> = []
+        /// How far ahead a throw call looks (`actionLag`): our fast moves that land before the tap does count.
+        var lookAhead: TimeInterval = 0
+        /// Our Pokémon left as the header shows it (nil: not read). Counts a faint the roster couldn't place.
+        var myAlive: Int?
+        /// Each side down to its last Pokémon (a 1v1 from here). By the header's count or the roster's faints:
+        /// live 2026-11-24 a faint was missed by the roster while the header said 1 left.
+        var isLastVsLast: Bool {
+            (myAlive == 1 || myFainted.count >= 2) && opponentAlive == 1
+        }
         var myBenchHP: [Int: Double] = [:]
         /// Energy banked per Pokémon, each known by its charged moves (`EnergyTracker.energies`).
         var myEnergies: [(moves: [String], energy: Double)] = []
@@ -577,6 +615,13 @@ nonisolated struct ShadowBattler: Sendable {
         }
     }
 
+    /// The opponent's HP on the field: its bar, else — one coming back in, its bar fading in under "Go, X!" — what it
+    /// had when it last went out. Nil only for one never read: assumed full. (Live 2026-11-24 a ~30% Ho-Oh back
+    /// in was taken as full, and Reshiram threw Draco Meteor into it.)
+    private func theirHP(_ name: String?) -> Double? {
+        hp.theirs.level ?? name.flatMap { opponentLastHP[$0] }
+    }
+
     private func situation(opponentEnergy: Double?, at t: TimeInterval?) -> Situation {
         let them = opponent.active.map { opponent.pokemon[$0] }
         let ready = energy.moves.filter { energy.isReady($0.slot) }
@@ -588,9 +633,10 @@ nonisolated struct ShadowBattler: Sendable {
             opponentFastMove: them?.ranked.first?.move.name, opponentSeenMoves: them?.seenMoves ?? [],
             myName: switches.activeName, myMoves: (energy.moves.isEmpty ? energy.lastMoves : energy.moves).map(\.name),
             myShields: shields.myShields, opponentShields: shields.opponentShields,
-            myHP: hp.mine.level, opponentHP: hp.theirs.level)
+            myHP: hp.mine.level, opponentHP: theirHP(them?.name))
         s.myRoster = switches.roster
         s.myFainted = switches.fainted
+        s.myAlive = switches.myAlive
         // A benched Pokémon's HP: its bar from when it was last out; one that hasn't been out is full. (The
         // switch cards' HP reads are biased low — a full Blastoise read 0.34–0.66 — so they aren't used.)
         s.myBenchHP = Dictionary(switches.bench.compactMap { slot in
@@ -602,7 +648,7 @@ nonisolated struct ShadowBattler: Sendable {
             let estimate = opponent.estimate(for: i, at: at)
             let p = opponent.pokemon[i]
             return OpponentState(name: p.name, energy: estimate.energy, fastMove: p.ranked.first?.move.name,
-                                 seenMoves: p.seenMoves, hp: i == opponent.active ? hp.theirs.level : opponentLastHP[p.name])
+                                 seenMoves: p.seenMoves, hp: i == opponent.active ? theirHP(p.name) : opponentLastHP[p.name])
         }
         s.opponentActive = opponent.active
         s.opponentAlive = opponentAlive
@@ -623,7 +669,9 @@ nonisolated struct ShadowBattler: Sendable {
         }
         guard t - throwAdviceAt >= Self.throwAdviceInterval else { return }
         throwAdviceAt = t
-        throwAdvice = throwAdvisor(situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t))
+        var situation = situation(opponentEnergy: opponent.estimate(at: t + Self.actionLag)?.energy, at: t)
+        situation.lookAhead = Self.actionLag
+        throwAdvice = throwAdvisor(situation)
     }
 
     func decidePick(_ prompt: SwitchPrompt) -> SwitchOption? {
@@ -633,6 +681,7 @@ nonisolated struct ShadowBattler: Sendable {
     // MARK: - Input
 
     mutating func apply(_ s: BattleSnapshot, at t: TimeInterval) {
+        noteSendIn(s, at: t)
         // A label belongs to the button it sits under (a single move's button is centred).
         if let labels = s.moveEffects {
             effects = [:]
@@ -652,6 +701,22 @@ nonisolated struct ShadowBattler: Sendable {
         if let alive = s.myAlive { myAlive = alive }
         resolveOutcomes(s, at: t)
         update(at: t)
+    }
+
+    /// Before the battle: an opponent's "Go, X!" (not one of ours) starts the pre-start taps; a party screen, a
+    /// result or the battle starting ends them.
+    private mutating func noteSendIn(_ s: BattleSnapshot, at t: TimeInterval) {
+        if s.partyScreen != nil || s.result != nil || switches.inBattle { sendInAt = nil }
+        guard !switches.inBattle, s.partyScreen == nil, s.result == nil, let lines = s.screenText else { return }
+        for line in lines {
+            let text = line.text.trimmingCharacters(in: .whitespaces)
+            guard text.lowercased().hasPrefix("go,") else { continue }
+            let name = String(text.dropFirst(3)).trimmingCharacters(in: CharacterSet(charactersIn: " !."))
+            guard name.filter(\.isLetter).count >= 3,
+                  !switches.teamNames.contains(where: { Self.samePokemon($0, name) }),
+                  !switches.roster.contains(where: { $0.map { Self.samePokemon($0, name) } ?? false }) else { continue }
+            sendInAt = t
+        }
     }
 
     /// Feeds the opponent model: when fast moves run (our buttons show), their throws (a shield
@@ -697,6 +762,13 @@ nonisolated struct ShadowBattler: Sendable {
             let catalog = catalog
             opponent.mine = name
             opponent.hitShare = { them, move in catalog?.hitShare(opponent: them, fastMove: move, mine: name) }
+            opponent.hitEffect = { them, move in catalog?.effectiveness(attacker: them, fastMove: move, defender: name) }
+            let ours = myFastMoves.first { Self.samePokemon($0.key, name) }?.value
+            opponent.ourEffect = { them in ours.flatMap { catalog?.effectiveness(attacker: name, fastMove: $0, defender: them) } }
+        }
+        if let flash = s.flash {
+            if t - lastLabelAt > Self.labelGap { opponent.effectivenessLabel(superEffective: flash == .superEffective, at: t) }
+            lastLabelAt = t
         }
         if let bars = s.hpBars {
             hp.apply(bars, at: t)
@@ -785,8 +857,9 @@ nonisolated struct ShadowBattler: Sendable {
             shieldCall = nil
         }
         // A forced pick: the next Pokémon in.
-        // Every option seen while the prompt is up (the last reads, as the panel slides away, can miss one).
-        for option in switches.prompt?.options ?? [] where !lastPromptOptions.contains(where: { Self.samePokemon($0, option.name) }) {
+        // Every option seen while the prompt is up (the last reads, as the panel slides away, can miss one) — each
+        // spelling, so a misread first one ("erave er") doesn't hide the species name a pick is checked against.
+        for option in switches.prompt?.options ?? [] where !lastPromptOptions.contains(option.name) {
             lastPromptOptions.append(option.name)
         }
         if let pick = pickedAfter {

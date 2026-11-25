@@ -324,6 +324,9 @@ nonisolated struct PartyScreen: Codable, Equatable, Sendable {
     var title: String?
     /// The names read, left to right — sometimes fewer than three when OCR misses one.
     var members: [PartyMember]
+    /// Where "USE THIS PARTY" was read (fractions of the screen), when it was — the button that starts the battle.
+    var useButtonX: Double?
+    var useButtonY: Double?
 }
 
 nonisolated enum PartySelectText {
@@ -354,7 +357,8 @@ nonisolated enum PartySelectText {
                 .min { abs($0.x - member.x) < abs($1.x - member.x) }?.cp
         }
         let title = lines.first { (0.57...0.62).contains($0.y) && !$0.text.uppercased().contains("TAP TO") }?.text
-        return PartyScreen(title: title, members: members.sorted { $0.x < $1.x })
+        let use = lines.first { $0.text.uppercased().filter(\.isLetter).contains("USETHISPARTY") }
+        return PartyScreen(title: title, members: members.sorted { $0.x < $1.x }, useButtonX: use.map { $0.x ?? 0.5 }, useButtonY: use?.y)
     }
 
     /// Which party slot (0, 1, 2) each name is in: by order when all three were read, else by position.
@@ -410,6 +414,7 @@ nonisolated enum FaintedMessage {
     static func editDistance(_ a: String, _ b: String) -> Int {
         let a = Array(a), b = Array(b)
         guard !a.isEmpty else { return b.count }
+        guard !b.isEmpty else { return a.count }
         var previous = Array(0...b.count)
         for i in 1...a.count {
             var current = [i] + Array(repeating: 0, count: b.count)

@@ -38,6 +38,8 @@ final class ScreenCoachSource {
     private(set) var isRunning = false
     /// Frames saved this session (when recording).
     private(set) var recordedFrames = 0
+    /// The recording was closed when the battle ended (reading goes on).
+    private(set) var recordingSaved = false
     private(set) var errorMessage: String?
     /// The shadow battler's call right now ("Throw PSYSHOCK"); nil: fast moves.
     private(set) var shadowIntent: String?
@@ -60,6 +62,10 @@ final class ScreenCoachSource {
     private var shadow: ShadowBattler?
     private var startUptime: TimeInterval = 0
     private var writer: RecordingWriter?
+    /// When the result screen was first read this session (the recording closes `recordingTail` after).
+    private var battleEndedAt: TimeInterval?
+    /// The recording runs on this long past the result screen, so it has the result.
+    static let recordingTail: TimeInterval = 3
     private var advisor: BattleAdvisor?
     @ObservationIgnored private lazy var driver: BattleDriver = {
         let driver = BattleDriver(scanner: scanner)
@@ -105,6 +111,8 @@ final class ScreenCoachSource {
         let reader = ShadowReader(deviceHub: source == .deviceHub)
         startUptime = ProcessInfo.processInfo.systemUptime
         recordedFrames = 0
+        recordingSaved = false
+        battleEndedAt = nil
         writer = nil
         if records {
             let started = Date()
@@ -133,6 +141,14 @@ final class ScreenCoachSource {
             }
             if let estimates = shadow?.opponent.estimates(at: t - startUptime) { onOpponentEnergy?(estimates) }
             if let tracked = shadow?.tracked { onTracked?(tracked) }
+            // The battle's over: close the recording once the result has had a moment on screen.
+            if writer != nil {
+                if snapshot.result != nil, battleEndedAt == nil { battleEndedAt = t }
+                if let end = battleEndedAt, t - end >= Self.recordingTail {
+                    recordingSaved = true
+                    Task { await self.finishRecording() }
+                }
+            }
         }
         reader.onOpponent = { [weak self, weak link] reading, icons, t in
             link?.receiveLocally(.opponent(name: reading.name, cp: reading.cp, icons: icons))
@@ -143,7 +159,7 @@ final class ScreenCoachSource {
         isRunning = true
         link.receiveLocally(.hello(deviceName: source.rawValue))
 
-        let source = source, writer = writer
+        let source = source
         task = Task { [weak self] in
             guard let self else { return }
             do {
@@ -151,14 +167,15 @@ final class ScreenCoachSource {
                 if drives {
                     do { try await driver.start() } catch { errorMessage = "Couldn't take the input: \(error.localizedDescription)" }
                 }
-                if writer != nil { await startClicks() }
+                if self.writer != nil { await startClicks() }
                 // 30 fps for the minigame's bubbles (they move ~0.5 of the screen a second); the readers take every
                 // third (`ShadowReader.fullInterval`) and the recording 10 fps, as before.
                 var lastWritten = -100.0
                 for try await image in try await scanner.startFrameStream(framesPerSecond: 30) {
                     reader.submit(image)
                     let now = ProcessInfo.processInfo.systemUptime
-                    if let writer, now - lastWritten >= ShadowReader.fullInterval {
+                    // `self.writer`: it's gone once the battle-end close has run.
+                    if let writer = self.writer, now - lastWritten >= ShadowReader.fullInterval {
                         lastWritten = now
                         // The stream keeps only the newest frame, so a slow write drops frames instead of falling behind.
                         if await writer.write(image, at: ProcessInfo.processInfo.systemUptime - startUptime) { recordedFrames += 1 }
@@ -255,7 +272,9 @@ final class ScreenCoachSource {
 
     private func finishRecording() async {
         clicks.stop()
+        // Taken first, so a second call (the battle-end close, then the session's end) does nothing.
         guard let writer else { return }
+        self.writer = nil
         _ = await writer.finish(at: Date())
         if let shadow {
             try? shadow.report().write(to: writer.folder.appending(path: "shadow.txt"), atomically: true, encoding: .utf8)
@@ -264,7 +283,6 @@ final class ScreenCoachSource {
                 try? data.write(to: writer.folder.appending(path: "opponents.json"))
             }
         }
-        self.writer = nil
     }
 
     private func publish() {

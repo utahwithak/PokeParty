@@ -22,10 +22,15 @@ nonisolated struct OpponentCatalog: Sendable {
         var hp: Double
         /// Fast-move usage in the rankings (nil: not ranked).
         var usage: [String: Double]?
+        /// The rankings' recommended fast move (their moveset's first).
+        var recommended: String?
     }
 
     private let entries: [String: Entry]
     private let ranked: Set<String>
+    /// Evolution family by species id. The game master leaves some evolved forms without one (Gastrodon): those
+    /// take the family of the species that lists them as an evolution (Shellos').
+    private let families: [String: String]
     private let moves: [String: Move]
 
     init(pokemon: [Pokemon], moves: [Move], rankings: [RankingEntry], cpCap: Int) {
@@ -43,9 +48,17 @@ nonisolated struct OpponentCatalog: Sendable {
                 stats = s
             } else { continue }
             let usage = rank?.moves.map { Dictionary($0.fastMoves.map { ($0.moveId, $0.uses ?? 0) }, uniquingKeysWith: { a, _ in a }) }
-            entries[key] = Entry(pokemon: p, atk: stats.atk, def: stats.def, hp: stats.hp, usage: usage)
+            entries[key] = Entry(pokemon: p, atk: stats.atk, def: stats.def, hp: stats.hp, usage: usage,
+                                 recommended: rank?.moveset.first)
         }
         self.entries = entries
+        var families: [String: String] = [:]
+        for p in pokemon { if let id = p.family?.id { families[p.speciesId] = id } }
+        for p in pokemon {
+            guard let id = p.family?.id else { continue }
+            for evolution in p.family?.evolutions ?? [] where families[evolution] == nil { families[evolution] = id }
+        }
+        self.families = families
         ranked = Set(entries.filter { $0.value.usage != nil }.map(\.key))
         self.moves = Dictionary(moves.map { ($0.moveId, $0) }, uniquingKeysWith: { a, _ in a })
     }
@@ -61,7 +74,7 @@ nonisolated struct OpponentCatalog: Sendable {
     }
 
     static func key(_ name: String) -> String {
-        name.lowercased().filter { $0.isLetter && $0.isASCII }
+        SwitchTracker.latinLookalikes(name).lowercased().filter { $0.isLetter && $0.isASCII }
     }
 
     /// The species an opponent's name (as read) is: exact, else the closest within the tracker's tolerance,
@@ -89,6 +102,9 @@ nonisolated struct OpponentCatalog: Sendable {
             .flatMap { entries[$0] }
     }
 
+    /// The prior share of the rankings' recommended fast move (see `species`).
+    static let recommendedPrior = 0.8
+
     func species(_ name: String) -> OpponentTracker.Species? {
         guard let e = entry(opponent: name) else { return nil }
         let fast = e.pokemon.fastMoves.compactMap { moves[$0] }
@@ -96,7 +112,15 @@ nonisolated struct OpponentCatalog: Sendable {
         let total = uses.reduce(0, +)
         // Unranked, or a move the rankings never use: a small share, so evidence can still pick it.
         let floor = 0.02
-        let priors = uses.map { total > 0 ? max($0 / total, floor) : 1 / Double(max(fast.count, 1)) }
+        var priors = uses.map { total > 0 ? max($0 / total, floor) : 1 / Double(max(fast.count, 1)) }
+        // The recommended move takes `recommendedPrior`; the rest share what's left by usage. Usage splits
+        // close moves near even (Quagsire's Mud Shot 58% / Water Gun 42%) though most players run the
+        // recommended one, and timing evidence is weak, so an even prior let noise pick the wrong move.
+        if let recommended = e.recommended, let i = fast.firstIndex(where: { $0.moveId == recommended }), fast.count > 1 {
+            let others = priors.indices.filter { $0 != i }.map { priors[$0] }.reduce(0, +)
+            priors = priors.indices.map { $0 == i ? Self.recommendedPrior
+                                         : (others > 0 ? priors[$0] / others : 0) * (1 - Self.recommendedPrior) }
+        }
         let sum = priors.reduce(0, +)
         let charged = (e.pokemon.chargedMoves + (e.pokemon.extraChargedMoves ?? [])).compactMap { moves[$0] }
         return OpponentTracker.Species(
@@ -106,6 +130,20 @@ nonisolated struct OpponentCatalog: Sendable {
                                          energyGain: move.energyGain, prior: prior / sum)
             },
             chargedCosts: Dictionary(charged.map { (EnergyTracker.key($0.name), $0.energy) }, uniquingKeysWith: { a, _ in a }))
+    }
+
+    /// The type effectiveness of `attacker`'s fast move `fastMove` (by name) on `defender` — names as the screen
+    /// shows them, either side.
+    func effectiveness(attacker: String, fastMove: String, defender: String) -> Double? {
+        guard let a = entry(opponent: attacker), let d = entry(mine: defender),
+              let move = a.pokemon.fastMoves.compactMap({ moves[$0] }).first(where: { $0.name == fastMove }) else { return nil }
+        return TypeChart.effectiveness(moveType: move.type, targetTypes: d.pokemon.types)
+    }
+
+    /// The evolution family of the species a name (as read) is — "Togetic335" is Togepi's, as Togekiss is; nil
+    /// when the name is no species ("Lappy", "ML 2").
+    func family(_ name: String) -> String? {
+        entry(opponent: name).map { families[$0.pokemon.speciesId] ?? $0.pokemon.speciesId }
     }
 
     /// The share of our Pokémon's HP one hit of `fastMove` by `opponent` takes. Same formula as

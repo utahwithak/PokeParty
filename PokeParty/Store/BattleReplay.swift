@@ -406,6 +406,18 @@ nonisolated enum BattleReplay {
             text += "\n  drops \(key): \(drops.count), median \(String(format: "%.3f", amounts[amounts.count / 2])) ["
                 + amounts.prefix(14).map { String(format: "%.3f", $0) }.joined(separator: " ") + "] vs " + shares.joined(separator: ", ")
         }
+        // Effectiveness labels at the drops the candidates disagreed on: each candidate's expected label, and
+        // what was read (— none, ? unknown).
+        var labelGroups: [String: [String: Int]] = [:], labelOrder: [String] = []
+        for check in model.labelChecks {
+            let names = model.pokemon.first { $0.name == check.pokemon }?.candidates.map(\.move.name) ?? []
+            let key = "\(check.pokemon) [" + zip(names, check.expected).map { "\($0) \($1)" }.joined(separator: ", ") + "]"
+            if labelGroups[key] == nil { labelOrder.append(key) }
+            labelGroups[key, default: [:]][check.seen, default: 0] += 1
+        }
+        for key in labelOrder {
+            text += "\n  labels \(key): seen " + (labelGroups[key] ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key)×\($0.value)" }.joined(separator: " ")
+        }
         // The fast-move phase: each drop's (time since resume) mod the believed move's duration, in tenths.
         for duration in Set(model.dropPhases.map(\.duration)).sorted() where duration >= 1 {
             let phases = model.dropPhases.filter { $0.duration == duration }.map { $0.sinceResume.truncatingRemainder(dividingBy: duration) / duration }

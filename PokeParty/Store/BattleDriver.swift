@@ -18,6 +18,9 @@
 //                 and starts again once it's gone — ours follows theirs
 //    shields      the shield icon / NOT NOW
 //    switches     the forced prompt's option; a bench card for a voluntary one
+//    the party    on the party-select screen: checks the party shown is the HUD's
+//                 team (in order), swipes the carousel to find it if not, and
+//                 taps "USE THIS PARTY" to start the battle (`stepParty`)
 //  Each tap is also handed to the shadow battler as a click, so its trackers
 //  know what was done (a throw, a shield) without waiting for the screen.
 //
@@ -84,6 +87,10 @@ final class BattleDriver {
     private var promptSeenAt: TimeInterval = -100
     /// When "Get Ready!" was read for the pending throw (our minigame is starting).
     private var getReadyAt: TimeInterval?
+    /// The frame queue's watch for "Get Ready!" (`ShadowReader.watchGetReady`): the uptime it was first seen.
+    private let getReadySeen = Stamp()
+    /// The banner's uptime for the stroke about to start (its clock runs from the banner), when the watch saw it.
+    private var getReadyUptime: TimeInterval?
     /// The stroke starts this long after "Get Ready!" (the bubbles follow it), or after `minigameFallback` with no banner read.
     static let getReadyLead: TimeInterval = 0.4
     static let minigameFallback: TimeInterval = 1.8
@@ -93,6 +100,33 @@ final class BattleDriver {
     /// Who was out when the pending throw was tapped (party slot): if that changes (a faint, the last one sent in),
     /// it's gone. The tracker's slot, not the header's name — OCR slips ("apras") would drop a throw that's coming.
     private var pendingActive: Int?
+    /// How many of ours had fainted when the pending throw was tapped.
+    private var pendingFainted = 0
+
+    // MARK: Party select state (`stepParty`)
+
+    /// Reads of one party alike before it's trusted (the carousel settles; OCR misses a name now and then).
+    static let partyReads = 2
+    /// After a swipe, the carousel's slide before the next read counts.
+    static let swipeSettle: TimeInterval = 1.2
+    /// "USE THIS PARTY" is tapped again if the party screen is still up this long after (at most `partyUseTries`).
+    static let partyUseRetry: TimeInterval = 4
+    static let partyUseTries = 3
+    /// Swipes before giving up (both ends of the carousel reached, or this many).
+    static let maxPartySwipes = 16
+
+    /// The party being read: its title, names, and how many reads in a row agreed.
+    private var partyRead: (title: String, names: [String], count: Int)?
+    /// The title shown before the last swipe: the same one after it means the carousel's end.
+    private var titleBeforeSwipe: String?
+    /// Swiping toward later parties (finger right to left) or back.
+    private var swipingForward = true
+    private var partySwipes = 0
+    private var partyUsedAt: TimeInterval?
+    private var partyUses = 0
+    private var partyWaitUntil: TimeInterval = -100
+    /// Parties seen that hold the team in another order (named when giving up).
+    private var wrongOrderParties: [String] = []
 
     init(scanner: ScreenScanner) {
         self.scanner = scanner
@@ -129,6 +163,12 @@ final class BattleDriver {
     /// Called with each snapshot after the shadow battler has seen it. `t` is the shadow battler's clock.
     func step(_ shadow: inout ShadowBattler, snapshot: BattleSnapshot, reader: ShadowReader, at t: TimeInterval) {
         guard isDriving else { return }
+        if let party = snapshot.partyScreen {
+            let catalog = shadow.catalog
+            stepParty(party, team: shadow.switches.teamNames, family: catalog.map { c in { c.family($0) } }, reader: reader, at: t)
+            return
+        }
+        if shadow.switches.inBattle, partyUses + partySwipes > 0 { resetParty() }
         // The minigame's end: the rating has topped out, or our move went off. (Their "… used …" banner after a
         // lost CMP tie isn't ours: the name before " used " must be our Pokémon's.)
         if let lines = snapshot.screenText, lines.contains(where: { line in
@@ -151,11 +191,15 @@ final class BattleDriver {
         }
         if let pending = pendingCharge, t - pending.t > Self.pendingLimit {
             pendingCharge = nil
-        } else if pendingCharge != nil, let was = pendingActive, let now = shadow.switches.active, was != now {
-            // Ours fainted to their move before ours went (or the tap missed and a switch went): nothing to swipe for.
+        } else if pendingCharge != nil, (pendingActive.map { was in shadow.switches.active.map { $0 != was } ?? false } ?? false)
+                    || shadow.switches.prompt != nil || shadow.switches.fainted.count > pendingFainted {
+            // Ours fainted before ours went (their move, or the fast move that landed first) — the pick-a-Pokémon
+            // prompt or a faint shows it before anyone new is out — or the tap missed and a switch went: nothing to
+            // swipe for. (Live 2026-11-24 the fallback stroke circled over the pick prompt for 8.5 s, twice, and
+            // the bot, busy stroking, never picked.)
             pendingCharge = nil
             minigameOver.set()
-            lastAction = "Throw lost (\(shadow.switches.roster[was] ?? "ours") went out)"
+            lastAction = "Throw lost (\(pendingActive.flatMap { shadow.switches.roster[$0] } ?? "ours") went out)"
             onChange?()
         } else if let pending = pendingCharge, !shadow.energy.moves.isEmpty, t - max(pending.t, promptSeenAt) > Self.throwCheck {
             // The buttons never went, or came back once their move was over: the tap didn't throw (a tap as they
@@ -173,32 +217,51 @@ final class BattleDriver {
         // Our minigame starts when "Get Ready!" shows — not on a timer after the tap: if they won the tie their move
         // comes first (the prompt), and if the tap didn't take nothing comes. Without the banner read, 2.5 s after the
         // tap (or after their prompt went) with the buttons gone and no prompt up.
-        if pendingCharge != nil, let lines = snapshot.screenText,
-           lines.contains(where: { $0.text.uppercased().filter(\.isLetter).hasPrefix("GETREADY") }) {
+        // The frame queue's banner watch runs while a throw waits for its minigame; it sees the banner on the frame
+        // it shows, where the background OCR (`screenText`) can be 2 s late.
+        let watching = pendingCharge != nil && !stroking
+        if watching {
+            let seen = getReadySeen
+            reader.watchGetReady { seen.setIfEmpty($0) }
+        } else {
+            reader.watchGetReady(nil)
+            getReadySeen.clear()
+        }
+        if watching, let uptime = getReadySeen.value {
+            let at = t - (ProcessInfo.processInfo.systemUptime - uptime)
+            if getReadyAt.map({ at < $0 }) ?? true { getReadyAt = at; getReadyUptime = uptime }
+        }
+        if pendingCharge != nil, getReadyAt == nil, let lines = snapshot.screenText,
+           lines.contains(where: { GetReadyReader.isGetReady($0.text) }) {
             getReadyAt = t
+            getReadyUptime = nil
         }
         if let pending = pendingCharge, !busy, !stroking, shadow.shields.prompt == nil, snapshot.shieldPrompt == nil,
            shadow.energy.moves.isEmpty {
             let since = max(pending.t, promptSeenAt)
             if let ready = getReadyAt, ready > since - 0.1, t - ready >= Self.getReadyLead {
                 getReadyAt = nil
-                runStroke(reader: reader, move: pending.move, fromTap: promptSeenAt < pending.t)
+                getReadySeen.clear()
+                runStroke(reader: reader, move: pending.move, fromTap: promptSeenAt < pending.t, readyUptime: getReadyUptime)
                 return
             }
             let fallback = promptSeenAt < pending.t ? Self.minigameFallback : Self.minigameFallbackAfterTheirs
             if getReadyAt == nil, t - since >= fallback {
-                runStroke(reader: reader, move: pending.move, fromTap: promptSeenAt < pending.t)
+                runStroke(reader: reader, move: pending.move, fromTap: promptSeenAt < pending.t, readyUptime: nil)
                 return
             }
         }
         // Waiting for our minigame: no taps (only a shield answer, if their move came first).
         if pendingCharge != nil, !stroking, shadow.shields.prompt == nil, snapshot.shieldPrompt == nil,
            shadow.switches.prompt == nil { return }
-        guard !busy, let action = shadow.plannedAction(at: t) else { return }
-        if case .switchTo = action, shadow.energy.moves.isEmpty {
+        guard !busy, var action = shadow.plannedAction(at: t) else { return }
+        if case .switchTo = action {
             // A switch card only answers while the battle is live (the move buttons showing): not in a minigame,
             // a charged move's animation or their shield prompt, when the bot's taps were lost.
-            return
+            if shadow.energy.moves.isEmpty { return }
+            // The same card again too soon (the swap isn't read yet): fast moves meanwhile, not nothing — live
+            // 2026-11-24 the repeat guard held every tap for 3 s after a swap.
+            if let done = lastDone, done.action.key == action.key, t - done.t < Self.guardTime(for: action) { action = .fastMove }
         }
         if action == .fastMove {
             // No taps while a throw's minigame is still to come or under way: only the stroke touches the screen.
@@ -221,7 +284,7 @@ final class BattleDriver {
         if case .shield = action {} else { shadow.click(x: action.target.x, y: action.target.y, at: t) }
         if action != .fastMove { lastAction = Self.describe(action); onChange?() }
         busy = true
-        let scanner = scanner, activeSlot = shadow.switches.active
+        let scanner = scanner, activeSlot = shadow.switches.active, faintedCount = shadow.switches.fainted.count
         Task { [weak self] in
             do {
                 _ = try await scanner.tapInSession(x: point.x, y: point.y)
@@ -234,6 +297,7 @@ final class BattleDriver {
                 // The stroke waits for "Get Ready!" (see `step`).
                 pendingCharge = (move, t)
                 pendingActive = activeSlot
+                pendingFainted = faintedCount
                 undercharging = under
                 getReadyAt = nil
             }
@@ -244,11 +308,11 @@ final class BattleDriver {
     /// gesture for the move's type (`MinigameGestures`, replayed from the button tap — or from its first stroke
     /// when resuming after their move), then the circle for whatever time is left; the circle alone for a type
     /// with no recording.
-    private func runStroke(reader: ShadowReader, move: String, fromTap: Bool) {
+    private func runStroke(reader: ShadowReader, move: String, fromTap: Bool, readyUptime: TimeInterval?) {
         busy = true
         stroking = true
         minigameOver.reset()
-        let scanner = scanner, flag = minigameOver
+        let scanner = scanner, flag = minigameOver, promptBefore = promptSeenAt
         let gesture = moveTypes[EnergyTracker.key(move)].flatMap { MinigameGestures.shared[$0] }
             .map { points -> [ScreenScanner.GesturePoint] in
                 // Resuming: start at its first stroke, not after the human's wait for "Get Ready!".
@@ -268,7 +332,23 @@ final class BattleDriver {
         let chase = ellipse?.chase ?? true
         let path = (gesture ?? []).filter(\.down)
         let useGesture = Self.followGestures
+        let timed = ellipse.flatMap { Self.timedPath(reader: reader, $0) }
+        // A timed path's clock runs from the banner: when the watch saw it, else as if it showed `getReadyLead` ago.
+        let started = ProcessInfo.processInfo.systemUptime, maxShift = Self.syncShift
+        let lead = readyUptime.map { max(0, started - $0) } ?? Self.getReadyLead
         let base: @Sendable (Double) -> CGPoint = { elapsed in
+            // A timed path (normal's W): where the bubbles show at this moment, clocked from "Get Ready!" and moved
+            // to the first bubble seen at its sync point.
+            if let timed {
+                var dt = elapsed + lead
+                if let sync = timed.sync {
+                    let earliest = started + sync.t - maxShift - lead
+                    let seen = tracker.firstSeen(near: sync.point, within: sync.radius, after: earliest).map { $0 - started + lead }
+                    // Not seen yet: hold the timeline at the sync point until it's late.
+                    dt = seen.map { dt - min(max($0 - sync.t, -maxShift), maxShift) } ?? min(dt, sync.t + maxShift)
+                }
+                return BattleDriver.position(on: timed.keys, at: dt)
+            }
             // The circle — it reached EXCELLENT on all 10 throws of the first two driven battles (water included);
             // the recorded gesture instead only with `followGestures` (it missed bubbles on water).
             if useGesture, let last = path.last, elapsed <= last.t, let p = path.last(where: { $0.t <= elapsed }) ?? path.first {
@@ -280,8 +360,10 @@ final class BattleDriver {
         Task { [weak self] in
             do {
                 if !flag.isSet {
+                    // The tracker sees the cursor either way (its log goes in the recording), but only steers a chase.
                     try await scanner.steerInSession(maxDuration: Self.minigameLimit, base: base,
-                                                     target: { chase ? tracker.target(near: $0) : nil }, shouldStop: { flag.isSet })
+                                                     target: { cursor in let t = tracker.target(near: cursor); return chase ? t : nil },
+                                                     shouldStop: { flag.isSet })
                 }
             } catch {
                 self?.stop(reason: "input failed: \(error.localizedDescription)")
@@ -290,6 +372,10 @@ final class BattleDriver {
             self?.onStrokeLog?(tracker.drainLog(move: move))
             self?.stroking = false
             self?.busy = false
+            // One stroke per throw, unless their shield prompt cut in (a lost CMP tie: ours resumes after theirs).
+            // Run to its limit or stopped by the end of the minigame, it's done — not started again on whatever
+            // screen comes next.
+            if let self, self.promptSeenAt == promptBefore { self.pendingCharge = nil }
         }
     }
 
@@ -310,6 +396,13 @@ final class BattleDriver {
     /// the finger still.
     private static func strokePath(reader: ShadowReader, around ellipse: MinigameGestures.Ellipse? = nil) -> [CGPoint] {
         let e = ellipse ?? MinigameGestures.Ellipse(x: 0.48, y: 0.62, rx: 0.15, ry: 0.12)
+        if let path = e.path {
+            // Out along the path and back, evenly spaced by real distance (a screen height is ~2.17 widths).
+            let pass = resample(path, count: e.lapPoints)
+            return (pass + pass.reversed().dropFirst().dropLast()).compactMap { p in
+                reader.windowPoint(screenX: p.x, y: p.y).map { CGPoint(x: $0.x, y: $0.y) }
+            }
+        }
         return (0..<e.lapPoints).compactMap { i in
             // Screen y points down, so a rising angle runs clockwise on screen.
             let angle = Double(i) / Double(e.lapPoints) * 2 * .pi * (e.clockwise ? 1 : -1)
@@ -317,6 +410,152 @@ final class BattleDriver {
                 .map { CGPoint(x: $0.x, y: $0.y) }
         }
     }
+
+    /// A timed path's sync may move its clock this far either way (normal's first bubbles showed 1.25–2.0 s after
+    /// "Get Ready!" over 12 minigames).
+    static let syncShift: TimeInterval = 0.5
+
+    /// A type's timed path (`MinigameGestures.Ellipse.timed`) in window fractions, with its sync point and a
+    /// radius around it in window units.
+    private static func timedPath(reader: ShadowReader, _ e: MinigameGestures.Ellipse)
+        -> (keys: [(t: Double, point: CGPoint)], sync: (point: CGPoint, radius: Double, t: Double)?)? {
+        guard let timed = e.timed else { return nil }
+        let keys = timed.compactMap { k in reader.windowPoint(screenX: k.x, y: k.y).map { (t: k.t, point: CGPoint(x: $0.x, y: $0.y)) } }
+        guard keys.count >= 2 else { return nil }
+        let sync = e.sync.flatMap { s -> (point: CGPoint, radius: Double, t: Double)? in
+            guard let p = reader.windowPoint(screenX: s.x, y: s.y), let q = reader.windowPoint(screenX: s.x + s.radius, y: s.y) else { return nil }
+            return (CGPoint(x: p.x, y: p.y), abs(q.x - p.x), s.t)
+        }
+        return (keys, sync)
+    }
+
+    /// Linear between the keys around `t` (the first before them, the last after).
+    nonisolated private static func position(on keys: [(t: Double, point: CGPoint)], at t: Double) -> CGPoint {
+        guard let next = keys.firstIndex(where: { $0.t > t }) else { return keys[keys.count - 1].point }
+        guard next > 0 else { return keys[0].point }
+        let a = keys[next - 1], b = keys[next]
+        let f = (t - a.t) / max(b.t - a.t, 0.001)
+        return CGPoint(x: a.point.x + (b.point.x - a.point.x) * f, y: a.point.y + (b.point.y - a.point.y) * f)
+    }
+
+    /// `count` points along a polyline (screen fractions), equally spaced in real units, both ends included.
+    private static func resample(_ path: [SIMD2<Double>], count: Int) -> [SIMD2<Double>] {
+        let aspect = SIMD2(1, 2.17)
+        let lengths = zip(path, path.dropFirst()).map { let d = ($1 - $0) * aspect; return (d * d).sum().squareRoot() }
+        let total = lengths.reduce(0, +)
+        guard total > 0, count >= 2 else { return path }
+        return (0..<count).map { i in
+            var along = total * Double(i) / Double(count - 1)
+            for (j, length) in lengths.enumerated() {
+                if along <= length || j == lengths.count - 1 {
+                    return path[j] + (path[j + 1] - path[j]) * min(1, length > 0 ? along / length : 0)
+                }
+                along -= length
+            }
+            return path[path.count - 1]
+        }
+    }
+
+    /// The party-select screen: the party shown is checked against the HUD's team (`SwitchTracker.partyMatch`);
+    /// ours is started with "USE THIS PARTY", anything else is swiped past to find it.
+    private func stepParty(_ screen: PartyScreen, team: [String], family: ((String) -> String?)?, reader: ShadowReader,
+                           at t: TimeInterval) {
+        guard !busy, t >= partyWaitUntil else { return }
+        guard team.count == 3 else { stop(reason: "no team in the HUD to check the party against"); return }
+        let names = screen.members.map(\.name)
+        guard names.count == 3, let title = screen.title else { return }
+        if let read = partyRead, read.title == title, zip(read.names, names).allSatisfy({ ShadowBattler.samePokemon($0, $1) }) {
+            partyRead?.count += 1
+        } else {
+            partyRead = (title, names, 1)
+        }
+        guard let read = partyRead, read.count >= Self.partyReads else { return }
+
+        switch SwitchTracker.partyMatch(names, team: team, family: family) {
+        case .matches:
+            if let used = partyUsedAt, t - used < Self.partyUseRetry { return }
+            guard partyUses < Self.partyUseTries else {
+                stop(reason: "\"Use this party\" didn't start a battle")
+                return
+            }
+            let x = screen.useButtonX ?? 0.5, y = screen.useButtonY ?? Self.useButtonY
+            guard let point = reader.windowPoint(screenX: x, y: y) else { return }
+            partyUsedAt = t
+            partyUses += 1
+            lastAction = "Using party \(title) (\(names.joined(separator: ", ")))"
+            onChange?()
+            tap(point)
+        case let match:
+            if match == .wrongOrder, !wrongOrderParties.contains(title) { wrongOrderParties.append(title) }
+            if titleBeforeSwipe == title {
+                // The carousel didn't move: an end. Back the other way once, then there's nowhere left to look.
+                guard swipingForward else { giveUpOnParty(); return }
+                swipingForward = false
+            }
+            guard partySwipes < Self.maxPartySwipes else { giveUpOnParty(); return }
+            titleBeforeSwipe = title
+            partySwipes += 1
+            partyRead = nil
+            partyWaitUntil = t + Self.swipeSettle
+            lastAction = "Party \(title) isn't the team — looking for it"
+            onChange?()
+            swipeParty(reader: reader, forward: swipingForward)
+        }
+    }
+
+    /// Where "USE THIS PARTY" sits when its text wasn't read (fractions of the screen; measured 2026-11-20).
+    static let useButtonY = 0.872
+
+    private func giveUpOnParty() {
+        let order = wrongOrderParties.isEmpty ? ""
+            : " (\(wrongOrderParties.joined(separator: ", ")) has it in another order — the lead must come first)"
+        stop(reason: "no party on the phone matches the team\(order)")
+    }
+
+    private func resetParty() {
+        partyRead = nil
+        titleBeforeSwipe = nil
+        swipingForward = true
+        partySwipes = 0
+        partyUsedAt = nil
+        partyUses = 0
+        partyWaitUntil = -100
+        wrongOrderParties = []
+    }
+
+    private func tap(_ point: (x: Double, y: Double)) {
+        busy = true
+        let scanner = scanner
+        Task { [weak self] in
+            do {
+                _ = try await scanner.tapInSession(x: point.x, y: point.y)
+            } catch {
+                self?.stop(reason: "input failed: \(error.localizedDescription)")
+            }
+            self?.busy = false
+        }
+    }
+
+    /// One party along the carousel: a held drag across the middle of the party (a pan, not a fling, so it
+    /// moves one party). Forward = finger right to left.
+    private func swipeParty(reader: ShadowReader, forward: Bool) {
+        guard let a = reader.windowPoint(screenX: forward ? 0.8 : 0.2, y: Self.swipeY),
+              let b = reader.windowPoint(screenX: forward ? 0.2 : 0.8, y: Self.swipeY) else { return }
+        busy = true
+        let start = CGPoint(x: a.x, y: a.y), end = CGPoint(x: b.x, y: b.y), scanner = scanner
+        Task { [weak self] in
+            do {
+                try await scanner.steerInSession(maxDuration: .milliseconds(700), maxStep: 0.03,
+                                                 base: { $0 < 0.05 ? start : end }, target: { _ in nil }, shouldStop: { false })
+            } catch {
+                self?.stop(reason: "input failed: \(error.localizedDescription)")
+            }
+            self?.busy = false
+        }
+    }
+
+    /// The swipe's height: across the portraits (names at ~0.80, CPs at ~0.69).
+    static let swipeY = 0.74
 
     private static func describe(_ action: ShadowBattler.Action) -> String {
         switch action {
@@ -349,6 +588,16 @@ nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lo
     /// Recent frames' detections (all, for the static test; moving ones, for motion), newest last.
     private var frames: [(all: [CGPoint], moving: [CGPoint], t: TimeInterval)] = []
     private var targets: [(point: CGPoint, t: TimeInterval)] = []
+    /// Every detection's first sighting (uptime), for a timed path's sync (`firstSeen`).
+    private var sightings: [(point: CGPoint, t: TimeInterval)] = []
+
+    /// When a new detection was first seen within `radius` of `point` (window fractions, x units) at or after
+    /// `after` (uptime: the first frames, the finger's ring touching down among them, all read as new); nil: not yet.
+    func firstSeen(near point: CGPoint, within radius: Double, after: TimeInterval) -> TimeInterval? {
+        lock.withLock {
+            sightings.first { $0.t >= after && hypot($0.point.x - point.x, $0.point.y - point.y) < radius }?.t
+        }
+    }
 
     func update(_ points: [CGPoint], at t: TimeInterval) {
         lock.withLock {
@@ -365,6 +614,11 @@ nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lo
                       hypot(q.x - p.x, q.y - p.y) < 1.5 * (t - back.t) else { return (p, t) }
                 let k = Self.lead / (t - back.t)
                 return (CGPoint(x: p.x + (p.x - q.x) * k, y: p.y + (p.y - q.y) * k), t)
+            }
+            // New detections only: the finger's own ring sits still where it waits, so it turns static.
+            let now = ProcessInfo.processInfo.systemUptime
+            for p in moving where !sightings.contains(where: { hypot($0.point.x - p.x, $0.point.y - p.y) < 0.005 }) {
+                sightings.append((p, now))
             }
             frames.append((points, moving, t))
             frames.removeAll { t - $0.t > 0.5 }
@@ -437,11 +691,19 @@ nonisolated enum MinigameGestures {
     /// 1.2 × their spread, or fitted to the bubbles seen (electric). `lapPoints`: one lap's points, 16 ms apart
     /// (fewer = faster; 24 ≈ 0.38 s a lap). `clockwise` on screen (fairy's ring runs counterclockwise); `chase`:
     /// steer toward the bubbles seen, off by the user's word for fire (hold still in the middle) and fairy.
+    /// `path`: a polyline traced back and forth instead of the ellipse (normal's bubbles come in a W), `lapPoints`
+    /// then being one pass end to end.
     struct Ellipse: Sendable {
         var x: Double; var y: Double; var rx: Double; var ry: Double
         var lapPoints = 24
         var clockwise = true
         var chase = true
+        var path: [SIMD2<Double>]?
+        /// `timed`: where to be when (seconds since "Get Ready!", screen fractions), straight between keys — for a
+        /// type whose bubbles show in a set order (normal's W); `sync`: the clock moves to the first bubble seen
+        /// within `radius` (screen widths) of the point, expected at `t`.
+        var timed: [(t: Double, x: Double, y: Double)]?
+        var sync: (x: Double, y: Double, radius: Double, t: Double)?
     }
 
     /// The resource, read once by each table below (the parsed JSON isn't Sendable, so it isn't kept).
@@ -457,11 +719,30 @@ nonisolated enum MinigameGestures {
     }
 
     static let ellipses: [String: Ellipse] = load().compactMapValues { entry in
-        (entry["ellipse"] as? [Double]).flatMap { e in
+        let chase = entry["chase"] as? Bool ?? true
+        if let keys = (entry["timed"] as? [[Double]])?.compactMap({ $0.count == 3 ? (t: $0[0], x: $0[1], y: $0[2]) : nil }), keys.count >= 2 {
+            var e = Ellipse(x: 0, y: 0, rx: 0, ry: 0, chase: chase)
+            e.timed = keys
+            e.sync = (entry["sync"] as? [Double]).flatMap { $0.count == 4 ? (x: $0[0], y: $0[1], radius: $0[2], t: $0[3]) : nil }
+            return e
+        }
+        if let path = (entry["path"] as? [[Double]])?.compactMap({ $0.count == 2 ? SIMD2($0[0], $0[1]) : nil }), path.count >= 2 {
+            return Ellipse(x: 0, y: 0, rx: 0, ry: 0, lapPoints: max(8, entry["pathPoints"] as? Int ?? 40), chase: chase, path: path)
+        }
+        return (entry["ellipse"] as? [Double]).flatMap { e in
             e.count >= 4 ? Ellipse(x: e[0], y: e[1], rx: e[2], ry: e[3], lapPoints: e.count > 4 ? max(8, Int(e[4])) : 24,
-                                   clockwise: entry["direction"] as? String != "ccw", chase: entry["chase"] as? Bool ?? true) : nil
+                                   clockwise: entry["direction"] as? String != "ccw", chase: chase) : nil
         }
     }
+}
+
+/// A time stamp set from the reader's queue and read on the main actor.
+nonisolated private final class Stamp: @unchecked Sendable {   // guarded by `lock`
+    private let lock = NSLock()
+    private var stamp: TimeInterval?
+    var value: TimeInterval? { lock.withLock { stamp } }
+    func setIfEmpty(_ t: TimeInterval) { lock.withLock { if stamp == nil { stamp = t } } }
+    func clear() { lock.withLock { stamp = nil } }
 }
 
 /// A flag the charge-up stroke polls from another task.

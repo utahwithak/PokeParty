@@ -9,8 +9,7 @@
 import SwiftUI
 
 /// The set tracker. (The battle log, the sim review and "This team so far" are
-/// `BattleLogSection`, `BattleReviewSection` and `BattleInsightsSection`, lower
-/// down the screen, under the Pokémon.)
+/// in the Battle Log tool, `BattleLogTool`.)
 struct BattleHistorySection: View {
     let coach: BattleCoachModel
     let store: RankingsStore
@@ -29,55 +28,6 @@ struct BattleHistorySection: View {
         VStack(alignment: .leading, spacing: 14) {
             SetTrackerPanel(coach: coach, store: store, selectedId: $selectedId, shownId: shown?.id,
                             onNewGame: onNewGame, onNewSet: onNewSet)
-        }
-    }
-}
-
-/// How the sim's calls compare with your results over every game with this
-/// team, kept under the sim review.
-struct BattleInsightsSection: View {
-    let coach: BattleCoachModel
-    let store: RankingsStore
-    let team: [TeamMember]
-
-    var body: some View {
-        BattleInsightsPanel(history: coach.history, team: team, store: store)
-    }
-}
-
-/// The sim's review of the game shown above, kept under the battle log.
-struct BattleReviewSection: View {
-    let coach: BattleCoachModel
-    let store: RankingsStore
-    let team: [TeamMember]
-    let selectedId: UUID?
-
-    var body: some View {
-        if let battle = coach.history.displayed(selectedId: selectedId) {
-            BattleReviewPanel(coach: coach, store: store, battle: battle, team: team)
-        }
-    }
-}
-
-/// The log of the game shown above, kept below the Pokémon: it's reference
-/// material and only grows, so it scrolls within a fixed height.
-struct BattleLogSection: View {
-    let coach: BattleCoachModel
-    let store: RankingsStore
-    let selectedId: UUID?
-
-    var body: some View {
-        if let battle = coach.history.displayed(selectedId: selectedId) {
-            BattleLogPanel(coach: coach, store: store, battle: battle)
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Battle log").font(.headline)
-                Text("Press New game to start the next game. Earlier games are in the set above.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
         }
     }
 }

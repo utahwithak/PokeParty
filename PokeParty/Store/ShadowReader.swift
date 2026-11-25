@@ -55,10 +55,11 @@ nonisolated final class ShadowReader: @unchecked Sendable {
         busy = true
         lock.unlock()
         let now = ProcessInfo.processInfo.systemUptime
-        let sink = lock.withLock { bubbleSink }
-        // The readers want ~10 fps; faster frames (the stream runs at 30 for the minigame) only feed the bubbles.
+        let sink = lock.withLock { bubbleSink }, readySink = lock.withLock { getReadySink }
+        // The readers want ~10 fps; faster frames (the stream runs at 30 for the minigame) only feed the bubbles
+        // and the "Get Ready!" watch.
         let full = now - lock.withLock({ lastFull }) >= Self.fullInterval
-        guard full || sink != nil else { lock.withLock { busy = false }; return }
+        guard full || sink != nil || readySink != nil else { lock.withLock { busy = false }; return }
         if full { lock.withLock { lastFull = now } }
         queue.async { [self, frame = image] in
             defer { lock.withLock { busy = false } }
@@ -69,6 +70,8 @@ nonisolated final class ShadowReader: @unchecked Sendable {
             if full { reader.process(buffer, now: now) }
             // During the charge-up minigame: the bubbles, on every frame, for the driver's stroke to steer at.
             if let sink { sink(BubbleReader.read(buffer), now) }
+            // While a throw waits for its minigame: the banner, on every frame (~9 ms).
+            if let readySink, getReady.read(buffer) { readySink(now) }
         }
     }
 
@@ -82,6 +85,16 @@ nonisolated final class ShadowReader: @unchecked Sendable {
 
     func readBubbles(_ sink: (@Sendable ([Bubble], TimeInterval) -> Void)?) {
         lock.withLock { bubbleSink = sink }
+    }
+
+    /// Called on the reader's queue with the uptime of each frame showing "Get Ready!" while set (`GetReadyReader`:
+    /// the background OCR reads it up to 2 s late); nil: not watched.
+    private var getReadySink: (@Sendable (TimeInterval) -> Void)?
+    /// Used on `queue` only.
+    private let getReady = GetReadyReader()
+
+    func watchGetReady(_ sink: (@Sendable (TimeInterval) -> Void)?) {
+        lock.withLock { getReadySink = sink }
     }
 
     /// A point on the phone's screen (fractions), as fractions of the window — where to tap (nil until a frame

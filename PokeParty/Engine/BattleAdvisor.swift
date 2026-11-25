@@ -40,6 +40,14 @@ nonisolated struct BattleAdvisor: Sendable {
     var learnedThrow: LearnedThrow? = LearnedThrow.bundled
     /// Our team's species names, for matching the battle's names to the party screen's nicknames.
     var teamNames: [String] { team.map { $0.names[0] } }
+    /// Each member's fast move by species name (whose effectiveness labels are ours: `OpponentTracker.ourEffect`).
+    var teamFastMoves: [String: String] {
+        Dictionary(team.map { ($0.names[0], $0.battler.fastMove.name) }, uniquingKeysWith: { a, _ in a })
+    }
+    /// Each member's fast move as energy per move and seconds per move, known by its charged moves (`EnergyTracker.fastMoves`).
+    var teamFastMoveRates: [(charged: [String], gain: Double, seconds: Double)] {
+        team.map { ($0.battler.chargedMoves.map(\.name), Double($0.battler.fastMove.energyGain), Double($0.battler.fastMove.cooldown) / 1000) }
+    }
     private let pokemonByName: [String: Pokemon]
     private let entries: [String: RankingEntry]
     private let moves: [String: Move]
@@ -106,19 +114,23 @@ nonisolated struct BattleAdvisor: Sendable {
         me.reset(opponent: them)
         them.reset(opponent: me)
 
-        // What they could have thrown: everything known, cut to what the energy allows (if that leaves any).
-        let all = them.chargedMoves
-        let affordable = c.opponentEnergy.map { energy in all.filter { Double($0.energy) <= energy + 0.5 } } ?? all
-        let verdicts = (affordable.isEmpty ? all : affordable).map { verdict(me, them, $0) }
+        // What they could have thrown, and how likely each is (`incoming`).
+        let (moves, odds) = incoming(them, me: me, c)
+        let verdicts = moves.map { verdict(me, them, $0) }
         guard !verdicts.isEmpty else { return nil }
 
         func share(_ v: Verdict) -> String { "\(v.name) \(Int((v.share * 100).rounded()))%" }
-        let moves = affordable.isEmpty ? all : affordable
-        let odds = Self.throwOdds(moves, me: me, them: them, c)
         // Done for even if shielded — it faints before reaching a move, and its fast moves would barely
         // scratch them — while others are still to come: let it go, the shield is for them.
         if 3 - c.myFainted.count > 1, let doomed = doomedEvenShielded(me, them, moves) {
             return .init(shield: false, reason: doomed)
+        }
+        // Last against last: the 1v1 sim is the rest of the game, so weigh each choice by how often it wins over the
+        // moves they could be throwing — not by the likeliest move's own call. A wrong guess costs differently
+        // either way: live 2026-11-24 Crustle took a "90% Ice Beam" (fine to tank) that was Sparkling Aria (89% of
+        // its HP) and fainted just short of the Rock Wrecker that won; shielded, it won against both.
+        if c.isLastVsLast, let endgame = endgameShield(verdicts, odds) {
+            return endgame
         }
         // Both shields left and a likely big hit (≥ 40% of what's left) on a Pokémon that still matters: shield.
         // (The 1v1 sim, which doesn't value this one's HP for later, would often take it.)
@@ -126,7 +138,7 @@ nonisolated struct BattleAdvisor: Sendable {
         if !shieldsByNet, (c.myShields ?? 0) >= 2 {
             let big = zip(verdicts, odds).filter { $0.0.share >= Self.bigHit }
             if big.map(\.1).reduce(0, +) >= 0.5, let worst = big.max(by: { $0.0.share < $1.0.share })?.0 {
-                return .init(shield: true, reason: "two shields: \(share(worst)) is too much to take")
+                return .init(shield: true, reason: "two shields: \(share(worst)) is too much to tank")
             }
         }
         // Otherwise the learned shield net, when it's the one in use.
@@ -143,7 +155,7 @@ nonisolated struct BattleAdvisor: Sendable {
             if let boost = take.first(where: \.boosts) {
                 return .init(shield: false, reason: "tank \(share(boost)), save the shield for what follows")
             }
-            return .init(shield: false, reason: "take it: " + take.map(share).joined(separator: " / "))
+            return .init(shield: false, reason: "tank it: " + take.map(share).joined(separator: " / "))
         }
         if let lethal = shield.first(where: \.lethal) {
             return .init(shield: true, reason: "\(lethal.name) would faint you")
@@ -156,6 +168,20 @@ nonisolated struct BattleAdvisor: Sendable {
             return .init(shield: true, reason: "likely \(shield.map(\.name).joined(separator: " / ")): \(detail)")
         }
         return .init(shield: false, reason: "likely \(take.map(\.name).joined(separator: " / ")): \(detail)")
+    }
+
+    /// Shield or take in a 1v1 endgame: the choice that wins more often over `odds` (a rating over 500 is a win),
+    /// then the better expected rating. Nil when the sims can't tell them apart.
+    private func endgameShield(_ verdicts: [Verdict], _ odds: [Double]) -> ShadowBattler.ShieldAdvice? {
+        func value(_ rating: Int) -> Double { (rating > 500 ? 1000 : 0) + Double(rating) }
+        let shield = zip(verdicts, odds).map { value($0.ratingShield) * $1 }.reduce(0, +)
+        let take = zip(verdicts, odds).map { value($0.ratingTake) * $1 }.reduce(0, +)
+        guard abs(shield - take) >= 1 else { return nil }
+        let wins = { (pick: (Verdict) -> Int) in zip(verdicts, odds).filter { pick($0.0) > 500 }.map(\.1).reduce(0, +) }
+        func pct(_ p: Double) -> String { "\(Int((p * 100).rounded()))%" }
+        let detail = "shielding wins \(pct(wins(\.ratingShield))), tanking \(pct(wins(\.ratingTake)))"
+        return .init(shield: shield > take, reason: "last vs last: \(detail) — "
+                     + zip(verdicts, odds).map { "\($0.0.name) \(pct($0.1))" }.joined(separator: " / "))
     }
 
     /// The learned shield policy's call: for each move they could afford, its decision on the state the game
@@ -177,7 +203,7 @@ nonisolated struct BattleAdvisor: Sendable {
             let logit = net.logit(features, context: ShieldObservation.context(defenderOthers: mineLeft, attackerOthers: theirsLeft,
                                                                                  defenderOthersHP: max(0, benchHP)))
             if logit > 0 { shieldOdds += p }
-            parts.append("\(move.name) \(logit > 0 ? "shield" : "take") (\(Int((p * 100).rounded()))%)")
+            parts.append("\(move.name) \(logit > 0 ? "shield" : "tank") (\(Int((p * 100).rounded()))%)")
         }
         return .init(shield: shieldOdds >= 0.5, reason: "net: " + parts.joined(separator: " / "))
     }
@@ -214,6 +240,62 @@ nonisolated struct BattleAdvisor: Sendable {
         return "save the shield: \(me.speciesName) faints before \(cheapest.name) even if it shields"
     }
 
+    /// A move this far over their energy estimate can still be the one coming: the estimate counts fast moves off
+    /// our HP drops, and a few missed (or a slower fast move believed) put a move they had out of reach. Live
+    /// 2026-11-24 a Quagsire's Stone Edge (55) was cut that way, and the call was not to shield it.
+    static let affordSlack = 15.0
+    /// How likely a move over the estimate is, against one it covers.
+    static let overEstimateWeight = 0.35
+    /// An unseen move dearer than every move seen, when they've banked past those by this many fast moves: that's
+    /// what they're saving for.
+    static let bankedFastMoves = 2.0
+    /// How likely a dominated move is (see `throwOdds`): a misjudged damage or a player's habit.
+    static let dominatedOdds = 0.1
+    static let bankedWeight = 2.0
+
+    /// The moves they could be throwing at us and how likely each is: their moves (seen, the HUD's, or the
+    /// rankings' moveset filling the slots not seen yet) within `affordSlack` of the energy estimate, weighted by
+    /// `throwOdds` (bait vs nuke), by reach (`overEstimateWeight`), by how likely an unseen move is to be in the
+    /// unseen slot at all (the rankings' usage), and up when banked energy points at an unseen dearer one.
+    func incoming(_ them: BattlePokemon, me: BattlePokemon, _ c: ShadowBattler.Situation) -> (moves: [BattleMove], odds: [Double]) {
+        let all = them.chargedMoves
+        let energy = c.opponentEnergy
+        let near = energy.map { e in all.filter { Double($0.energy) <= e + Self.affordSlack } } ?? all
+        let moves = near.isEmpty ? all : near
+        guard moves.count > 1 else { return (moves, moves.map { _ in 1 }) }
+
+        // Known for sure: thrown this battle, or set in the HUD's Opponent Check.
+        let key = OpponentCatalog.key(c.opponent)
+        let known = c.knownOpponents.first { $0.screenKey == key || SwitchTracker.matches($0.screenKey, key) }?.chargedMoveIds ?? []
+        func isKnown(_ m: BattleMove) -> Bool {
+            known.contains(m.moveId) || c.opponentSeenMoves.contains { EnergyTracker.sameMove($0, m.name) }
+        }
+        let knownCount = all.filter(isKnown).count
+        let unseen = all.filter { !isKnown($0) }
+        let hiddenSlots = Double(max(0, 2 - knownCount))
+        // The rankings' usage of each unseen move, for its chance of filling a hidden slot.
+        let usage = Dictionary((entries[them.speciesId]?.moves?.chargedMoves ?? []).map { ($0.moveId, Double($0.uses ?? 0)) },
+                               uniquingKeysWith: { a, _ in a })
+        let unseenUse = unseen.map { usage[$0.moveId] ?? 0 }.reduce(0, +)
+        let knownMax = all.filter(isKnown).map(\.energy).max()
+
+        let base = Self.throwOdds(moves, me: me, them: them, c)
+        let weights = zip(moves, base).map { move, p -> Double in
+            var w = p
+            if let energy, Double(move.energy) > energy + 0.5 { w *= Self.overEstimateWeight }
+            if !isKnown(move), unseen.count > Int(hiddenSlots) {
+                w *= unseenUse > 0 ? min(1, hiddenSlots * (usage[move.moveId] ?? 0) / unseenUse) : hiddenSlots / Double(unseen.count)
+            }
+            if !isKnown(move), let knownMax, let energy, move.energy > knownMax, them.fastMove.energyGain > 0,
+               (energy - Double(knownMax)) / Double(them.fastMove.energyGain) >= Self.bankedFastMoves {
+                w *= Self.bankedWeight
+            }
+            return w
+        }
+        let total = weights.reduce(0, +)
+        return (moves, total > 0 ? weights.map { $0 / total } : base)
+    }
+
     /// How likely each move they could afford is the one coming (same order as `moves`, summing to 1).
     /// Same cost (within 5): the one that hurts us most — the super-effective one. Otherwise the dearest
     /// affordable (the nuke) starts at 40% against the cheaper one (a bait), and gets likelier when they've
@@ -228,6 +310,19 @@ nonisolated struct BattleAdvisor: Sendable {
             let best = damage.indices.max { damage[$0] < damage[$1] }!
             return moves.indices.map { $0 == best ? 1 : 0 }
         }
+        // A move another one beats outright on us — cheaper (or no dearer) and hitting at least as hard — isn't a
+        // nuke worth saving for: the better one is what they throw, again and again (Lapras' Sparkling Aria on Crustle,
+        // 45 energy for 89% of its HP, against Ice Beam's 55 for 63%). Self-buffing moves are kept out of it.
+        let dominated = moves.indices.filter { j in
+            moves.indices.contains { i in
+                i != j && costs[i] <= costs[j] && damage[i] >= damage[j] && (costs[i] < costs[j] || damage[i] > damage[j])
+            } && (moves[j].buffs ?? []).allSatisfy { $0 <= 0 }
+        }
+        if !dominated.isEmpty, dominated.count < moves.count {
+            let live = moves.count - dominated.count
+            return moves.indices.map { dominated.contains($0) ? Self.dominatedOdds / Double(dominated.count)
+                                                              : (1 - Self.dominatedOdds) / Double(live) }
+        }
         let nuke = costs.indices.max { costs[$0] < costs[$1] }!
         let cheap = costs.indices.min { costs[$0] < costs[$1] }!
         var p = 0.4
@@ -236,7 +331,8 @@ nonisolated struct BattleAdvisor: Sendable {
            (energy - Double(costs[cheap])) / Double(them.fastMove.energyGain) >= 2 { p += 0.3 }
         if let since = c.opponentInFor, since < 12 { p += 0.3 }
         p = min(p, 0.9)
-        return moves.indices.map { i in i == nuke ? p : (i == cheap ? 1 - p : 0) }
+        // Three or more (an unseen slot with several candidates): the rest share what the nuke leaves.
+        return moves.indices.map { i in i == nuke ? p : (1 - p) / Double(moves.count - 1) }
     }
 
     /// Plays the matchup on from their throw of `move` both ways — shielded, and taken — with both sides
@@ -338,8 +434,12 @@ nonisolated struct BattleAdvisor: Sendable {
     /// shielding must come out to spend the shield. Both guesses.
     static let rolloutSamples = 32
     static let rolloutMargin = 0.03
-    /// Rollouts decide only when a candidate move would faint us (see `shieldByRollout`).
+    /// Rollouts decide only when a candidate move would faint us, or a likely one is super effective on ours with
+    /// more of theirs to come — whether ours is needed for their back line is what the 1v1 calls can't see
+    /// (2026-11-24: Stone Edge on the Lapras kept for a Toxapex). See `shieldByRollout`.
     static let rolloutsOnlyForKOs = true
+    /// A super-effective move at least this likely brings the rollouts in.
+    static let rolloutSuperEffectiveOdds = 0.3
 
     /// A switch must score this much better (blended, 0…1) than staying: it burns the switch timer, and
     /// rollouts are noisy. As `BattleCoach.switchMargin`.
@@ -506,6 +606,8 @@ nonisolated struct BattleAdvisor: Sendable {
     /// Nil when the state can't be set up (team / opponent unknown); then the quick call stands.
     func shieldByRollout(_ c: ShadowBattler.Situation) -> ShadowBattler.ShieldAdvice? {
         if let left = c.myShields, left <= 0 { return .init(shield: false, reason: "no shields left") }
+        // Last against last is a 1v1 the quick call solves outright (`endgameShield`); sampled games only add noise.
+        if c.isLastVsLast { return nil }
         guard let state = rolloutState(c) else { return nil }
         let mine = state.mine, myHP = state.myHP, myEnergy = state.myEnergy, myActive = state.myActive
         let them = state.them, revealed = state.revealed, theirHP = state.theirHP, theirEnergy = state.theirEnergy
@@ -513,9 +615,7 @@ nonisolated struct BattleAdvisor: Sendable {
 
         guard let fields = sampleFields(c, revealed: revealed, size: theirSize) else { return nil }
 
-        let all = them.chargedMoves
-        let affordable = c.opponentEnergy.map { energy in all.filter { Double($0.energy) <= energy + 0.5 } } ?? all
-        let candidates = affordable.isEmpty ? all : affordable
+        let (candidates, odds) = incoming(them, me: mine[myActive], c)
         let myShields = c.myShields ?? 1, theirShields = c.opponentShields ?? 1
 
         struct Outcome { var name: String; var shield: Double; var take: Double; var lethal: Bool; var next: String? }
@@ -580,26 +680,38 @@ nonisolated struct BattleAdvisor: Sendable {
         }
         // Only a hit that would faint us is the rollouts' call (take the KO and farm with the next one, or
         // not): elsewhere the quick 1v1 call matched the human far better (30/44 vs 20/44 on 11 HUD sessions).
-        guard outcomes.contains(where: \.lethal) || !Self.rolloutsOnlyForKOs else { return nil }
+        let superEffective = zip(candidates, odds).contains { move, p in
+            p >= Self.rolloutSuperEffectiveOdds && (c.opponentAlive ?? theirSize) > 1
+                && TypeChart.effectiveness(moveType: move.type, targetTypes: mine[myActive].types) > 1.01
+        }
+        guard outcomes.contains(where: \.lethal) || superEffective || !Self.rolloutsOnlyForKOs else { return nil }
 
         // No clear difference either way (often: the game's decided whatever we do): no opinion, the 1v1 call stands.
         guard outcomes.contains(where: { abs($0.shield - $0.take) >= Self.rolloutMargin }) else { return nil }
 
         func pct(_ x: Double) -> String { "\(Int((x * 100).rounded()))" }
         let wantShield = outcomes.filter { $0.shield - $0.take >= Self.rolloutMargin }
+        // Brought in by a super-effective hit, not a KO: the rollouts may only add a shield (ours is needed later),
+        // never call one off — 32 sampled games are too noisy to overrule the quick call there. Live 2026-11-24 they
+        // scored a double super-effective Energy Ball on Gastrodon 10 vs 10 and talked the net's shield out of it.
+        if !outcomes.contains(where: \.lethal), wantShield.isEmpty { return nil }
         let detail = outcomes.map { "\($0.name) \(pct($0.shield)) vs \(pct($0.take))" }.joined(separator: ", ")
         if wantShield.count == outcomes.count {
-            return .init(shield: true, reason: "3v3 shield vs take: \(detail)")
+            return .init(shield: true, reason: "3v3 shield vs tank: \(detail)")
         }
         if wantShield.isEmpty {
             if let ko = outcomes.first(where: { $0.lethal }), let next = ko.next {
-                return .init(shield: false, reason: "take the KO, \(next) comes in: \(detail)")
+                return .init(shield: false, reason: "tank the KO, \(next) comes in: \(detail)")
             }
-            return .init(shield: false, reason: "3v3 shield vs take: \(detail)")
+            return .init(shield: false, reason: "3v3 shield vs tank: \(detail)")
         }
-        // Mixed: only a lethal one that's clearly worth it is shielded (the cheaper one is likelier then).
+        // Mixed: a lethal one that's clearly worth it is shielded; else shield when the moves worth it are the likelier.
         if wantShield.contains(where: \.lethal) {
             return .init(shield: true, reason: "3v3, a KO worth shielding: \(detail)")
+        }
+        let shieldOdds = zip(outcomes, odds).filter { o, _ in o.shield - o.take >= Self.rolloutMargin }.map(\.1).reduce(0, +)
+        if shieldOdds >= 0.5 {
+            return .init(shield: true, reason: "3v3, likely \(wantShield.map(\.name).joined(separator: " / ")): \(detail)")
         }
         return .init(shield: false, reason: "3v3, likely the lighter one: \(detail)")
     }
@@ -745,7 +857,9 @@ nonisolated struct BattleAdvisor: Sendable {
         them.startingShields = c.opponentShields ?? 1
         me.startHp = Self.hp(c.myHP, of: me)
         them.startHp = Self.hp(c.opponentHP, of: them)
-        me.startEnergy = Int((c.myEnergy ?? 0).rounded())
+        // Our fast moves that land before the tap does (`lookAhead`): a full move's energy is ours by then.
+        let landing = me.fastMove.cooldown > 0 ? Int(c.lookAhead * 1000) / me.fastMove.cooldown : 0
+        me.startEnergy = min(100, Int((c.myEnergy ?? 0).rounded()) + landing * me.fastMove.energyGain)
         them.startEnergy = Int((c.opponentEnergy ?? 0).rounded())
         // A Cramorant holding prey (seen use Surf / Dive): the engine knows what a charged hit on it costs.
         if let prey = c.opponentPrey, them.hasGulpMissile { them.startGulpMissileForm = prey ? .gulping : .gorging }
@@ -845,8 +959,11 @@ nonisolated extension ShadowBattler {
         shieldAdvisor = { advisor.shield($0) }
         throwAdvisor = { advisor.charge($0) }
         // The learned shield net (with its 3v3 context) decides shields on its own; measured without rollouts.
-        wantsShieldRollouts = advisor.canRollOut && !advisor.usesShieldNet
+        // With the learned net too: the rollouts only speak for KOs and likely super-effective hits (`shieldByRollout`).
+        wantsShieldRollouts = advisor.canRollOut
         wantsSwitchAdvice = advisor.canRollOut
         switches.teamNames = advisor.teamNames
+        myFastMoves = advisor.teamFastMoves
+        energy.fastMoves = advisor.teamFastMoveRates
     }
 }

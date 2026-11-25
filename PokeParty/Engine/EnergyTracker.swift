@@ -56,9 +56,14 @@ nonisolated struct EnergyTracker: Sendable {
     private(set) var energy: Double?
     /// Each button's smoothed fill (0…1), by slot, while the buttons show.
     private(set) var fill: [Int: Double] = [:]
-    /// Every button has been full in this showing, so `energy` (the dearest move's cost) is only a
-    /// floor: energy past that doesn't show (it's banked up to 100). Counting fast moves would tell.
+    /// Every button has been full in this showing, so the buttons only say energy is at least the dearest move's
+    /// cost: past that it doesn't show (it's banked up to 100). `energy` then counts fast moves (`fastMoves`).
     private(set) var energyIsLowerBound = false
+    /// Our team's fast moves (energy per move, seconds per move), each known by its Pokémon's charged moves (names
+    /// as on the buttons). With all the buttons full, energy goes on rising one fast move per cooldown — fast moves
+    /// run nonstop while the buttons show — where the buttons alone would leave it stuck at the dearest cost (live
+    /// 2026-11-24 Crustle held at a believed 50 while Fury Cutter took it to the cap).
+    var fastMoves: [(charged: [String], gain: Double, seconds: Double)] = []
     /// When this showing of the buttons first gave an estimate (nil until it has, and while hidden).
     private(set) var estimatedAt: TimeInterval?
     private(set) var notes: [String] = []
@@ -72,6 +77,11 @@ nonisolated struct EnergyTracker: Sendable {
     private var recentTime: TimeInterval = 0
     /// Slots seen ringed (ready) in this showing of the buttons.
     private var ringed: Set<Int> = []
+    /// The energy coming into this showing (the last estimate, after any throw of ours): all-full buttons can't
+    /// tell it from the dearest cost, but nothing but our own throw lowers it.
+    private var carried: Double?
+    /// When the buttons were first all full in this showing, and the energy then: the start of the fast-move count.
+    private var fullSince: (time: TimeInterval, energy: Double)?
     /// The moves of the last showing (kept while the buttons are hidden), to tell a new Pokémon
     /// when they come back.
     private(set) var lastMoves: [Move] = []
@@ -221,6 +231,8 @@ nonisolated struct EnergyTracker: Sendable {
         estimatedAt = nil
         ringed = []
         energyIsLowerBound = false
+        carried = time == nil ? nil : energy
+        fullSince = nil
     }
 
     /// The energy the smoothed fills say. An unfilled button reads it directly (fill × cost); a full
@@ -244,9 +256,20 @@ nonisolated struct EnergyTracker: Sendable {
         } else {
             return
         }
-        // Energy doesn't fall while the buttons show, so once they're all full they stay full.
-        if exact.isEmpty { energyIsLowerBound = true }
-        var value = min(Self.maxEnergy, reading)
+        var value = reading
+        // Energy doesn't fall while the buttons show, so once they're all full they stay full — and the energy
+        // is what it was coming in, plus our fast moves since.
+        if exact.isEmpty {
+            energyIsLowerBound = true
+            value = max(value, carried ?? 0)
+            if let rate = fastMoveRate() {
+                if fullSince == nil { fullSince = (recentTime, value) }
+                if let since = fullSince {
+                    value = max(value, since.energy + ((recentTime - since.time) / rate.seconds).rounded(.down) * rate.gain)
+                }
+            }
+        }
+        value = min(Self.maxEnergy, value)
         if let floor { value = max(value, floor) }
         floor = value
         energy = value
@@ -254,6 +277,12 @@ nonisolated struct EnergyTracker: Sendable {
     }
 
     // MARK: - Helpers
+
+    /// The fast move of the Pokémon on the buttons (`fastMoves`), when it's known.
+    private func fastMoveRate() -> (gain: Double, seconds: Double)? {
+        fastMoves.first { entry in entry.charged.contains { c in moves.contains { Self.sameMove($0.name, c) } } }
+            .flatMap { $0.gain > 0 && $0.seconds > 0 ? ($0.gain, $0.seconds) : nil }
+    }
 
     static func median(_ values: [Double]) -> Double {
         let sorted = values.sorted()

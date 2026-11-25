@@ -54,6 +54,17 @@ nonisolated final class ScreenCropper {
 
     private let style: Style
     private var votes: [Size: Tally] = [:]
+    /// Frames seen per window size, for `settledEvery`, and how many measurements in a row have matched the
+    /// winning rectangle.
+    private var seen: [Size: Int] = [:]
+    private var agreeing: [Size: Int] = [:]
+
+    /// Once this many measurements in a row match the winner, only one frame in `settledEvery` is measured (and
+    /// one that doesn't match goes back to every frame): measuring draws the whole window into a bitmap, which
+    /// was half the frame thread's time in the replay profile (2026-11-24, 3.5 of 6.7 s), and the live stream
+    /// runs at 30 fps. A plain vote-count threshold settled on menus' wrong measurements and was slow to let go.
+    static let settledRun = 10
+    static let settledEvery = 15
 
     init(style: Style = .uniformBezel) {
         self.style = style
@@ -68,6 +79,12 @@ nonisolated final class ScreenCropper {
     /// The screen's rectangle in `image`'s pixels.
     func screenRect(in image: CGImage) -> CGRect? {
         let size = Size(width: image.width, height: image.height)
+        seen[size, default: 0] += 1
+        let before = insets(for: size)
+        if let i = before, agreeing[size, default: 0] >= Self.settledRun, seen[size, default: 0] % Self.settledEvery != 0 {
+            return CGRect(x: i.left, y: i.top, width: size.width - i.left - i.right, height: size.height - i.top - i.bottom)
+        }
+        var measured = false
         switch style {
         case .uniformBezel:
             if let found = Self.measureUniform(image) {
@@ -75,6 +92,7 @@ nonisolated final class ScreenCropper {
                 votes[size, default: Tally()].right.add(found.right)
                 votes[size, default: Tally()].top.add(found.top)
                 votes[size, default: Tally()].bottom.add(found.bottom)
+                measured = insets(for: size) == Insets(left: found.left, right: found.right, top: found.top, bottom: found.bottom)
             }
         case .deviceFrame:
             if let found = Self.measureFramed(image) {
@@ -83,8 +101,14 @@ nonisolated final class ScreenCropper {
                 votes[size, default: Tally()].top.add(found.top)
                 votes[size, default: Tally()].bottom.add(found.bottom)
                 votes[size, default: Tally()].thickness.add(found.thickness)
+                let t = votes[size]
+                measured = t.map { t in
+                    t.left.winner == found.left && t.right.winner == found.right && t.top.winner == found.top
+                        && t.bottom.winner == found.bottom && t.thickness.winner == found.thickness
+                } ?? false
             }
         }
+        agreeing[size] = measured ? agreeing[size, default: 0] + 1 : 0
         guard let i = insets(for: size) else { return nil }
         return CGRect(x: i.left, y: i.top, width: size.width - i.left - i.right, height: size.height - i.top - i.bottom)
     }

@@ -27,6 +27,11 @@
 //      of their fast moves landing (two when the bar was hidden between them),
 //      so the drop should be about the candidate's damage share (`hitShare`).
 //
+//    - effectiveness labels: a super-effective or resisted fast move puts
+//      "SUPER EFFECTIVE!" / "NOT VERY EFFECTIVE" up with its hits, a neutral one
+//      never does — each drop is checked against the labels read around it
+//      (one our own fast move could have made says nothing).
+//
 //  Energy is kept per opponent Pokémon while it's benched. Foundation only;
 //  times are seconds on any steady clock.
 //
@@ -133,6 +138,26 @@ nonisolated struct OpponentTracker: Sendable {
     var catalog: @Sendable (String) -> Species?
     /// Share of our current Pokémon's HP bar one hit of `fastMove` by `opponent` takes; nil when unknown.
     var hitShare: @Sendable (_ opponent: String, _ fastMove: String) -> Double? = { _, _ in nil }
+    /// Type effectiveness of `opponent`'s `fastMove` on our current Pokémon; nil when unknown.
+    var hitEffect: @Sendable (_ opponent: String, _ fastMove: String) -> Double? = { _, _ in nil }
+    /// Type effectiveness of our current Pokémon's fast move on `opponent`; nil when unknown.
+    var ourEffect: @Sendable (_ opponent: String) -> Double? = { _ in nil }
+
+    /// An effectiveness label: true = super effective, false = not very effective; nil = no label.
+    typealias Label = Bool?
+    /// Labels read (each once, when it appears), for the drops around them.
+    private var labels: [(t: TimeInterval, superEffective: Bool)] = []
+    /// Drops waiting for the labels around them: when, whose, the label each candidate's hit would show, and
+    /// the label ours would (a label that could be ours says nothing).
+    private var pendingLabelChecks: [(t: TimeInterval, pokemon: Int, expected: [Label?], ours: Label?)] = []
+    /// A label shows this long around the drop it belongs to (it pops up as the bar moves; reads lag both).
+    static let labelWindow = (before: 0.5, after: 0.8)
+    /// Of hits that put up a label, the share whose label was read (Vision misses some of the floating text).
+    static let labelRecall = 0.6
+    /// Each drop's label check counts this much (like `dropWeight`: not independent).
+    static let labelWeight = 0.5
+    /// Per drop, the label read for it vs expected by each candidate (reports: expected / seen).
+    private(set) var labelChecks: [(t: TimeInterval, pokemon: String, expected: [String], seen: String)] = []
 
     /// Fast moves known for certain (picked by hand in the HUD), by `OpponentCatalog.key` of the species
     /// name as the screen shows it: that candidate takes all the weight, so its energy count is the estimate.
@@ -177,6 +202,9 @@ nonisolated struct OpponentTracker: Sendable {
         throwsAtUs = []
         dropsUsed = []
         dropPhases = []
+        labels = []
+        pendingLabelChecks = []
+        labelChecks = []
         runningSince = nil
         hiddenAt = nil
         if let lead {
@@ -271,10 +299,53 @@ nonisolated struct OpponentTracker: Sendable {
             guard let share, share > 0 else { continue }
             pokemon[a].candidates[c].logWeight += Self.dropWeight * Self.dropLikelihood(amount, share: share)
         }
+        let expected = pokemon[a].candidates.map { c in hitEffect(name, c.move.name).map(Self.label(for:)) }
+        // Only worth checking when the candidates disagree on the label.
+        if Set(expected.compactMap { $0.map { $0.map { $0 ? 1 : 0 } ?? 2 } }).count > 1 {
+            pendingLabelChecks.append((t, a, expected, ourEffect(name).map(Self.label(for:)) ?? nil))
+        }
+    }
+
+    /// An effectiveness label read on the screen at `t` (a new one, not the same label on the next frame).
+    mutating func effectivenessLabel(superEffective: Bool, at t: TimeInterval) {
+        labels.append((t, superEffective))
+    }
+
+    private static func label(for multiplier: Double) -> Label {
+        multiplier > 1.01 ? true : (multiplier < 0.99 ? false : nil)
+    }
+
+    /// Weighs the drops whose label window has passed by the labels read around them.
+    private mutating func checkLabels(at t: TimeInterval) {
+        while let check = pendingLabelChecks.first, t - check.t > Self.labelWindow.after {
+            pendingLabelChecks.removeFirst()
+            guard pokemon.indices.contains(check.pokemon) else { continue }
+            let near = labels.filter { $0.t >= check.t - Self.labelWindow.before && $0.t <= check.t + Self.labelWindow.after }
+            // Both kinds read (theirs and ours at once): the one ours couldn't make is theirs.
+            let seen: Label = (near.first { $0.superEffective != check.ours } ?? near.first)?.superEffective
+            func text(_ l: Label?) -> String { l.map { $0.map { $0 ? "SE" : "NVE" } ?? "—" } ?? "?" }
+            labelChecks.append((check.t, pokemon[check.pokemon].name, check.expected.map(text), text(seen)))
+            // A label ours could have made, with no other read: it may be ours — no evidence either way.
+            if let seen, seen == check.ours { continue }
+            for (c, expected) in check.expected.enumerated() where c < pokemon[check.pokemon].candidates.count {
+                guard let expected else { continue }
+                let p: Double
+                if let seen {
+                    // A label for this hit: right if it's the candidate's; else a misread (rare).
+                    p = expected == seen ? Self.labelRecall : (expected == nil ? 0.05 : 0.02)
+                } else {
+                    // None read: a neutral hit shows none; an effective one's label was missed.
+                    p = expected == nil ? 1 : 1 - Self.labelRecall
+                }
+                pokemon[check.pokemon].candidates[c].logWeight += Self.labelWeight * log(p)
+            }
+        }
+        labels.removeAll { t - $0.t > 5 }
     }
 
     /// Settles throws whose naming window has passed (call regularly).
     mutating func tick(at t: TimeInterval) {
+        checkLabels(at: t)
         for i in throwsAtUs.indices where !throwsAtUs[i].settled && t - throwsAtUs[i].t > Self.nameWindow { settle(i) }
     }
 

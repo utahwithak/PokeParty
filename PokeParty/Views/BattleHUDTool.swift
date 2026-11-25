@@ -282,12 +282,8 @@ struct BattleHUDDetailView: View {
                                    min(Self.coachBarWidthRange.upperBound, availableWidth - Self.mainPanelMinWidth))
                 CoachBarDivider(width: coachBarWidth, range: Self.coachBarWidthRange.lowerBound...maxWidth)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        coachContent
-                        // Reference, not live coaching, so it sits last.
-                        BattleInsightsSection(coach: coach, store: store, team: model.members)
-                    }
-                    .padding(16)
+                    coachContent
+                        .padding(16)
                 }
                     .frame(width: coachBarWidth.wrappedValue)
                     .transition(.move(edge: .trailing))
@@ -343,9 +339,8 @@ struct BattleHUDDetailView: View {
         .onChange(of: store.format) { refresh() }
     }
 
-    /// Right-hand column: the coach's call, the switch timers, the battle log (where the
-    /// coach writes what to do for each matchup as the game goes), and the sim's review
-    /// of the game once it's over.
+    /// Right-hand column: the coach's call and the switch timers. (The battle log, the sim's
+    /// review and the team's record are in the Battle Log tool.)
     private var coachContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             // The screen-reading coach's calls. Where there's no Read Screen (iOS, App Store builds) the matchup
@@ -358,8 +353,6 @@ struct BattleHUDDetailView: View {
             CoachBanner(coach: coach)
             #endif
             TempoCard(coach: coach)
-            BattleLogSection(coach: coach, store: store, selectedId: selectedBattleId)
-            BattleReviewSection(coach: coach, store: store, team: model.members, selectedId: selectedBattleId)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -432,10 +425,6 @@ struct BattleHUDDetailView: View {
                             }
                         },
                         phoneLink: phoneLink)
-                    // With the coach bar beside the panel the insights live there, under the coaching.
-                    if !(isWide && showCoachBar) {
-                        BattleInsightsSection(coach: coach, store: store, team: model.members)
-                    }
                 }
                 AttributionFooter()
             }
