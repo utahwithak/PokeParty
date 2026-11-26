@@ -50,6 +50,14 @@ nonisolated struct TradeScreen: Sendable {
         case next = "NEXT screen"
         case confirm = "CONFIRM screen"
         case details = "traded Pokémon's details"
+        /// The appraisal's speech ("Overall, your …"), before the IV bars.
+        case appraisalSpeech = "appraisal"
+        /// The appraisal's Attack / Defense / HP bar card.
+        case appraisalBars = "appraisal's IV bars"
+        /// The details screen's menu (Favorite, Appraise, Transfer, …).
+        case pokemonMenu = "Pokémon menu"
+        /// "Are you sure you want to transfer …?" with YES and NO.
+        case transferPrompt = "transfer confirmation"
         /// "Are you sure you want to trade this Pokémon?" with a list of what
         /// the trade changes, over the NEXT screen.
         case tradeWarning = "trade warning"
@@ -181,10 +189,17 @@ nonisolated struct TradeScreen: Sendable {
         if lines.contains(where: { $0.normalized.contains("SPECIAL TRADE") && !$0.normalized.contains("REMAINING") }) {
             return .specialTrade
         }
+        if line(exactly: "YES") != nil && contains("TRANSFER") { return .transferPrompt }
         if contains("ARE YOU SURE") && line(exactly: "YES") != nil { return .tradeWarning }
         if line(exactly: "CONFIRM") != nil { return .confirm }
         if line(exactly: "NEXT") != nil { return .next }
         if line(exactly: "OK") != nil || line(exactly: "OKAY") != nil { return .dialog }
+        // These overlay the details screen, whose captions can still be read
+        // through them, so they come before it.
+        if line(exactly: "TRANSFER") != nil { return .pokemonMenu }
+        // Whole lines, so a move like "New Attack" on the details doesn't count.
+        if line(exactly: "ATTACK") != nil && line(exactly: "DEFENSE") != nil { return .appraisalBars }
+        if contains("OVERALL") { return .appraisalSpeech }
         if isDetails { return .details }
         if tradeButton != nil && (contains("SEND GIFT") || contains("BATTLE")) { return .profile }
         if contains("WAITING") { return .waiting }
@@ -207,6 +222,18 @@ enum AutoTraderError: LocalizedError {
     case unknownTradeWarning(device: String, items: [String])
     case buttonNotFound(device: String, label: String)
     case searchNotTyped(device: String, search: String, saw: String)
+    case transferFlagged(device: String, flag: String, text: String)
+    case couldNotRecover(device: String, after: String, saw: String)
+
+    /// Whether the run can get both phones back to the profile and try the
+    /// trade again. Never after a rule the user set to stop on (a Special
+    /// Trade, an unknown trade warning, a transfer prompt that flags something).
+    var isRecoverable: Bool {
+        switch self {
+        case .unexpectedScreen, .buttonNotFound, .gameMessage, .searchNotTyped: true
+        default: false
+        }
+    }
 
     var errorDescription: String? {
         switch self {
@@ -234,6 +261,10 @@ enum AutoTraderError: LocalizedError {
             "\(device): couldn't find the \(label) on screen."
         case .searchNotTyped(let device, let search, let saw):
             "\(device): typed \"\(search)\" but it doesn't show in the search field, so nothing was picked. On screen: \(saw)"
+        case .transferFlagged(let device, let flag, let text):
+            "\(device): the transfer prompt mentions \(flag), so it was cancelled. \(text)"
+        case .couldNotRecover(let device, let after, let saw):
+            "\(device) couldn't get back to the friend's profile after: \(after) On screen: \(saw)"
         }
     }
 }
@@ -458,7 +489,6 @@ final class AutoTraderModel {
         static let maxTrades = "autoTrader.maxTrades"
         static let mirroringChecks = "autoTrader.mirroringChecks"
         static let deviceHubChecks = "autoTrader.deviceHubChecks"
-        static let keepRanks = "autoTrader.keepRanks"
     }
 
     /// What the iPhone Mirroring phone types into its Pokémon list's search.
@@ -483,20 +513,10 @@ final class AutoTraderModel {
         didSet { UserDefaults.standard.set(deviceHubChecks, forKey: DefaultsKey.deviceHubChecks) }
     }
 
-    /// The leagues check & transfer ranks in.
-    static let keepLeagues: [CheckLeague] = [.great, .ultra, .master]
-    /// A received Pokémon is kept when it (or a later evolution) ranks this
-    /// well or better in the league; 0 ignores the league.
-    var keepRanks: [CheckLeague: Int] {
-        didSet {
-            let stored = Dictionary(uniqueKeysWithValues: keepRanks.map { (String($0.key.rawValue), $0.value) })
-            UserDefaults.standard.set(stored, forKey: DefaultsKey.keepRanks)
-        }
-    }
-
-    func keepRankBinding(_ league: CheckLeague) -> Binding<Int> {
-        Binding(get: { self.keepRanks[league] ?? 0 }, set: { self.keepRanks[league] = $0 })
-    }
+    /// A received Pokémon is kept when it (or a later evolution) meets these
+    /// in some league — the same rank + CP criteria Beta Scan's auto-advance
+    /// pauses on.
+    let keepCriteria = LeagueCriteriaSettings.shared
 
     init() {
         mirroringSearch = UserDefaults.standard.string(forKey: DefaultsKey.mirroringSearch) ?? ""
@@ -504,13 +524,6 @@ final class AutoTraderModel {
         maxTrades = UserDefaults.standard.integer(forKey: DefaultsKey.maxTrades)
         mirroringChecks = UserDefaults.standard.bool(forKey: DefaultsKey.mirroringChecks)
         deviceHubChecks = UserDefaults.standard.bool(forKey: DefaultsKey.deviceHubChecks)
-        var ranks = Dictionary(uniqueKeysWithValues: Self.keepLeagues.map { ($0, 100) })
-        if let stored = UserDefaults.standard.dictionary(forKey: DefaultsKey.keepRanks) as? [String: Int] {
-            for (key, value) in stored {
-                if let raw = Int(key), let league = CheckLeague(rawValue: raw) { ranks[league] = value }
-            }
-        }
-        keepRanks = ranks
     }
 
     struct LogEntry: Identifiable {
@@ -650,27 +663,63 @@ final class AutoTraderModel {
         }
 
         step("Checking both phones are on a friend's profile")
-        var profiles = try await onEachDevice { _, device in
+        let starts = PerDeviceResults<TradeScreen>()
+        try await onEachDevice { index, device in
             let screen = try await device.read()
             guard screen.kind == .profile else {
                 self.saveDebugImage(screen.image, named: "autotrader-\(device.source)-start.png")
                 throw AutoTraderError.notOnProfile(device: device.name, saw: screen.summary)
             }
-            return screen
+            starts.values[index] = screen
         }
+        var profiles = starts.ordered(devices.count)
 
+        var failuresInARow = 0
         while maxTrades == 0 || tradesDone < maxTrades {
             try Task.checkCancellation()
-            switch try await tradeOnce(from: profiles) {
-            case .searchEmpty(let emptyDevice):
-                return "No Pokémon left matching \"\(emptyDevice.search)\" on \(emptyDevice.name). Made \(tradesDone) trade\(tradesDone == 1 ? "" : "s")."
-            case .traded(let next):
-                profiles = next
+            do {
+                switch try await tradeOnce(from: profiles) {
+                case .searchEmpty(let emptyDevice):
+                    return "No Pokémon left matching \"\(emptyDevice.search)\" on \(emptyDevice.name). Made \(tradesDone) trade\(tradesDone == 1 ? "" : "s")."
+                case .traded(let next):
+                    profiles = next
+                }
+            } catch let error as AutoTraderError where error.isRecoverable && failuresInARow < Self.maxFailuresInARow {
+                // Something unexpected came up: get both phones back to the
+                // profile and go again, rather than stopping the run.
+                failuresInARow += 1
+                let reason = error.errorDescription ?? "\(error)"
+                append("Trade \(tradesDone + 1) went wrong (\(failuresInARow) of \(Self.maxFailuresInARow) in a row): \(reason)")
+                profiles = try await recover(after: reason)
+                continue
             }
+            failuresInARow = 0
             tradesDone += 1
             append("Trade \(tradesDone) done")
         }
         return "Made \(tradesDone) trade\(tradesDone == 1 ? "" : "s"), the set limit."
+    }
+
+    /// How many trades in a row may go wrong (and be recovered from) before
+    /// the run stops: the same thing failing again needs a person.
+    private static let maxFailuresInARow = 3
+
+    /// Brings both phones back to the friend's profile after a trade went
+    /// wrong, tapping back through the Pokémon's details, an appraisal or menu
+    /// left open, a transfer prompt (NO) or a game message (OK). A phone still
+    /// inside the trade (list, NEXT, CONFIRM) is waited on: the game ends a
+    /// trade the other phone left, and its message is then answered.
+    private func recover(after reason: String) async throws -> [TradeScreen] {
+        step("Getting both phones back to the friend's profile")
+        let profiles = PerDeviceResults<TradeScreen>()
+        try await onEachDevice { index, device in
+            do {
+                profiles.values[index] = try await self.returnToProfile(on: device, within: .seconds(45))
+            } catch AutoTraderError.unexpectedScreen(_, _, let saw) {
+                throw AutoTraderError.couldNotRecover(device: device.name, after: reason, saw: saw)
+            }
+        }
+        return profiles.ordered(devices.count)
     }
 
     private enum TradeOutcome {
@@ -680,28 +729,33 @@ final class AutoTraderModel {
         case searchEmpty(TradeDevice)
     }
 
-    /// Runs `body` on every phone at once and returns the results in device
-    /// order. The phones' screenshots and OCR overlap, and while one waits for
-    /// its screen to change the other can be tapped; the taps themselves take
-    /// turns (`TradeInputLock`). The first error stops every phone.
-    private func onEachDevice<T: Sendable>(
-        _ body: @escaping @Sendable @MainActor (Int, TradeDevice) async throws -> T
-    ) async throws -> [T] {
+    /// Runs `body` on every phone at once. The phones' screenshots and OCR
+    /// overlap, and while one waits for its screen to change the other can be
+    /// tapped; the taps themselves take turns (`TradeInputLock`). The first
+    /// error stops every phone. Results go into a `PerDeviceResults` (a generic
+    /// `body` here trips the compiler's region-based isolation checker).
+    private func onEachDevice(
+        _ body: @escaping @Sendable @MainActor (Int, TradeDevice) async throws -> Void
+    ) async throws {
         let devices = devices
-        return try await withThrowingTaskGroup(of: (Int, T).self) { group in
+        try await withThrowingTaskGroup(of: Void.self) { group in
             for index in devices.indices {
                 let device = devices[index]
-                group.addTask {
-                    (index, try await body(index, device))
-                }
+                group.addTask { try await body(index, device) }
             }
-            // Collect Sendable results in the parent task, keeping device order independent of completion
-            // order. Rethrowing a child error here cancels the other phone's task.
-            var results: [Int: T] = [:]
-            for try await (index, result) in group {
-                results[index] = result
-            }
-            return devices.indices.compactMap { results[$0] }
+            // Throws the first error; leaving the group then cancels the other phone.
+            try await group.waitForAll()
+        }
+    }
+
+    /// Where `onEachDevice`'s phones leave their results.
+    @MainActor
+    private final class PerDeviceResults<T> {
+        var values: [Int: T] = [:]
+
+        /// The results in device order, for `count` devices.
+        func ordered(_ count: Int) -> [T] {
+            (0..<count).compactMap { values[$0] }
         }
     }
 
@@ -720,22 +774,24 @@ final class AutoTraderModel {
         }
 
         step("Trade \(number): connecting and searching")
-        let firsts = try await onEachDevice { _, device in
-            try await self.connectAndSearch(on: device)
+        let firsts = PerDeviceResults<OCRLine?>()
+        try await onEachDevice { index, device in
+            firsts.values[index] = try await self.connectAndSearch(on: device)
         }
         // Nothing is picked until both searches found something, so an empty
         // search on one phone doesn't leave the other with a Pokémon offered.
         var picks: [OCRLine] = []
-        for (device, first) in zip(devices, firsts) {
+        for (device, first) in zip(devices, firsts.ordered(devices.count)) {
             guard let first else { return .searchEmpty(device) }
             picks.append(first)
         }
 
         step("Trade \(number): picking, confirming and waiting out the trade")
-        let next = try await onEachDevice { index, device in
-            try await self.finishTrade(on: device, picking: picks[index])
+        let next = PerDeviceResults<TradeScreen>()
+        try await onEachDevice { index, device in
+            next.values[index] = try await self.finishTrade(on: device, picking: picks[index])
         }
-        return .traded(next)
+        return .traded(next.ordered(devices.count))
     }
 
     /// From the TRADE tap to the searched list: waits for the trade to connect,
@@ -758,7 +814,14 @@ final class AutoTraderModel {
             }
         }
         try await enterSearch(on: device)
-        return try await firstResult(on: device)
+        do {
+            return try await firstResult(on: device)
+        } catch AutoTraderError.searchNotTyped {
+            // Usually a keystroke typed before the keyboard was up; type it again.
+            append("\(device.name): the search didn't take — typing it again")
+            try await enterSearch(on: device)
+            return try await firstResult(on: device)
+        }
     }
 
     /// From the searched list back to the profile: picks `first`, taps NEXT and
@@ -811,17 +874,28 @@ final class AutoTraderModel {
 
         step("\(device.name): waiting out the trade")
         // Only once CONFIRM is tapped does the game say whether this is a Special Trade.
-        let details = try await waitFor(.details, on: device, within: .seconds(90), stopsOnSpecialTrade: true)
+        let confirmPacer = TapPacer(justTapped: true)
+        let details = try await waitFor(.details, on: device, within: .seconds(90), stopsOnSpecialTrade: true) { screen in
+            // A CONFIRM tap the phone missed leaves the button up; tap it again.
+            guard screen.kind == .confirm, let button = screen.line(exactly: "CONFIRM"),
+                  confirmPacer.allows(every: .seconds(4)) else { return }
+            self.append("\(device.name): still on CONFIRM — tapping it again")
+            try await device.tap(button.center, on: screen)
+        }
         if device.checksAndTransfers, try await checkAndTransfer(on: device, details: details) {
             return try await waitFor(.profile, on: device, within: .seconds(15))
         }
-        try await device.tap(Self.closeButton)
-        var lastCloseTap = ContinuousClock.now
-        return try await waitFor(.profile, on: device, within: .seconds(15)) { screen in
-            guard screen.kind == .details, ContinuousClock.now - lastCloseTap >= .seconds(2) else { return }
-            self.append("\(device.name): still on the details — tapping X again")
-            try await device.tap(Self.closeButton, on: screen)
-            lastCloseTap = .now
+        return try await returnToProfile(on: device, within: .seconds(15))
+    }
+
+    /// Taps back through whatever covers the friend's profile after a trade
+    /// (the Pokémon's details, an appraisal or menu left open, a transfer
+    /// prompt, a game message) until the profile shows.
+    private func returnToProfile(on device: TradeDevice, within timeout: Duration) async throws -> TradeScreen {
+        let pacer = TapPacer()
+        return try await waitFor(.profile, on: device, within: timeout, stopsOnDialog: false) { screen in
+            guard pacer.allows(every: .milliseconds(1500)) else { return }
+            try await self.stepBack(on: device, from: screen)
         }
     }
 
@@ -890,11 +964,13 @@ final class AutoTraderModel {
     private static let pollInterval: Duration = .milliseconds(100)
 
     /// Polls one phone until it reads as `kind`. `nudge` is called on any other
-    /// screen, to act on in-between screens. A game message stops the run, and
-    /// so does a Special Trade notice when `stopsOnSpecialTrade` is set.
+    /// screen, to act on in-between screens. A game message stops the run
+    /// (unless `stopsOnDialog` is off, for `nudge` to answer it), and so does a
+    /// Special Trade notice when `stopsOnSpecialTrade` is set.
     private func waitFor(
         _ kind: TradeScreen.Kind, on device: TradeDevice, within timeout: Duration,
         stopsOnSpecialTrade: Bool = false,
+        stopsOnDialog: Bool = true,
         nudge: ((TradeScreen) async throws -> Void)? = nil
     ) async throws -> TradeScreen {
         let deadline = ContinuousClock.now + timeout
@@ -912,7 +988,7 @@ final class AutoTraderModel {
             let screen = try await device.read()
             if stopsOnSpecialTrade { try stopIfSpecialTrade(screen, on: device) }
             if screen.kind == kind { return screen }
-            if screen.kind == .dialog {
+            if stopsOnDialog, screen.kind == .dialog {
                 saveDebugImage(screen.image, named: "autotrader-\(device.source)-message.png")
                 throw AutoTraderError.gameMessage(device: device.name, text: screen.summary)
             }
@@ -957,48 +1033,29 @@ final class AutoTraderModel {
         case transfer(String)
     }
 
-    /// Appraises the Pokémon just received and transfers it when it ranks
-    /// worse than the keep rank in every league. Returns whether it was
-    /// transferred (the details screen is gone then). Anything uncertain —
-    /// the IVs not fully read, the species not matched, the IVs not
-    /// reproducing the CP on screen — keeps it: a transfer can't be undone.
+    /// Appraises the Pokémon just received and transfers it when it meets
+    /// the keep criteria in no league. Returns whether it was transferred
+    /// (the details screen is gone then). Anything uncertain — the appraisal
+    /// or menu not opening, the IVs not fully read, the species not matched,
+    /// the IVs not reproducing the CP on screen — keeps it: a transfer can't
+    /// be undone.
+    ///
+    /// Each step looks at what the phone shows and taps whatever moves it on
+    /// (a tap the phone missed is simply made again), rather than expecting
+    /// one exact screen after each tap.
     private func checkAndTransfer(on device: TradeDevice, details: TradeScreen) async throws -> Bool {
-        guard try await openAppraisal(on: device, details: details) else { return false }
-        let (verdict, checkID) = try await appraise(on: device)
-        return try await finishCheck(on: device, verdict: verdict, checkID: checkID)
-    }
-
-    /// Opens the appraisal through to its IV bars. Returns false, having
-    /// tapped nothing, when the Pokémon is kept unchecked (it's lucky).
-    private func openAppraisal(on device: TradeDevice, details: TradeScreen) async throws -> Bool {
         if details.contains("LUCKY") {
             append("\(device.name): keeping it — it's lucky")
             return false
         }
         step("\(device.name): appraising the Pokémon received")
-        try await device.tap(Self.appraiseButton, on: details)
-        // Tap on as soon as the appraisal's speech ("Overall, your …") shows,
-        // rather than after a fixed wait; if it never reads, tap on anyway.
-        let speech: TradeScreen
-        do {
-            speech = try await waitUntil(on: device, within: .milliseconds(2500), expected: "appraisal") {
-                $0.contains("OVERALL")
-            }
-        } catch is AutoTraderError {
-            append("\(device.name): didn't read the appraisal's speech; tapping on anyway")
-            try await device.tap(Self.appraisalTap)
-            return true
+        guard try await openAppraisal(on: device) else {
+            append("\(device.name): keeping it — the appraisal didn't open")
+            try await returnToDetails(on: device)
+            return false
         }
-        try await device.tap(Self.appraisalTap, on: speech)
-        return true
-    }
-
-    /// Closes the appraisal, then keeps or transfers. Returns whether the
-    /// Pokémon was transferred (the details screen is gone then).
-    private func finishCheck(on device: TradeDevice, verdict: Verdict, checkID: UUID) async throws -> Bool {
-        // One more tap closes the appraisal.
-        try await device.tap(Self.appraisalTap)
-        let back = try await waitFor(.details, on: device, within: .seconds(8))
+        let (verdict, checkID) = try await appraise(on: device)
+        try await returnToDetails(on: device)
 
         switch verdict {
         case .keep(let reason):
@@ -1007,16 +1064,116 @@ final class AutoTraderModel {
         case .transfer(let summary):
             step("\(device.name): transferring \(summary)")
             setOutcome(.transferring, for: checkID)
+            let transferred: Bool
             do {
-                try await transfer(on: device, from: back)
+                transferred = try await transfer(on: device)
             } catch {
                 setOutcome(.transferFailed, for: checkID)
                 throw error
+            }
+            guard transferred else {
+                setOutcome(.kept("the menu didn't open, so it wasn't transferred"), for: checkID)
+                append("\(device.name): keeping \(summary) — the menu didn't open")
+                try await returnToDetails(on: device)
+                return false
             }
             setOutcome(.transferred, for: checkID)
             transfersDone += 1
             append("\(device.name): transferred \(summary)")
             return true
+        }
+    }
+
+    /// Spaces out repeat taps, so a phone still animating toward the next
+    /// screen isn't tapped again before it has had time to get there.
+    @MainActor
+    private final class TapPacer {
+        private var last: ContinuousClock.Instant?
+
+        /// `justTapped` starts the first wait now, for a tap made just before.
+        init(justTapped: Bool = false) {
+            if justTapped { last = .now }
+        }
+
+        /// True (and starts a new wait) when `interval` has passed since the last tap.
+        func allows(every interval: Duration) -> Bool {
+            let now = ContinuousClock.now
+            if let last, now - last < interval { return false }
+            last = now
+            return true
+        }
+    }
+
+    /// Gets the appraisal's IV bars on screen from the details screen.
+    /// Returns false when they never show.
+    private func openAppraisal(on device: TradeDevice) async throws -> Bool {
+        let pacer = TapPacer()
+        let deadline = ContinuousClock.now + .seconds(12)
+        repeat {
+            try Task.checkCancellation()
+            let screen = try await device.read()
+            switch screen.kind {
+            case .appraisalBars:
+                return true
+            case .appraisalSpeech:
+                if pacer.allows(every: .milliseconds(1200)) { try await device.tap(Self.appraisalTap, on: screen) }
+            case .details:
+                if pacer.allows(every: .seconds(2)) { try await device.tap(Self.appraiseButton, on: screen) }
+            case .pokemonMenu:
+                // The menu has an APPRAISE item; otherwise close it.
+                if pacer.allows(every: .milliseconds(1500)) {
+                    if let appraise = screen.line(exactly: "APPRAISE") {
+                        try await device.tap(appraise.center, on: screen)
+                    } else {
+                        try await device.tap(Self.menuButton, on: screen)
+                    }
+                }
+            case .transferPrompt:
+                if pacer.allows(every: .milliseconds(1500)), let no = screen.line(exactly: "NO") {
+                    try await device.tap(no.center, on: screen)
+                }
+            case .dialog:
+                throw AutoTraderError.gameMessage(device: device.name, text: screen.summary)
+            default:
+                // Most likely the speech, not read: tap on, as a person would.
+                if pacer.allows(every: .milliseconds(2500)) { try await device.tap(Self.appraisalTap, on: screen) }
+            }
+            try await Task.sleep(for: Self.pollInterval)
+        } while ContinuousClock.now < deadline
+        return false
+    }
+
+    /// Closes whatever is over the details screen (the appraisal, the menu, a
+    /// transfer prompt) and returns once the details screen shows.
+    @discardableResult
+    private func returnToDetails(on device: TradeDevice) async throws -> TradeScreen {
+        let pacer = TapPacer()
+        return try await waitFor(.details, on: device, within: .seconds(12)) { screen in
+            guard screen.kind != .profile, pacer.allows(every: .milliseconds(1500)) else { return }
+            try await self.stepBack(on: device, from: screen)
+        }
+    }
+
+    /// One tap back toward the details screen and from there the profile,
+    /// from whichever overlay the phone shows after a trade. Taps nothing on
+    /// any other screen.
+    private func stepBack(on device: TradeDevice, from screen: TradeScreen) async throws {
+        switch screen.kind {
+        case .details:
+            try await device.tap(Self.closeButton, on: screen)
+        case .appraisalBars, .appraisalSpeech:
+            try await device.tap(Self.appraisalTap, on: screen)
+        case .pokemonMenu:
+            // The menu button turns into the menu's close button.
+            try await device.tap(Self.menuButton, on: screen)
+        case .transferPrompt:
+            if let no = screen.line(exactly: "NO") { try await device.tap(no.center, on: screen) }
+        case .dialog:
+            if let ok = screen.line(exactly: "OK") ?? screen.line(exactly: "OKAY") {
+                try await device.tap(ok.center, on: screen)
+            }
+        default:
+            break
         }
     }
 
@@ -1068,13 +1225,15 @@ final class AutoTraderModel {
         record.name = species.speciesName
         record.ivs = ivs
         record.cp = live.cp
-        let ranks = keepRanks
-        // Best rank per league across the family, for the list.
-        record.ranks = Self.keepLeagues.compactMap { league in
+        let criteria = keepCriteria.criteria
+        // Best rank per league across the family, for the list; `keeps` when
+        // any family member meets the league's criteria.
+        record.ranks = LeagueCriteriaSettings.leagues.compactMap { league in
             scan.bestRankHit(store: store, qualifying: { candidate, _ in candidate == league }).map {
-                let keep = ranks[league] ?? 0
-                return CheckRecord.LeagueRank(league: league, rank: $0.rank, speciesName: $0.speciesName,
-                                              keeps: keep > 0 && $0.rank <= keep)
+                let keeps = scan.bestRankHit(store: store, qualifying: { candidate, result in
+                    candidate == league && criteria[league]?.matches(result) == true
+                }) != nil
+                return CheckRecord.LeagueRank(league: league, rank: $0.rank, speciesName: $0.speciesName, keeps: keeps)
             }
         }
 
@@ -1087,83 +1246,78 @@ final class AutoTraderModel {
         }
 
         if let hit = scan.bestRankHit(store: store, qualifying: { league, result in
-            let keep = ranks[league] ?? 0
-            return keep > 0 && result.rank <= keep
+            criteria[league]?.matches(result) ?? false
         }) {
             return .keep("\(name) CP \(cp): rank \(hit.rank) in \(hit.league.title) League as \(hit.speciesName)")
         }
         return .transfer("\(name) CP \(cp)")
     }
 
-    /// Menu → TRANSFER → YES, from the details screen.
-    private func transfer(on device: TradeDevice, from details: TradeScreen) async throws {
-        try await device.tap(Self.menuButton, on: details)
-        let menu = try await waitUntil(on: device, within: .seconds(5), expected: "menu with TRANSFER") {
-            $0.line(exactly: "TRANSFER") != nil
-        }
-        guard let transfer = menu.line(exactly: "TRANSFER") else {
-            throw AutoTraderError.buttonNotFound(device: device.name, label: "TRANSFER button")
-        }
-        try await device.tap(transfer.center, on: menu)
-        var confirm = try await waitUntil(on: device, within: .seconds(5), expected: "transfer confirmation") {
-            Self.isTransferPrompt($0)
-        }
-        // The game can ask more than once (e.g. "…transfer this Dynamax
-        // Pokémon?" after the first YES); answer each prompt in turn.
-        for prompt in 1...Self.maxTransferPrompts {
-            // A transfer prompt that warns about something special is left for a person.
-            if let flagged = ["LUCKY", "SHINY", "LEGENDARY", "MYTHICAL", "SPECIAL", "PURIFIED"].first(where: { confirm.contains($0) }) {
-                if let no = confirm.line(exactly: "NO") { try await device.tap(no.center, on: confirm) }
-                saveDebugImage(confirm.image, named: "autotrader-\(device.source)-transfer.png")
-                throw AutoTraderError.gameMessage(
-                    device: device.name, text: "the transfer prompt mentions \(flagged.lowercased()), so it was cancelled. \(confirm.summary)")
-            }
-            guard let yes = confirm.line(exactly: "YES") else {
-                throw AutoTraderError.buttonNotFound(device: device.name, label: "YES button")
-            }
-            if prompt > 1 { append("\(device.name): confirming again (\(confirm.summary))") }
-            try await device.tap(yes.center, on: confirm)
-            // Done as soon as the phone is back on the profile. Otherwise look
-            // again after the prompt has had time to go: a chained prompt can
-            // replace it right away, so its going away alone proves nothing.
-            let deadline = ContinuousClock.now + .milliseconds(1200)
-            var next: TradeScreen
-            repeat {
-                try await Task.sleep(for: Self.pollInterval)
-                next = try await device.read()
-                if next.kind == .profile { return }
-            } while ContinuousClock.now < deadline
-            guard Self.isTransferPrompt(next) else { return }
-            confirm = next
-        }
-        throw AutoTraderError.unexpectedScreen(
-            device: device.name, expected: "the transfer to finish", saw: confirm.summary)
-    }
-
-    /// Up to how many transfer confirmations in a row get a YES.
-    private static let maxTransferPrompts = 3
-
-    private static func isTransferPrompt(_ screen: TradeScreen) -> Bool {
-        screen.line(exactly: "YES") != nil && screen.contains("TRANSFER")
-    }
-
-    /// Polls one phone until `matches` accepts its screen.
-    private func waitUntil(
-        on device: TradeDevice, within timeout: Duration, expected: String,
-        poll: Duration = pollInterval, _ matches: (TradeScreen) -> Bool
-    ) async throws -> TradeScreen {
-        let deadline = ContinuousClock.now + timeout
-        var last: TradeScreen?
+    /// Menu → TRANSFER → YES, from the details screen. Returns false, with
+    /// nothing transferred, when the menu never opens.
+    private func transfer(on device: TradeDevice) async throws -> Bool {
+        let pacer = TapPacer()
+        var menuTaps = 0
+        var yesTaps = 0
+        var lastPrompt: TradeScreen?
+        let deadline = ContinuousClock.now + .seconds(20)
         repeat {
             try Task.checkCancellation()
             let screen = try await device.read()
-            if matches(screen) { return screen }
-            last = screen
-            try await Task.sleep(for: poll)
+            switch screen.kind {
+            case .profile where yesTaps > 0:
+                return true
+            case .details where yesTaps == 0:
+                guard menuTaps < Self.maxMenuTaps else { return false }
+                if pacer.allows(every: .seconds(2)) {
+                    menuTaps += 1
+                    if menuTaps > 1 { append("\(device.name): menu didn't open — tapping it again") }
+                    try await device.tap(Self.menuButton, on: screen)
+                }
+            case .pokemonMenu where yesTaps == 0:
+                if pacer.allows(every: .milliseconds(1500)), let transfer = screen.line(exactly: "TRANSFER") {
+                    try await device.tap(transfer.center, on: screen)
+                }
+            case .transferPrompt:
+                // A transfer prompt that warns about something special is left for a person.
+                if let flagged = ["LUCKY", "SHINY", "LEGENDARY", "MYTHICAL", "SPECIAL", "PURIFIED"].first(where: { screen.contains($0) }) {
+                    if let no = screen.line(exactly: "NO") { try await device.tap(no.center, on: screen) }
+                    saveDebugImage(screen.image, named: "autotrader-\(device.source)-transfer.png")
+                    throw AutoTraderError.transferFlagged(device: device.name, flag: flagged.lowercased(), text: screen.summary)
+                }
+                // The game can ask more than once (e.g. "…transfer this Dynamax
+                // Pokémon?" after the first YES); each prompt gets a YES, and a
+                // YES the phone missed is tapped again.
+                guard pacer.allows(every: .milliseconds(1500)), let yes = screen.line(exactly: "YES") else { break }
+                guard yesTaps < Self.maxTransferYes else {
+                    throw AutoTraderError.unexpectedScreen(
+                        device: device.name, expected: "the transfer to finish", saw: screen.summary)
+                }
+                if let lastPrompt, lastPrompt.texts != screen.texts {
+                    append("\(device.name): confirming again (\(screen.summary))")
+                }
+                yesTaps += 1
+                lastPrompt = screen
+                try await device.tap(yes.center, on: screen)
+            case .appraisalBars, .appraisalSpeech:
+                if pacer.allows(every: .milliseconds(1500)) { try await device.tap(Self.appraisalTap, on: screen) }
+            case .dialog:
+                throw AutoTraderError.gameMessage(device: device.name, text: screen.summary)
+            default:
+                // Animating between screens; look again.
+                break
+            }
+            try await Task.sleep(for: Self.pollInterval)
         } while ContinuousClock.now < deadline
-        if let last { saveDebugImage(last.image, named: "autotrader-\(device.source)-unexpected.png") }
-        throw AutoTraderError.unexpectedScreen(device: device.name, expected: expected, saw: last?.summary ?? "nothing readable")
+        guard yesTaps > 0 else { return false }
+        throw AutoTraderError.unexpectedScreen(
+            device: device.name, expected: "the transfer to finish", saw: lastPrompt?.summary ?? "nothing readable")
     }
+
+    /// How many times the menu button is tapped before giving up on a transfer.
+    private static let maxMenuTaps = 4
+    /// Up to how many YES taps a transfer gets (chained prompts plus missed taps).
+    private static let maxTransferYes = 5
 
     /// Writes a frame to the temp folder so a misread can be inspected.
     private func saveDebugImage(_ image: CGImage, named name: String) {

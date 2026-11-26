@@ -710,14 +710,17 @@ final class GiftSenderModel {
     /// already-selected option flips its direction, which re-sorts again.
     private func ensureSortMode() async throws {
         step("Re-sorting the list so it starts at the top")
-        try await tap(Self.sortButton)
-        let first = try await waitFor([.sortMenu], within: .seconds(5))
+        let list = try await readScreen()
+        let first = try await tapAndWait(from: list, for: [.sortMenu]) { _ in
+            try await self.tap(Self.sortButton)
+        }
         guard let other = first.line(containing: "RECENT") else {
             throw GiftSenderError.buttonNotFound("RECENT")
         }
         append("Selecting a different sort (Recent) first")
-        try await tap(other.center)
-        _ = try await waitFor([.friendsList], within: .seconds(5))
+        _ = try await tapAndWait(from: first, for: [.friendsList]) { screen in
+            try await self.tap((screen.line(containing: "RECENT") ?? other).center)
+        }
         try await settle(.milliseconds(500))
 
         // `resorted` guards against the Recent tap having missed: a menu that
@@ -725,8 +728,10 @@ final class GiftSenderModel {
         var resorted = false
         for _ in 0..<4 {
             try Task.checkCancellation()
-            try await tap(Self.sortButton)
-            let menu = try await waitFor([.sortMenu], within: .seconds(5))
+            let list = try await readScreen()
+            let menu = try await tapAndWait(from: list, for: [.sortMenu]) { _ in
+                try await self.tap(Self.sortButton)
+            }
             guard let target = menu.line(containing: "CAN RECEIVE A GIFT") else {
                 throw GiftSenderError.buttonNotFound("CAN RECEIVE A GIFT")
             }
@@ -736,15 +741,17 @@ final class GiftSenderModel {
 
             let isTarget = state.selectedLabel == "CAN RECEIVE A GIFT"
             if isTarget, state.direction == .down, resorted {
-                try await tap(Self.sortButton) // the menu's X sits where the sort button was
-                _ = try await waitFor([.friendsList], within: .seconds(5))
+                _ = try await tapAndWait(from: menu, for: [.friendsList]) { _ in
+                    try await self.tap(Self.sortButton) // the menu's X sits here too
+                }
                 try await settle(.milliseconds(500))
                 return
             }
             append(isTarget ? "Flipping the sort direction" : "Selecting \"Can receive a gift\"")
-            try await tap(target.center)
+            _ = try await tapAndWait(from: menu, for: [.friendsList]) { screen in
+                try await self.tap((screen.line(containing: "CAN RECEIVE A GIFT") ?? target).center)
+            }
             resorted = true
-            _ = try await waitFor([.friendsList], within: .seconds(5))
             try await settle(.milliseconds(500))
         }
         throw GiftSenderError.sortDirectionStuck
@@ -799,7 +806,9 @@ final class GiftSenderModel {
         step("Opening \(name.text)")
         // Tap toward the left of the line in case OCR fused the name with
         // the "Today"/"ONLINE" label at the right of the row.
-        try await tap(CGPoint(x: name.box.minX + min(name.box.width, 0.25) / 2, y: name.center.y))
+        _ = try await tapAndWait(from: screen, for: [.profile, .giftReceived, .unopenedGift]) { _ in
+            try await self.tap(CGPoint(x: name.box.minX + min(name.box.width, 0.25) / 2, y: name.center.y))
+        }
     }
 
     /// Handles one friend from whatever screen their tap/swipe landed on
@@ -832,8 +841,9 @@ final class GiftSenderModel {
             try await dismissDialog(next)
             return .outOfGifts
         case .giftPicker:
-            try await tap(firstGift(on: next))
-            next = try await waitFor([.sendGift, .outOfGifts], within: .seconds(10))
+            next = try await tapAndWait(from: next, for: [.sendGift, .outOfGifts]) { screen in
+                try await self.tap(self.firstGift(on: screen))
+            }
             if next.kind == .outOfGifts {
                 try await dismissDialog(next)
                 return .outOfGifts
@@ -848,10 +858,16 @@ final class GiftSenderModel {
         if pinsGifts {
             try await pinGift(besideButtonAt: send.center.y)
         }
-        try await tapButtonSkippingAnimationIfEnabled(send)
-
-        // The send animation can take a while; the profile reappears when it's done.
-        let after = try await waitFor([.profile, .alreadySent, .outOfGifts], within: .seconds(25))
+        // The send animation can take a while; retry only while the gift's SEND
+        // screen is still visible, never once the animation has started.
+        let after = try await tapAndWait(
+            from: next, for: [.profile, .alreadySent, .outOfGifts], within: .seconds(25)
+        ) { screen in
+            guard let button = screen.line(exactly: "SEND") else {
+                throw GiftSenderError.buttonNotFound("SEND")
+            }
+            try await self.tapButtonSkippingAnimationIfEnabled(button)
+        }
         switch after.kind {
         case .alreadySent:
             try await dismissDialog(after)
@@ -864,31 +880,16 @@ final class GiftSenderModel {
         }
     }
 
-    /// Taps SEND GIFT on a friend's profile and waits for the next screen.
-    /// A tap can be lost, for instance if it lands while the page is still
-    /// sliding in after the swipe. So if the profile is still showing a few
-    /// seconds later, the button is re-located on a fresh frame and tapped
-    /// again. Retrying is safe because it only happens while SEND GIFT is
-    /// still on screen, unlike a repeated X, which could back out too far.
+    /// Re-locates SEND GIFT on each retry, since the profile may still be sliding in.
     private func tapSendGiftAndWait(from profile: ScreenRead) async throws -> ScreenRead {
-        let expected: Set<ScreenRead.Kind> = [.giftPicker, .sendGift, .alreadySent, .outOfGifts, .unopenedGift]
-        var screen = profile
-        for attempt in 1...3 {
+        try await tapAndWait(
+            from: profile, for: [.giftPicker, .sendGift, .alreadySent, .outOfGifts, .unopenedGift]
+        ) { screen in
             guard let sendGift = screen.line(containing: "SEND GIFT") else {
                 throw GiftSenderError.buttonNotFound("SEND GIFT")
             }
-            // The icon above the label is the roomier part of the button.
-            try await tap(CGPoint(x: sendGift.center.x, y: sendGift.center.y - 0.04))
-            do {
-                return try await waitFor(expected, within: .seconds(attempt == 3 ? 10 : 3))
-            } catch GiftSenderError.unexpectedScreen(_, let saw) where attempt < 3 {
-                append("SEND GIFT tap didn't register (on screen: \(saw)) — tapping again")
-                screen = try await readScreen()
-                // The game may have responded just after the wait gave up.
-                if let kind = screen.kind, expected.contains(kind) { return screen }
-            }
+            try await self.tap(CGPoint(x: sendGift.center.x, y: sendGift.center.y - 0.04))
         }
-        throw GiftSenderError.buttonNotFound("SEND GIFT")
     }
 
     /// A friend's gift is showing. Optionally pins it, then opens it (unless
@@ -908,16 +909,19 @@ final class GiftSenderModel {
             append("\(sender) sent us a gift — skipping it, the daily open limit was reached")
             return try await closeReceivedGift()
         }
-        guard let open = received.line(exactly: "OPEN") else {
+        guard received.line(exactly: "OPEN") != nil else {
             throw GiftSenderError.buttonNotFound("OPEN")
         }
 
         append("\(sender) sent us a gift — opening it")
-        try await tapButtonSkippingAnimationIfEnabled(open)
-        // Opening plays an animation before the profile comes back. (The
-        // received-gift screen isn't in this set: it's what's showing until
-        // the tap registers, so it would match immediately.)
-        let after = try await waitFor([.profile, .openLimit], within: .seconds(30))
+        let after = try await tapAndWait(
+            from: received, for: [.profile, .openLimit], within: .seconds(30)
+        ) { screen in
+            guard let button = screen.line(exactly: "OPEN") else {
+                throw GiftSenderError.buttonNotFound("OPEN")
+            }
+            try await self.tapButtonSkippingAnimationIfEnabled(button)
+        }
         guard after.kind == .openLimit else { return after }
 
         rememberOpenLimit(from: after)
@@ -931,36 +935,34 @@ final class GiftSenderModel {
     /// taps the X where it sits at that moment, which skips the animation and
     /// reward screens. Waiting for the button to go, instead of tapping the X
     /// on a timer, means the X is tapped exactly once and can't back out too far.
-    /// If the button never goes, the tap is retried (up to 3 taps) since the
-    /// button is still there to tap. The caller waits for the next screen as usual.
+    /// The caller retries on a fresh screen if the button never responds.
     private func tapButtonSkippingAnimationIfEnabled(_ button: OCRLine) async throws {
         guard skipsAnimations else {
             try await tap(button.center)
             return
         }
-        for attempt in 1...3 {
-            try await scanner.tapMirroring(x: button.center.x, y: button.center.y)
-            let deadline = ContinuousClock.now + .seconds(2.5)
-            repeat {
-                try await settle(.milliseconds(40))
-                let image = try await scanner.captureMirroringImage()
-                let visible = await scanner.isPillButtonVisible(
-                    in: image, centerX: button.center.x, centerY: button.center.y)
-                if !visible {
-                    try await scanner.tapMirroring(x: Self.closeButton.x, y: Self.closeButton.y)
-                    try await settle(.milliseconds(350))
-                    return
-                }
-            } while ContinuousClock.now < deadline
-            if attempt < 3 { append("The button didn't respond — tapping it again") }
-        }
-        // Still there after 3 taps; the caller's wait will report what's on screen.
+        try await scanner.tapMirroring(x: button.center.x, y: button.center.y)
+        let deadline = ContinuousClock.now + .seconds(2.5)
+        repeat {
+            try await settle(.milliseconds(40))
+            let image = try await scanner.captureMirroringImage()
+            let visible = await scanner.isPillButtonVisible(
+                in: image, centerX: button.center.x, centerY: button.center.y)
+            if !visible {
+                try await scanner.tapMirroring(x: Self.closeButton.x, y: Self.closeButton.y)
+                try await settle(.milliseconds(350))
+                return
+            }
+        } while ContinuousClock.now < deadline
     }
 
     /// Taps the X on the received-gift screen and waits for the profile.
     private func closeReceivedGift() async throws -> ScreenRead {
-        try await tap(Self.closeButton)
-        return try await waitFor([.profile], within: .seconds(10))
+        let screen = try await waitFor([.giftReceived, .profile], within: .seconds(10))
+        if screen.kind == .profile { return screen }
+        return try await tapAndWait(from: screen, for: [.profile]) { _ in
+            try await self.tap(Self.closeButton)
+        }
     }
 
     private func rememberOpenLimit(from screen: ScreenRead) {
@@ -1051,16 +1053,58 @@ final class GiftSenderModel {
 
     private func swipeToNextFriend() async throws {
         step("Next friend")
-        // The swipe has to run along the row of buttons (SEND GIFT / TRADE /
-        // BATTLE): anywhere above it lands on the avatar, which just rotates.
-        // The row is found from the SEND GIFT label, since its height moves
-        // with the number of buttons and whether a buddy line is showing.
-        let screen = try await readScreen()
-        let rowY = screen.line(containing: "SEND GIFT").map { $0.center.y - 0.015 } ?? 0.70
-        let startX = screen.line(exactly: "BATTLE")?.center.x ?? 0.85
-        try await scanner.swipeMirroring(
-            from: CGPoint(x: startX, y: rowY), to: CGPoint(x: 0.08, y: rowY), duration: .milliseconds(200))
-        try await settle(.milliseconds(600))
+        let previous = try await waitFor([.profile, .unopenedGift], within: .seconds(10))
+        guard let previousName = profileName(on: previous) else {
+            throw GiftSenderError.buttonNotFound("friend's name before swiping")
+        }
+        let rowY = previous.line(containing: "SEND GIFT").map { $0.center.y - 0.015 } ?? 0.70
+        var last = previous
+        for attempt in 0..<3 {
+            try Task.checkCancellation()
+            // Move below the avatar on retries, without reaching the bottom X.
+            let y = min(rowY + Double(attempt) * 0.06, 0.86)
+            try await scanner.swipeMirroring(
+                from: CGPoint(x: 0.85, y: y), to: CGPoint(x: 0.08, y: y),
+                duration: .milliseconds(250))
+            try await settle(.milliseconds(600))
+            let deadline = ContinuousClock.now + .seconds(4)
+            var candidate: String?
+            repeat {
+                last = try await readScreen()
+                let name: String?
+                switch last.kind {
+                case .profile, .unopenedGift:
+                    name = profileName(on: last)
+                case .giftReceived:
+                    name = senderName(on: last)
+                default:
+                    name = nil
+                }
+                // Two frames must agree, so a partially animated name isn't
+                // enough to count a new friend or send another gift.
+                let identity = name.map { $0.uppercased().trimmingCharacters(in: .whitespacesAndNewlines) }
+                let oldIdentity = previousName.uppercased().trimmingCharacters(in: .whitespacesAndNewlines)
+                if let identity, identity != oldIdentity, identity == candidate {
+                    currentFriend = name
+                    return
+                }
+                candidate = identity
+                try await settle(.milliseconds(300))
+            } while ContinuousClock.now < deadline
+            if attempt < 2 {
+                if candidate == previousName.uppercased().trimmingCharacters(in: .whitespacesAndNewlines) {
+                    step(String(localized: "Still on the same friend — swiping again lower",
+                                comment: "Gift sender recovery status when a swipe leaves the same friend visible."))
+                } else {
+                    step(String(localized: "Couldn't confirm a new friend — swiping again lower",
+                                comment: "Gift sender recovery status when the friend's name can't be read after swiping."))
+                }
+            }
+        }
+        throw GiftSenderError.unexpectedScreen(
+            expected: String(localized: "a different friend after swiping",
+                             comment: "Expected screen in a gift sender error."),
+            saw: last.summary)
     }
 
     // MARK: Screen helpers
@@ -1117,6 +1161,41 @@ final class GiftSenderModel {
             screen.unopenedBannerSeen = true
         }
         return screen
+    }
+
+    /// Retries a lost tap only while two fresh readings still identify the
+    /// source screen. Unknown screens and animations are allowed to finish.
+    /// All retries share the original deadline and are capped at three taps.
+    private func tapAndWait(
+        from source: ScreenRead,
+        for kinds: Set<ScreenRead.Kind>,
+        within timeout: Duration = .seconds(10),
+        action: (ScreenRead) async throws -> Void
+    ) async throws -> ScreenRead {
+        let deadline = ContinuousClock.now + timeout
+        try Task.checkCancellation()
+        try await action(source)
+        var attempts = 1
+        var retryAfter = ContinuousClock.now + .seconds(3)
+        var sourceFrames = 0
+        var last = source
+        repeat {
+            try Task.checkCancellation()
+            last = try await readScreen()
+            if let kind = last.kind, kinds.contains(kind) { return last }
+            sourceFrames = source.kind != nil && last.kind == source.kind ? sourceFrames + 1 : 0
+            if sourceFrames >= 2, attempts < 3, ContinuousClock.now >= retryAfter {
+                append(String(localized: "The tap didn't register — still on the previous screen, tapping again",
+                              comment: "Gift sender log when retrying a missed tap."))
+                try await action(last)
+                attempts += 1
+                sourceFrames = 0
+                retryAfter = ContinuousClock.now + .seconds(3)
+            }
+            try await settle(.milliseconds(300))
+        } while ContinuousClock.now < deadline
+        throw GiftSenderError.unexpectedScreen(
+            expected: kinds.map(\.rawValue).sorted().joined(separator: " or "), saw: last.summary)
     }
 
     /// Polls the screen until it reads as one of `kinds`.

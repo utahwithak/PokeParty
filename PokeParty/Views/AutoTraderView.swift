@@ -146,38 +146,6 @@ struct AutoTraderChecksView: View {
         .navigationTitle("Auto Trader")
     }
 
-    /// League name, then "Top [rank] ⇅" and a switch to count the league at all.
-    private func keepRankRow(_ league: CheckLeague) -> some View {
-        let rank = model.keepRankBinding(league)
-        let isOn = Binding(
-            get: { rank.wrappedValue > 0 },
-            set: { rank.wrappedValue = $0 ? 100 : 0 })
-        return LabeledContent("\(league.title) League") {
-            HStack(spacing: 6) {
-                if isOn.wrappedValue {
-                    Text("Top")
-                        .foregroundStyle(.secondary)
-                    TextField("Rank", value: clamped(rank), format: .number)
-                        .labelsHidden()
-                        .multilineTextAlignment(.trailing)
-                        .frame(width: 56)
-                    Stepper("Rank", value: clamped(rank), in: 1...4096, step: 10)
-                        .labelsHidden()
-                }
-                Toggle("Count \(league.title) League", isOn: isOn)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .padding(.leading, 6)
-            }
-        }
-    }
-
-    /// Keeps a typed rank within the 4096 IV spreads there are.
-    private func clamped(_ rank: Binding<Int>) -> Binding<Int> {
-        Binding(get: { rank.wrappedValue }, set: { rank.wrappedValue = min(max($0, 1), 4096) })
-    }
-
     @ViewBuilder
     private var settings: some View {
         Section {
@@ -195,13 +163,11 @@ struct AutoTraderChecksView: View {
             Text("Each phone types its own search into its Pokémon list and trades the first match.")
         }
         Section {
-            ForEach(AutoTraderModel.keepLeagues) { league in
-                keepRankRow(league)
-            }
+            LeagueCriteriaEditor()
         } header: {
             Text("Check & transfer")
         } footer: {
-            Text("After each trade, appraises the Pokémon received and keeps it if it (or an evolution) ranks in the top of any league switched on; otherwise it's transferred. Anything it can't read for sure is kept.")
+            Text("After each trade, appraises the Pokémon received and keeps it if it (or an evolution) ranks in the top of any league switched on, with that build reaching the CP set; otherwise it's transferred. Anything it can't read for sure is kept. Shared with Beta Scan's auto-advance.")
         }
         Section {
             Stepper(value: $model.maxTrades, in: 0...100) {

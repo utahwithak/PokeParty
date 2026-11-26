@@ -15,6 +15,7 @@ struct BattleHUDTeamPanel: View {
     let store: RankingsStore
     let model: TeamBuilderModel
     let savedTeams: SavedTeamsStore
+    var openTeamBuilder: () -> Void = {}
 
     @State private var searchText = ""
     /// `RankingFormat.id` to show, or nil for every league.
@@ -177,12 +178,7 @@ struct BattleHUDTeamPanel: View {
     private func teamRow(_ team: Team, in group: LeagueGroup) -> some View {
         let isLoaded = group.format != nil && team.matches(store.format) && team.members == model.members
         return Button {
-            guard let format = group.format else { return }
-            model.select(team, for: format)
-            store.format = format
-            lastTeamId = team.id.uuidString
-            lastFormatId = format.id
-            Self.didRestoreLastTeam = true
+            if let format = group.format { load(team, in: format) }
         } label: {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -199,8 +195,24 @@ struct BattleHUDTeamPanel: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button("Edit Team", systemImage: "pencil") {
+                guard let format = group.format else { return }
+                load(team, in: format)
+                openTeamBuilder()
+            }
+            .disabled(group.format == nil)
+        }
         .disabled(group.format == nil)
         .help(group.format == nil ? "This cup has ended, so it can't be coached." : "Load this team into Battle HUD")
+    }
+
+    private func load(_ team: Team, in format: RankingFormat) {
+        model.select(team, for: format)
+        store.format = format
+        lastTeamId = team.id.uuidString
+        lastFormatId = format.id
+        Self.didRestoreLastTeam = true
     }
 }
 
@@ -209,6 +221,7 @@ struct BattleHUDDetailView: View {
     let store: RankingsStore
     let model: TeamBuilderModel
     let savedTeams: SavedTeamsStore
+    let bench: BenchStore
     /// Jumps to the Team Builder, for the no-team guide.
     var openTeamBuilder: (() -> Void)?
     @State private var coach: BattleCoachModel
@@ -223,11 +236,12 @@ struct BattleHUDDetailView: View {
     @State private var resetToken = UUID()
     /// A past game picked from the set tracker; nil follows the game in progress.
     @State private var selectedBattleId: UUID?
-    init(store: RankingsStore, model: TeamBuilderModel, savedTeams: SavedTeamsStore, history: BattleHistoryStore,
+    init(store: RankingsStore, model: TeamBuilderModel, savedTeams: SavedTeamsStore, bench: BenchStore, history: BattleHistoryStore,
          openTeamBuilder: (() -> Void)? = nil) {
         self.store = store
         self.model = model
         self.savedTeams = savedTeams
+        self.bench = bench
         self.openTeamBuilder = openTeamBuilder
         _coach = State(initialValue: BattleCoachModel(history: history))
     }
@@ -534,18 +548,13 @@ struct BattleHUDDetailView: View {
             if index < model.members.count {
                 let fainted = coach.inputs.fainted.contains(index)
                 let active = coach.inputs.myActive == index && !fainted
-                TeamMemberCard(
-                    index: index, store: store, model: model,
-                    showsEditControls: false, isFainted: fainted,
+                BattleHUDMemberCard(
+                    index: index, store: store, model: model, bench: bench,
+                    isFainted: fainted, isActive: active,
                     onToggleFainted: {
                         if fainted { coach.inputs.fainted.remove(index) } else { coach.inputs.fainted.insert(index) }
-                    })
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(active ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), lineWidth: 2))
-                    // Tapping the card makes it the Pokémon on the field.
-                    .contentShape(Rectangle())
-                    .onTapGesture { if !fainted { coach.inputs.myActive = index } }
+                    },
+                    onActivate: { if !fainted { coach.inputs.myActive = index } })
             } else if padEmpty {
                 Color.clear.frame(maxWidth: .infinity)
             }
@@ -554,5 +563,77 @@ struct BattleHUDDetailView: View {
 
     private func refresh() {
         coach.refresh(team: model.members, opponents: opponents, store: store)
+    }
+}
+
+/// Keeps popover state on the card that opened it, including in the HUD's adaptive layouts.
+private struct BattleHUDMemberCard: View {
+    let index: Int
+    let store: RankingsStore
+    let model: TeamBuilderModel
+    let bench: BenchStore
+    let isFainted: Bool
+    let isActive: Bool
+    let onToggleFainted: () -> Void
+    let onActivate: () -> Void
+
+    private enum Presentation {
+        case replace
+        case edit
+    }
+
+    @State private var presentation: Presentation?
+
+    var body: some View {
+        TeamMemberCard(
+            index: index, store: store, model: model,
+            onReplace: { presentation = .replace },
+            showsEditControls: false, isFainted: isFainted,
+            onToggleFainted: onToggleFainted)
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), lineWidth: 2))
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onActivate)
+            .contextMenu {
+                Button("Replace Pokémon…", systemImage: "arrow.triangle.2.circlepath") {
+                    presentation = .replace
+                }
+                Button("Edit Pokémon…", systemImage: "pencil") {
+                    presentation = .edit
+                }
+            }
+            .popover(isPresented: Binding(
+                get: { presentation != nil },
+                set: { if !$0 { presentation = nil } }
+            )) {
+                popoverContent
+                    #if os(iOS)
+                    .presentationCompactAdaptation(.sheet)
+                    #endif
+            }
+    }
+
+    @ViewBuilder
+    private var popoverContent: some View {
+        switch presentation {
+        case .replace:
+            TeamPokemonPicker(store: store, model: model, bench: bench, replacing: index,
+                              onDone: { presentation = nil })
+        case .edit:
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Edit Pokémon").font(.headline)
+                    Spacer()
+                    Button("Done") { presentation = nil }
+                }
+                TeamMemberCard(index: index, store: store, model: model,
+                               onReplace: { presentation = .replace }, showsEditControls: false)
+            }
+            .padding()
+            .frame(idealWidth: 360)
+        case nil:
+            EmptyView()
+        }
     }
 }

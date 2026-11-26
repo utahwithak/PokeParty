@@ -12,11 +12,10 @@ struct TeamMemberCard: View {
     let index: Int
     let store: RankingsStore
     @Bindable var model: TeamBuilderModel
-    /// When set, the card shows a swap button that calls it (the Team Builder
-    /// opens its Pokémon picker; Battle HUD leaves it off).
+    /// When set, the card shows a swap button that opens the Pokémon picker.
     var onReplace: (() -> Void)? = nil
-    /// Reorder arrows and the remove button. Battle HUD hides them: the team is
-    /// fixed there, and the card carries a fainted pill instead.
+    /// Reorder arrows and the remove button. Battle HUD hides them and shows
+    /// a fainted pill instead.
     var showsEditControls = true
     /// Battle HUD: whether this Pokémon has fainted, and the toggle for it.
     var isFainted = false

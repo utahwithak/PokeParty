@@ -385,33 +385,54 @@ final class ScanModel {
         return best
     }
 
-    /// Infers the actual current level from the scanned maxHP and known IVs.
-    /// HP = floor(cpm × (baseHp + hpIV)) is an exact formula, so iterating
-    /// the CPM table gives an exact level match; falls back to the OCR'd level.
+    /// Infers the actual current level from the scanned max HP / CP and the
+    /// known IVs. HP = floor(cpm × (baseHp + hpIV)) and the CP formula are
+    /// both exact, so iterating the CPM table gives the level(s) each reading
+    /// allows. HP is the more reliable OCR read, so it's the primary signal
+    /// and CP (when read) narrows it; either one alone still works, so a
+    /// missed CP doesn't leave the level — and the over-cap check — unknown.
+    /// Falls back to the OCR'd level.
     func determinedLevel(store: RankingsStore) -> Double? {
         guard case .found(let live) = liveStatus, let sid = live.speciesId,
               let species = store.pokemonById[sid] else { return nil }
 
-        // Only reverse-solve from maxHP when the HP IV is an actual
-        // reading — `currentIVs.hp` falls back to a neutral 15 when
-        // nothing's resolved, and solving against that fake value
-        // produces a level that looks exact but isn't backed by anything.
-        if hasResolvedIVs, let maxHP = live.maxHP {
-            let baseHpPlusIV = Double(species.baseStats.hp + currentIVs.hp)
-            var matches: [Double] = []
-            for (index, cpm) in IVCalculator.cpms.enumerated() {
-                if Int((cpm * baseHpPlusIV).rounded(.down)) == maxHP {
-                    matches.append(1.0 + Double(index) * 0.5)
-                }
+        // Only reverse-solve when the IVs are an actual reading —
+        // `currentIVs` falls back to a neutral 15/15/15 when nothing's
+        // resolved, and solving against that fake value produces a level
+        // that looks exact but isn't backed by anything.
+        guard hasResolvedIVs else { return live.level }
+        let ivs = currentIVs
+        let levels = IVCalculator.cpms.indices.map { 1.0 + Double($0) * 0.5 }
+
+        let hpLevels: [Double] = live.maxHP.map { maxHP in
+            let baseHpPlusIV = Double(species.baseStats.hp + ivs.hp)
+            return levels.filter { level in
+                guard let cpm = IVCalculator.cpm(forLevel: level) else { return false }
+                return Int((cpm * baseHpPlusIV).rounded(.down)) == maxHP
             }
-            if !matches.isEmpty {
-                if let sl = live.level {
-                    return matches.min(by: { abs($0 - sl) < abs($1 - sl) })
-                }
-                return matches.first
+        } ?? []
+        let cpLevels: [Double] = live.cp.map { cp in
+            levels.filter { level in
+                guard let cpm = IVCalculator.cpm(forLevel: level) else { return false }
+                return IVCalculator.cp(
+                    baseAtk: species.baseStats.atk, baseDef: species.baseStats.def, baseHp: species.baseStats.hp,
+                    ivs: ivs, cpm: cpm) == cp
             }
+        } ?? []
+
+        // HP often fits two neighbouring levels; a CP read that agrees
+        // picks between them. A CP that matches none of them is a misread
+        // and is ignored in favour of HP.
+        let both = hpLevels.filter(cpLevels.contains)
+        let matches = !both.isEmpty ? both : (!hpLevels.isEmpty ? hpLevels : cpLevels)
+        guard !matches.isEmpty else { return live.level }
+        if let sl = live.level {
+            return matches.min(by: { abs($0 - sl) < abs($1 - sl) })
         }
-        return live.level
+        // Still ambiguous: take the lowest level (lowest CP), so a Pokémon
+        // right at a league's cap gets the benefit of the doubt rather
+        // than being swiped past.
+        return matches.first
     }
 
     // MARK: - Staging

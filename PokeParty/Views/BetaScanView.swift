@@ -528,57 +528,10 @@ final class AutoAdvanceModel {
     /// Master toggle; off by default so opening Beta Scan doesn't start
     /// swiping through the box unexpectedly.
     var isEnabled = false
-    /// Per-league stop criteria: auto-advance stops once the current
-    /// Pokémon ranks `maxRank` or better in a league *and* its build there
-    /// reaches at least `minCP`.
-    struct LeagueCriteria: Codable {
-        var maxRank: Int
-        var minCP: Int
-    }
-    private static let defaultCriteria: [CheckLeague: LeagueCriteria] = [
-        .great: LeagueCriteria(maxRank: 100, minCP: 1400),
-        .ultra: LeagueCriteria(maxRank: 100, minCP: 2300),
-        .master: LeagueCriteria(maxRank: 100, minCP: 3000),
-    ]
-    private static let criteriaDefaultsKey = "betaScan.autoAdvanceCriteria"
+    /// Auto-advance stops on a Pokémon that meets these (shared with the
+    /// Auto Trader's check & transfer).
+    let criteria = LeagueCriteriaSettings.shared
 
-    /// Persisted to UserDefaults (keyed by league cap) on every change.
-    var criteria: [CheckLeague: LeagueCriteria] {
-        didSet {
-            let encodable = Dictionary(uniqueKeysWithValues: criteria.map { (String($0.key.rawValue), $0.value) })
-            if let data = JSONFileStore.encode(encodable) {
-                UserDefaults.standard.set(data, forKey: Self.criteriaDefaultsKey)
-            }
-        }
-    }
-
-    init() {
-        var loaded = Self.defaultCriteria
-        if let data = UserDefaults.standard.data(forKey: Self.criteriaDefaultsKey),
-           let stored = JSONFileStore.decode([String: LeagueCriteria].self, from: data) {
-            for (key, value) in stored {
-                if let raw = Int(key), let league = CheckLeague(rawValue: raw) { loaded[league] = value }
-            }
-        }
-        criteria = loaded
-    }
-    static let criteriaLeagues: [CheckLeague] = [.great, .ultra, .master]
-
-    private func criteriaBinding(_ league: CheckLeague) -> LeagueCriteria {
-        criteria[league] ?? LeagueCriteria(maxRank: 0, minCP: 0)
-    }
-
-    func maxRankBinding(_ league: CheckLeague) -> Binding<Int> {
-        Binding(
-            get: { self.criteriaBinding(league).maxRank },
-            set: { self.criteria[league, default: self.criteriaBinding(league)].maxRank = $0 })
-    }
-
-    func minCPBinding(_ league: CheckLeague) -> Binding<Int> {
-        Binding(
-            get: { self.criteriaBinding(league).minCP },
-            set: { self.criteria[league, default: self.criteriaBinding(league)].minCP = $0 })
-    }
     /// Why auto-advance stopped or is holding off; cleared when it resumes.
     var pausedReason: String?
     /// Set when the swipe itself fails — kept apart from the scan's live
@@ -621,13 +574,15 @@ final class AutoAdvanceModel {
         guard case .found(let live) = scan.liveStatus, live.speciesId != nil else { return }
         let barsComplete = live.barIVs?.atk != nil && live.barIVs?.def != nil && live.barIVs?.hp != nil
         guard barsComplete || !live.candidates.isEmpty else { return }
-        let criteria = criteria
+        let criteria = criteria.criteria
         let hit = scan.bestRankHit(store: store) { league, result in
-            guard let c = criteria[league] else { return false }
-            return result.rank <= c.maxRank && result.combo.cp >= c.minCP
+            criteria[league]?.matches(result) ?? false
         }
         if let hit {
-            pausedReason = "Rank #\(hit.rank) in \(hit.league.title) League as \(hit.speciesName) — auto-advance stopped."
+            // Without a level (no HP or CP read) the over-cap check couldn't
+            // run, so flag the stop as unverified rather than a sure find.
+            let capNote = scan.determinedLevel(store: store) == nil ? " CP/HP unread — check it's under the cap." : ""
+            pausedReason = "Rank #\(hit.rank) in \(hit.league.title) League as \(hit.speciesName) — auto-advance stopped.\(capNote)"
             isEnabled = false
             return
         }
@@ -716,23 +671,11 @@ struct BetaScanLiveView: View {
             }
             if autoAdvance.isEnabled {
                 VStack(alignment: .leading, spacing: 4) {
-                    ForEach(AutoAdvanceModel.criteriaLeagues) { league in
-                        HStack(spacing: 6) {
-                            Text("\(league.short): pause at rank")
-                            TextField("Rank", value: autoAdvance.maxRankBinding(league), format: .number)
-                                .frame(width: 50)
-                                .textFieldStyle(.roundedBorder)
-                                .labelsHidden()
-                            Text("or better, CP ≥")
-                            TextField("CP", value: autoAdvance.minCPBinding(league), format: .number)
-                                .frame(width: 60)
-                                .textFieldStyle(.roundedBorder)
-                                .labelsHidden()
-                        }
-                    }
+                    Text("Pause on a Pokémon that ranks this well:")
+                        .foregroundStyle(.secondary)
+                    LeagueCriteriaEditor()
                 }
                 .font(.caption)
-                .foregroundStyle(.secondary)
             }
             if let reason = autoAdvance.pausedReason {
                 Label(reason, systemImage: "pause.circle.fill")

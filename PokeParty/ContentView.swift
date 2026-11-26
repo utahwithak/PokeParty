@@ -170,7 +170,11 @@ struct ContentView: View {
             }
         case .battleHUD:
             if entitlements.isUnlocked {
-                BattleHUDTeamPanel(store: store, model: teamBuilder, savedTeams: savedTeams)
+                BattleHUDTeamPanel(store: store, model: teamBuilder, savedTeams: savedTeams,
+                                   openTeamBuilder: {
+                                       selection = .teamBuilder
+                                       compactColumn = .detail
+                                   })
             } else {
                 PaywallView()
             }
@@ -276,7 +280,7 @@ struct ContentView: View {
             }
         case .battleHUD:
             if entitlements.isUnlocked {
-                BattleHUDDetailView(store: store, model: teamBuilder, savedTeams: savedTeams, history: battleHistory,
+                BattleHUDDetailView(store: store, model: teamBuilder, savedTeams: savedTeams, bench: bench, history: battleHistory,
                                     openTeamBuilder: {
                                         selection = .teamBuilder
                                         compactColumn = .content
