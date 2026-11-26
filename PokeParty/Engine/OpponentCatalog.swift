@@ -226,6 +226,19 @@ nonisolated struct OpponentCatalog: Sendable {
         return damage / us.hp
     }
 
+    /// The share of `defender`'s HP that `attacker`'s charged move (by the banner's name, OCR slips allowed)
+    /// takes, unshielded and unbuffed — names as the screen shows them, either side.
+    func chargedShare(attacker: String, move name: String, defender: String) -> Double? {
+        guard let a = entry(opponent: attacker), let d = entry(mine: defender), d.hp > 0,
+              let move = (a.pokemon.chargedMoves + (a.pokemon.extraChargedMoves ?? [])).compactMap({ moves[$0] })
+                  .first(where: { EnergyTracker.sameMove($0.name, name) }) else { return nil }
+        let stab = a.pokemon.types.contains(move.type) ? DamageMultiplier.stab : 1
+        let effectiveness = TypeChart.effectiveness(moveType: move.type, targetTypes: d.pokemon.types)
+        let damage = (Double(move.power) * stab * (a.atk / d.def) * effectiveness * 0.5 * DamageMultiplier.bonus)
+            .rounded(.down) + 1
+        return damage / d.hp
+    }
+
     /// The species our Pokémon's shown name resolves to, for reports.
     func mySpecies(_ name: String) -> String? { entry(mine: name)?.pokemon.speciesName }
 }

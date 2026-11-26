@@ -941,7 +941,8 @@ nonisolated struct BattleAdvisor: Sendable {
         }
         if call.move != nil, let farm = farmCatcher(c, me: me, them: them) { return farm }
         if call.move != nil, let watch = catchWatch(c, me: me, them: them) { return watch }
-        return .init(move: call.move, reason: call.reason, undercharge: call.undercharge)
+        let efficient = ThrowRules.replacingDominatedMove(call, me: current, them: them)
+        return .init(move: efficient.move, reason: efficient.reason, undercharge: efficient.undercharge)
     }
 
     /// Search the known remaining teams with their carried resources. Run off the main thread.
@@ -950,7 +951,29 @@ nonisolated struct BattleAdvisor: Sendable {
         guard let state = endgameState(c) else { return nil }
         let analysis = EndgameSolver.analyze(state, budget: budget)
         // Do not delay a live directive for repeated energy-sensitivity searches.
-        return EndgameSolver.call(analysis, state: state)
+        let call = EndgameSolver.call(analysis, state: state)
+        guard call.winnable == false, let low = lowEnergy(c), let lowState = endgameState(low),
+              lowState.them.startEnergy < state.them.startEnergy
+                || zip(lowState.theirBench, state.theirBench).contains(where: { $0.startEnergy < $1.startEnergy }) else { return call }
+        // Their energy is counted high (the move in flight at every pause). With none at the high count, a line that
+        // wins at the low one is still the one to play: every line loses if they really have that much.
+        let lowAnalysis = EndgameSolver.analyze(lowState, budget: budget)
+        guard !lowAnalysis.wins.isEmpty else { return call }
+        var lowCall = EndgameSolver.call(lowAnalysis, state: lowState)
+        let name = state.them.speciesName
+        lowCall.text = String(localized: "Win con if \(name) has ≤\(lowState.them.startEnergy) energy (counted \(lowState.them.startEnergy)–\(state.them.startEnergy)): \(lowAnalysis.line.joined(separator: " → "))",
+                              comment: "Battle HUD: a winning line that needs the opponent's energy at the low end of its estimate")
+        lowCall.energyNote = String(localized: "at the high count: \(call.text)", comment: "Battle HUD: the endgame call if the opponent's energy is at the high end")
+        return lowCall
+    }
+
+    /// `c` with every opponent's energy at its lower count; nil when it isn't tracked.
+    private func lowEnergy(_ c: ShadowBattler.Situation) -> ShadowBattler.Situation? {
+        guard let low = c.opponentEnergyLow else { return nil }
+        var s = c
+        s.opponentEnergy = low
+        for i in s.opponents.indices { if let e = s.opponents[i].energyLow { s.opponents[i].energy = e } }
+        return s
     }
 
     /// The solver's state from the tracked one. Nil unless both HP bars have been read: a bar missed (after a

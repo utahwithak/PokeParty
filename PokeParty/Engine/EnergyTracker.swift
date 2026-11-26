@@ -87,6 +87,8 @@ nonisolated struct EnergyTracker: Sendable {
     private(set) var lastMoves: [Move] = []
     /// Energy of each Pokémon that has been out (by its moves), for when it comes back.
     private var saved: [String: Double] = [:]
+    /// A throw of ours has been spent since the buttons hid (one throw per hiding).
+    private var spentWhileHidden = false
 
     init(costs: [String: Int] = [:]) {
         self.costs = costs
@@ -160,7 +162,20 @@ nonisolated struct EnergyTracker: Sendable {
         guard let move = (moves.isEmpty ? lastMoves : moves).first(where: { $0.slot == slot }),
               let cost = move.cost, let energy else { return }
         self.energy = max(0, energy - Double(cost))
+        spentWhileHidden = true
         notes.append("threw \(move.name), energy \(Self.format(self.energy))")
+    }
+
+    /// Our "<name> used <move>!" banner: the move went off, whoever tapped it. Spends its cost unless a throw
+    /// was already noted since the buttons hid (the bot's own, `noteThrow(slot:)`). Without it a throw by hand
+    /// left the old energy standing until the buttons had been back for a few frames (live 175757: 63 believed
+    /// for 10 s after High Horsepower, the buttons showing about 7).
+    mutating func noteThrow(named name: String) {
+        guard moves.isEmpty, !spentWhileHidden, let energy,
+              let move = lastMoves.first(where: { Self.sameMove($0.name, name) }), let cost = move.cost else { return }
+        self.energy = max(0, energy - Double(cost))
+        spentWhileHidden = true
+        notes.append("used \(move.name), energy \(Self.format(self.energy))")
     }
 
     mutating func apply(_ s: BattleSnapshot, at time: TimeInterval) {
@@ -182,11 +197,15 @@ nonisolated struct EnergyTracker: Sendable {
                     return Move(slot: label.slot, x: label.buttonX, name: match?.key ?? Self.key(label.name), cost: match?.cost)
                 }
                 // Different moves are a different Pokémon (the header's name can lag a switch by seconds;
-                // the buttons change at once). Its energy is what it had when it last went out.
+                // the buttons change at once). Its energy is what it had when it last went out. A name in a slot
+                // the last read missed is the same Pokémon (live 175757: one name read, then both, swapped
+                // Ursaluna's 8 energy for the 38 it had saved from before).
                 let reference = moves.isEmpty ? lastMoves : moves
-                let same = !reference.isEmpty && incoming.allSatisfy { move in
-                    reference.contains { $0.slot == move.slot && Self.sameMove($0.name, move.name) }
-                }
+                let same = !reference.isEmpty
+                    && incoming.contains { move in reference.contains { $0.slot == move.slot } }
+                    && incoming.allSatisfy { move in
+                        reference.first { $0.slot == move.slot }.map { Self.sameMove($0.name, move.name) } ?? true
+                    }
                 if !same {
                     if !reference.isEmpty, let energy { saved[Self.identity(reference)] = energy }
                     energy = savedEnergy(for: incoming)
@@ -233,6 +252,7 @@ nonisolated struct EnergyTracker: Sendable {
         energyIsLowerBound = false
         carried = time == nil ? nil : energy
         fullSince = nil
+        if time != nil { spentWhileHidden = false }
     }
 
     /// The energy the smoothed fills say. An unfilled button reads it directly (fill × cost); a full

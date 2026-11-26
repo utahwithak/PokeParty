@@ -84,6 +84,24 @@ nonisolated enum ThrowRules {
         return .init(move: move.name, reason: reason)
     }
 
+    /// A pure damage move cannot justify spending more energy for less damage. Keep
+    /// status moves untouched: their buffs or debuffs can justify a different choice.
+    static func replacingDominatedMove(_ call: Call, me: BattlePokemon, them: BattlePokemon) -> Call {
+        guard let name = call.move,
+              let selected = me.chargedMoves.first(where: { EnergyTracker.sameMove($0.name, name) }),
+              selected.buffs?.contains(where: { $0 != 0 }) != true else { return call }
+        let damage = DamageCalculator.damage(me, them, selected)
+        let alternatives = me.chargedMoves.filter {
+            $0.energy < selected.energy && $0.energy <= me.energy
+                && $0.buffs?.contains(where: { $0 != 0 }) != true
+                && DamageCalculator.damage(me, them, $0) >= damage
+        }
+        guard let better = alternatives.min(by: { $0.energy < $1.energy }) else { return call }
+        return .init(move: better.name,
+                     reason: String(localized: "\(better.name) deals at least as much damage for less energy",
+                                    comment: "Battle advice: choose the cheaper charged move with equal or greater damage"))
+    }
+
     /// Whether they'd faint us before we reach the move worth holding for (the dearest one, or the best): if so,
     /// the hardest-hitting ready move now. Their KO time: fast moves alone, or (with no shield left) fast moves
     /// up to a charged move that finishes us. Ours: fast moves to that move's energy, plus one move's slack.

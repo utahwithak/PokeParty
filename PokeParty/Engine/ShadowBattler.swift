@@ -194,6 +194,9 @@ nonisolated struct ShadowBattler: Sendable {
     /// come back after a charged move the game takes a throw at once — and a Pokémon on its last hit can't wait:
     /// live 2026-11-24 Crustle at 4% fainted to the fast move that landed in those 0.4 s.
     static let settleAfterSwitch: TimeInterval = 3
+    /// With the buttons unread, fast-move taps go on this long after our HP bar was last seen (both minigames,
+    /// a shield and the banners run ~6–8 s).
+    static let battleViewMemory: TimeInterval = 10
     /// From a frame to the game taking our tap: capture, reading, deciding and the tap (~0.15 s) add up to about a
     /// turn. Throw calls are made for the opponent as they'll be then (`estimate(at: t + actionLag)`), so "they can
     /// throw" trips a turn sooner — live 2026-11-24 a hold-then-bait called at the last safe moment lost the tap
@@ -226,11 +229,14 @@ nonisolated struct ShadowBattler: Sendable {
             else { return nil }
             return .pick(x: option.x, name: option.name)
         }
-        // Fast moves need the battle view: the buttons read, or at least our HP bar just seen (the buttons' names
-        // can take a while to read).
-        guard thrownSlot == nil else { return nil }
+        // A charged button tapped: while the buttons still show, the throw hasn't gone (it waits out a fast move
+        // under way, or the tap didn't take) — fast moves meanwhile; once they hide, the minigame is coming.
+        guard thrownSlot == nil else { return energy.moves.isEmpty ? nil : .fastMove }
+        // Buttons not read (a charged move's animation, a switch-in, names still being read): keep tapping while
+        // the battle view was seen lately. The game ignores taps during animations, so a spare one costs nothing,
+        // and our HP bar hides through a whole charged-move sequence — a 1 s window lost fast moves after it.
         guard !energy.moves.isEmpty else {
-            return t - hp.mine.lastSeen < 1 && shields.prompt == nil ? .fastMove : nil
+            return t - hp.mine.lastSeen < Self.battleViewMemory && shields.prompt == nil ? .fastMove : nil
         }
         // A throw: the advisor's move if it's ready, else (no advisor) the plain choice. Not in the buttons' first
         // moments — after a switch they show before the game takes a throw (a snipe tapped then doesn't go).
@@ -248,14 +254,17 @@ nonisolated struct ShadowBattler: Sendable {
                            && energy.isReady($0.slot) && energy.energyAllows($0.slot) }) {
                         return .charge(slot: move.slot, x: move.x, move: move.name)
                     }
-                    return nil
+                    // Not ready (or settling) yet: build energy toward it. Standing still would also keep the
+                    // position — energy included — unchanged, so the same directive held the bot idle again and again.
+                    return .fastMove
                 case .switchTo(let name):
                     if switches.switchReadyIn(at: t) == 0, !switches.cardTapPending(at: t),
                        let slot = switches.bench.first(where: { $0.name.map { Self.samePokemon($0, name) } ?? false })
                            ?? switches.benchSlot(forSpecies: name) {
                         return .switchTo(card: slot.card, name: slot.name ?? name)
                     }
-                    return nil
+                    // The timer or a card tap still pending: fast moves meanwhile, as without a directive.
+                    return .fastMove
                 }
             }
         }
@@ -289,7 +298,15 @@ nonisolated struct ShadowBattler: Sendable {
     mutating func throwDidNotGo() {
         // Its "ready" was wrong (a misread ring latches for the whole showing): it must be seen ready again.
         if let slot = thrownSlot { energy.forgetReady(slot) }
+        if let call = chargeCall {
+            close(call.index, human: String(localized: "tap didn't throw", comment: "Battle log: an attempted charged move did not activate"),
+                  at: nil, agrees: nil)
+            chargeCall = nil
+        }
         thrownSlot = nil
+        // A retry must calculate advice again from the current opponent and energy.
+        throwAdvice = nil
+        throwAdviceAt = -100
     }
 
     /// What the trackers know that the HUD coach's inputs want (`BattleCoachModel.setTracked`).
@@ -408,7 +425,7 @@ nonisolated struct ShadowBattler: Sendable {
             pendingLabels.removeAll { t - $0.t < Self.labelSettle }
         }
         if opponent.active != before {
-            hp.reset(.theirs)
+            hp.reset(.theirs, expected: opponent.active.map { opponentLastHP[opponent.pokemon[$0].name] ?? 1 })
             opponentEnteredAt = t
             if let a = opponent.active {
                 opponentBefore = (before, t)
@@ -467,6 +484,8 @@ nonisolated struct ShadowBattler: Sendable {
         /// For a shield: the most the opponent could have had before this throw. For a throw: their
         /// expected energy now. Nil: not tracked.
         var opponentEnergy: Double?
+        /// The lower count of their energy now (the upper one runs high: it adds the move in flight at every pause).
+        var opponentEnergyLow: Double?
         /// Seconds left in their current fast move (assumed phase; nil: not running / unknown).
         var opponentCooldown: TimeInterval?
         /// How long their Pokémon on the field has been in (nil: unknown).
@@ -557,6 +576,8 @@ nonisolated struct ShadowBattler: Sendable {
         var form: String? = nil
         /// Seen to faint (the header's count dropped while it was out, or just after it went).
         var fainted = false
+        /// The lower count of its energy (see `Situation.opponentEnergyLow`).
+        var energyLow: Double? = nil
     }
 
     struct ShieldAdvice: Equatable, Sendable {
@@ -643,6 +664,29 @@ nonisolated struct ShadowBattler: Sendable {
     private var opponentLastHP: [String: Double] = [:]
     /// The same for ours, by the header's name.
     private var myLastHP: [String: Double] = [:]
+
+    /// A charged move seen thrown ("X used Y!"), until it's known whether it was shielded (`resolveHit`). Its
+    /// damage then stands in for the bar, which charged moves and shields hide for seconds on end (live 175757:
+    /// High Horsepower took Kyogre from 52% to 8% and no bar was read before it swapped out).
+    private struct PendingHit {
+        /// Our move hitting them (else theirs hitting us).
+        var onTheirs: Bool
+        var defender: String
+        var move: String
+        var share: Double
+        var at: TimeInterval
+        var levelBefore: Double?
+        var shieldsBefore: Int?
+        var blocked = false
+    }
+    private var pendingHit: PendingHit?
+    private var lastHitBanner: (user: String, move: String, t: TimeInterval)?
+    /// "BLOCKED!" follows the banner by about a second; with none by then, the move landed.
+    static let hitBlockWindow: TimeInterval = 2.5
+    /// The banner shows again over the shield's animation (175757: Twister at 203.6 s and 205.3 s).
+    static let sameBannerWindow: TimeInterval = 6
+    /// Each charged move's damage put in for the bar, for the report.
+    private(set) var hpEstimates: [(t: TimeInterval, text: String)] = []
 
 
     /// Shield or not, and why. Without an advisor (or with no team to go on): shield while shields last.
@@ -891,8 +935,10 @@ nonisolated struct ShadowBattler: Sendable {
             let p = opponent.pokemon[i]
             return OpponentState(name: p.name, energy: estimate.energy, fastMove: p.ranked.first?.move.name,
                                  seenMoves: p.seenMoves, hp: i == opponent.active ? theirHP(p.name) : opponentLastHP[p.name],
-                                 form: p.species?.name, fainted: opponentFainted.contains(i))
+                                 form: p.species?.name, fainted: opponentFainted.contains(i),
+                                 energyLow: estimate.energyRange.lowerBound)
         }
+        if t != nil, let a = opponent.active { s.opponentEnergyLow = opponent.estimate(for: a, at: at).energyRange.lowerBound }
         s.opponentActive = opponent.active
         s.opponentAlive = opponentAlive
         s.knownOpponents = knownOpponents
@@ -1002,6 +1048,9 @@ nonisolated struct ShadowBattler: Sendable {
             endgameInFlight = false
             endgameRequestsMade += 1
             opponentLastHP = [:]
+            pendingHit = nil
+            lastHitBanner = nil
+            hpEstimates = []
             preyHeld = [:]
             ourHitOnPrey = nil
             myLastHP = [:]
@@ -1036,6 +1085,11 @@ nonisolated struct ShadowBattler: Sendable {
             let move = String(line.text[range.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "!. •"))
             opponent.moveBanner(user: user, move: move, at: t)
             notePrey(user: user, move: move, at: t)
+            noteHit(user: user, move: move, at: t)
+        }
+        if s.screenText?.contains(where: { $0.text.uppercased().filter(\.isLetter).contains("BLOCKED") }) == true,
+           let hit = pendingHit, t >= hit.at {
+            pendingHit?.blocked = true
         }
         // Our bar's drops belong to the Pokémon out; a new one starts afresh, and its damage shares with it.
         if let name = switches.activeName, name != hpFor {
@@ -1053,6 +1107,7 @@ nonisolated struct ShadowBattler: Sendable {
             if t - lastLabelAt > Self.labelGap { opponent.effectivenessLabel(superEffective: flash == .superEffective, at: t) }
             lastLabelAt = t
         }
+        resolveHit(at: t)
         if let bars = s.hpBars {
             hp.apply(bars, at: t)
             if hp.mine.drops.count < dropsSeen { dropsSeen = 0 }
@@ -1081,8 +1136,11 @@ nonisolated struct ShadowBattler: Sendable {
     private mutating func resolveOutcomes(_ s: BattleSnapshot, at t: TimeInterval) {
         if let hidden = hiddenCharge {
             let banner = (s.screenText ?? []).map(\.text).first { $0.lowercased().contains(" used ") }
-            let thrown = banner.flatMap { line in
-                let move = EnergyTracker.key(String(line[line.range(of: " used ", options: .caseInsensitive)!.upperBound...]))
+            let thrown = banner.flatMap { line -> EnergyTracker.Move? in
+                guard let range = line.range(of: " used ", options: .caseInsensitive) else { return nil }
+                let mine = hidden.active.flatMap { switches.roster[$0] } ?? switches.activeName
+                guard let mine, Self.samePokemon(String(line[..<range.lowerBound]), mine) else { return nil }
+                let move = EnergyTracker.key(String(line[range.upperBound...]))
                 return hidden.ready.first { EnergyTracker.sameMove($0.name, move) }
             }
             let index = hidden.index
@@ -1114,6 +1172,11 @@ nonisolated struct ShadowBattler: Sendable {
                 hiddenCharge = nil
                 theirsFirst = false
             } else if t - hidden.t > Self.outcomeWindow {
+                // An attempted tap isn't proof. Give its minigame and banner time to
+                // finish before falling back to energy evidence or an unknown result.
+                if calls[index].humanAt != nil, energy.moves.isEmpty, t - hidden.t < Self.energyWindow {
+                    return
+                }
                 if switches.active != hidden.active {
                     close(index, human: "switched instead", at: nil, agrees: false)
                 } else if let alive = myAlive, let before = hidden.alive, alive < before {
@@ -1187,8 +1250,11 @@ nonisolated struct ShadowBattler: Sendable {
               abs(move.x - x) < 0.0975, energy.isReady(move.slot) else { return }
         guard thrownSlot == nil else { return }
         if let call = chargeCall {
-            close(call.index, human: "threw \(move.name)", at: t, agrees: Self.same(calls[call.index].move, move.name))
-            chargeCall = nil
+            // A tap can be ignored during a switch or launch a different move. Keep the call
+            // open until the buttons hide and the banner or energy change confirms the outcome.
+            close(call.index, human: String(localized: "tapped \(move.name) (unconfirmed)",
+                                           comment: "Battle log: charged move button tapped, awaiting the observed outcome"),
+                  at: t, agrees: nil)
         }
         thrownSlot = move.slot
     }
@@ -1292,6 +1358,49 @@ nonisolated struct ShadowBattler: Sendable {
 
     // MARK: - Report
 
+    /// A charged move's banner: the hit to put in once it's known whether a shield took it.
+    private mutating func noteHit(user: String, move: String, at t: TimeInterval) {
+        guard let ours = switches.activeName else { return }
+        if Self.samePokemon(user, ours) { energy.noteThrow(named: move) }
+        guard let catalog, let a = opponent.active else { return }
+        if let last = lastHitBanner, t - last.t < Self.sameBannerWindow,
+           Self.samePokemon(last.user, user), EnergyTracker.sameMove(last.move, move) { return }
+        resolveHit(at: t, force: true)
+        let them = opponent.pokemon[a], form = them.species?.name ?? them.name
+        if Self.samePokemon(user, ours), let share = catalog.chargedShare(attacker: ours, move: move, defender: form) {
+            pendingHit = PendingHit(onTheirs: true, defender: them.name, move: move, share: share, at: t,
+                                    levelBefore: hp.theirs.level, shieldsBefore: shields.opponentShields)
+        } else if Self.samePokemon(user, them.name), let share = catalog.chargedShare(attacker: form, move: move, defender: ours) {
+            pendingHit = PendingHit(onTheirs: false, defender: ours, move: move, share: share, at: t,
+                                    levelBefore: hp.mine.level, shieldsBefore: shields.myShields)
+        } else {
+            return
+        }
+        lastHitBanner = (user, move, t)
+    }
+
+    /// Puts the pending hit's damage in for the defender's bar once it's settled that no shield took it — unless
+    /// the bar has been read since (and shows it), or the defender has gone.
+    private mutating func resolveHit(at t: TimeInterval, force: Bool = false) {
+        guard let hit = pendingHit else { return }
+        let shieldsNow = hit.onTheirs ? shields.opponentShields : shields.myShields
+        var shielded = hit.blocked || hit.shieldsBefore.flatMap { before in shieldsNow.map { $0 < before } } == true
+        // Our own call on their move is known before its banner: the shield tapped, or not.
+        if !hit.onTheirs, let last = shields.throwsAtUs.last, last.start <= hit.at, hit.at - last.start < 20, last.shieldTapAt != nil {
+            shielded = true
+        }
+        guard shielded || force || t - hit.at >= Self.hitBlockWindow else { return }
+        pendingHit = nil
+        guard !shielded else { return }
+        let bar = hit.onTheirs ? hp.theirs : hp.mine
+        let out = hit.onTheirs ? opponent.active.map { opponent.pokemon[$0].name } : switches.activeName
+        guard let out, Self.samePokemon(out, hit.defender), let level = bar.level, let before = hit.levelBefore,
+              level > before - hit.share / 2 else { return }
+        let estimate = max(0, before - hit.share)
+        hp.estimate(hit.onTheirs ? .theirs : .mine, level: estimate, at: t)
+        hpEstimates.append((t, "\(hit.defender) hit by \(hit.move): \(Int((before * 100).rounded()))% → \(Int((estimate * 100).rounded()))%"))
+    }
+
     func report() -> String {
         var text = "\nShadow calls (\(calls.count)):"
         for kind in [Call.Kind.charge, .shield, .forcedSwitch, .switch] {
@@ -1302,6 +1411,10 @@ nonisolated struct ShadowBattler: Sendable {
             text += "\n  \(kind.rawValue): \(agree) agree, \(differ) differ, \(these.count - agree - differ) unknown; human's median delay \(median)"
         }
         text += "\n" + calls.map { "  " + $0.line }.joined(separator: "\n") + "\n"
+        if !hpEstimates.isEmpty {
+            text += "\nHP from charged-move damage (\(hpEstimates.count)):\n"
+                + hpEstimates.map { String(format: "  %7.2fs ", $0.t) + $0.text }.joined(separator: "\n") + "\n"
+        }
         if !endgameLog.isEmpty {
             text += "\nEndgame (\(endgameLog.count) changes of win con):\n"
                 + endgameLog.map { String(format: "  %7.2fs ", $0.t) + "\($0.call.text) [\($0.call.assumes)]"

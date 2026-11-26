@@ -196,7 +196,10 @@ nonisolated enum HPBarReader {
         if fillWidth >= width - 2 { return 1 }
         // Just after a hit, the HP it took shows as a bright segment (orange / yellow) that drains away
         // over a moment; the fill alone is the HP left. Skip that segment before the track.
-        func isTrack(_ c: (r: Int, g: Int, b: Int)) -> Bool { luminance(c) + 40 < luminance(start) && saturation(c) < 60 }
+        // Under the shield bubble's pink the track takes its tint (live 175757: (120, 70, 158)), still dark.
+        func isTrack(_ c: (r: Int, g: Int, b: Int)) -> Bool {
+            luminance(c) + 40 < luminance(start) && (saturation(c) < 60 || (luminance(c) < 110 && saturation(c) < 110))
+        }
         var trackStart = end
         while trackStart <= right, !isTrack(rgb(trackStart, y)), luminance(rgb(trackStart, y)) >= 110 { trackStart += 1 }
         // Everything after should be track: clearly darker than the fill. (A ghost reaching the bar's

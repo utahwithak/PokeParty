@@ -279,6 +279,91 @@ import Testing
         #expect(recommendation.reason.hasPrefix("win con:"))
     }
 
+    @Test func `Cheaper neutral Steel move replaces resisted Fighting damage`() throws {
+        func typedMove(_ name: String, type: String, power: Int, cost: Int, buffs: [Int]? = nil) -> BattleMove {
+            BattleMove(from: Move(moveId: name, name: name, type: type, power: power, energy: cost,
+                                  energyGain: 0, cooldown: 500, turns: 1, buffs: buffs,
+                                  buffTarget: buffs == nil ? nil : "self", buffApplyChance: buffs == nil ? nil : "1"))
+        }
+        let bash = typedMove("Double Iron Bash", type: "steel", power: 50, cost: 35)
+        let punch = typedMove("Dynamic Punch", type: "fighting", power: 90, cost: 50)
+        var me = pokemon("Melmetal", type: "steel", charged: [bash, punch])
+        var them = BattlePokemon(speciesId: "lunala", speciesName: "Lunala", types: ["psychic", "ghost"],
+                                 shadow: false, stats: .init(atk: 100, def: 100, hp: 200),
+                                 fastMove: move("fast", power: 3, gain: 4), chargedMoves: [move("charge", power: 40, cost: 35)])
+        me.startEnergy = 50
+        me.reset(opponent: them)
+        them.reset(opponent: me)
+        let choice = ThrowRules.Call(move: punch.name, reason: "deliberately wrong choice", undercharge: true)
+        let guarded = ThrowRules.replacingDominatedMove(choice, me: me, them: them)
+        #expect(guarded.move == bash.name)
+        #expect(!guarded.undercharge)
+        #expect(DamageCalculator.damage(me, them, bash) > DamageCalculator.damage(me, them, punch))
+
+        // The same move can be correct against another type; don't hard-code its name.
+        var steel = pokemon("Steel opponent", type: "steel")
+        me.reset(opponent: steel)
+        steel.reset(opponent: me)
+        #expect(ThrowRules.replacingDominatedMove(choice, me: me, them: steel).move == punch.name)
+        #expect(ThrowRules.replacingDominatedMove(.init(move: nil, reason: "farm"), me: me, them: them).move == nil)
+
+        let buffingPunch = typedMove(punch.name, type: "fighting", power: 90, cost: 50, buffs: [1, 0])
+        me.chargedMoves = [bash, buffingPunch]
+        #expect(ThrowRules.replacingDominatedMove(choice, me: me, them: them).move == punch.name)
+    }
+
+    private func readyMelmetal() -> ShadowBattler {
+        var shadow = ShadowBattler(costs: ["DOUBLEIRONBASH": 35, "DYNAMICPUNCH": 50],
+                                   powers: ["DOUBLEIRONBASH": 50, "DYNAMICPUNCH": 90])
+        shadow.throwAdvisor = { _ in .init(move: "Double Iron Bash", reason: "neutral damage") }
+        var labels = BattleSnapshot(myName: "Melmetal", myIcons: [], myAlive: 3, opponentAlive: 3)
+        labels.chargedMoves = [.init(name: "Double Iron Bash", x: 0.31), .init(name: "Dynamic Punch", x: 0.69)]
+        shadow.apply(labels, at: 0)
+        var buttons = BattleSnapshot(myIcons: [])
+        buttons.chargedButtons = [.init(slot: 0, fill: 1, ready: true), .init(slot: 1, fill: 1, ready: true)]
+        for t in [1.0, 1.1, 1.2] { shadow.apply(buttons, at: t) }
+        return shadow
+    }
+
+    @Test func `Charge tap stays unconfirmed until our actual move banner`() throws {
+        var shadow = readyMelmetal()
+        shadow.click(x: 0.31, y: ChargedButtonReader.centreY, at: 1.3)
+        let attempted = try #require(shadow.calls.last)
+        #expect(attempted.agrees == nil)
+        #expect(attempted.human?.contains("unconfirmed") == true)
+        var hidden = BattleSnapshot(myIcons: [])
+        hidden.chargedMoves = []
+        shadow.apply(hidden, at: 1.4)
+        // The minigame is still running: never infer success merely from the tap.
+        shadow.apply(BattleSnapshot(myIcons: []), at: 5)
+        #expect(shadow.calls.last?.agrees == nil)
+        var banner = BattleSnapshot(myIcons: [])
+        banner.screenText = [.init(text: "Lunala used Dynamic Punch!", y: 0.2)]
+        shadow.apply(banner, at: 8)
+        #expect(shadow.calls.last?.agrees == nil)
+        banner.screenText = [.init(text: "Melmetal used Dynamic Punch!", y: 0.2)]
+        shadow.apply(banner, at: 9)
+        #expect(shadow.calls.last?.human == "threw DYNAMICPUNCH")
+        #expect(shadow.calls.last?.agrees == false)
+    }
+
+    @Test func `Failed charge tap clears the attempt and refreshes retry advice`() throws {
+        var shadow = readyMelmetal()
+        let before = try #require(shadow.energy.energy)
+        shadow.click(x: 0.31, y: ChargedButtonReader.centreY, at: 1.3)
+        shadow.throwDidNotGo()
+        #expect(shadow.calls.last?.human == "tap didn't throw")
+        #expect(shadow.calls.last?.agrees == nil)
+        #expect(shadow.energy.energy == before)
+        #expect(!shadow.energy.isReady(0))
+        var buttons = BattleSnapshot(myIcons: [])
+        buttons.chargedButtons = [.init(slot: 0, fill: 1, ready: true), .init(slot: 1, fill: 1, ready: true)]
+        shadow.apply(buttons, at: 3)
+        #expect(shadow.calls.count == 2)
+        #expect(shadow.calls.last?.move == "Double Iron Bash")
+        #expect(shadow.calls.last?.human == nil)
+    }
+
     private func makeAdvisor() -> BattleAdvisor {
         let fast = Move(moveId: "fast", name: "fast", type: "dragon", power: 20, energy: 0,
                         energyGain: 4, cooldown: 500, turns: 1, buffs: nil, buffTarget: nil, buffApplyChance: nil)

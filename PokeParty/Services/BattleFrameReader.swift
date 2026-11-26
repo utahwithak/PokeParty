@@ -79,6 +79,9 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
     private static let startRepeatInterval: TimeInterval = 8
     /// How long after the header was last seen the opponent panel still counts.
     private static let headerGrace: TimeInterval = 1
+    /// How long after the header was last seen the HP bars are still read without it (a charged move and
+    /// its shield take up to ~8 s).
+    private static let headerlessBarsGrace: TimeInterval = 12
     /// Text passes with no move-button label before the labels count as gone, so one
     /// pass that misses them doesn't flip them off and on.
     private static let clearMoveEffectsAfter = 3
@@ -267,6 +270,15 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
         guard header != nil else {
             // No battle on screen — but the result screen ("YOU WIN!") has no header either.
             checkForResult(original, now: now)
+            // A charged move's animation and the shield bubble hide the header while both HP bars stay up
+            // (live 175757: 186–193 s and 197–204 s had readable bars and no header). Their bars alone.
+            if readsHUD, now - lastBattleSeen <= Self.headerlessBarsGrace {
+                let snapshot = BattleSnapshot(myIcons: [], hpBars: timed("hpBars") { Self.readBars(pixelBuffer) })
+                if snapshot != lastSnapshot {
+                    lastSnapshot = snapshot
+                    onSnapshot(snapshot)
+                }
+            }
             return
         }
         lastBattleSeen = now
@@ -293,11 +305,8 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
             flash: nil)
         if readsHUD {
             // Rounded so a flicker of a pixel doesn't make a new snapshot every frame.
-            func hundredths(_ v: Double) -> Double { (v * 100).rounded() / 100 }
             func fiftieths(_ v: Double) -> Double { (v * 50).rounded() / 50 }
-            // HP to a thousandth: the opponent model compares each drop with a fast move's damage (2–6% of the bar).
-            func thousandths(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
-            snapshot.hpBars = timed("hpBars") { HPBarReader.read(pixelBuffer).map { HPBar(x: hundredths($0.x), y: hundredths($0.y), fill: thousandths($0.fill)) } }
+            snapshot.hpBars = timed("hpBars") { Self.readBars(pixelBuffer) }
             // The buttons only count where the text pass has seen a move name under them, and sit
             // where those names are (one charged move has a single centred button).
             let showing = lastMoveLabels.map { (slot: $0.slot, x: $0.buttonX) }
@@ -319,6 +328,14 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
             lastSnapshot = snapshot
             onSnapshot(snapshot)
         }
+    }
+
+    /// The HP bars, rounded so a flicker of a pixel doesn't make a new snapshot every frame — to a thousandth:
+    /// the opponent model compares each drop with a fast move's damage (2–6% of the bar).
+    private static func readBars(_ pixelBuffer: CVPixelBuffer) -> [HPBar] {
+        func hundredths(_ v: Double) -> Double { (v * 100).rounded() / 100 }
+        func thousandths(_ v: Double) -> Double { (v * 1000).rounded() / 1000 }
+        return HPBarReader.read(pixelBuffer).map { HPBar(x: hundredths($0.x), y: hundredths($0.y), fill: thousandths($0.fill)) }
     }
 
     // MARK: - Text pass

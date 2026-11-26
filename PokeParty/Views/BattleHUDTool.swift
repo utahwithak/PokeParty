@@ -366,6 +366,7 @@ struct BattleHUDDetailView: View {
             #else
             CoachBanner(coach: coach)
             #endif
+            CoachMoveEnergyCard(coach: coach, team: model.members, opponents: opponents, store: store)
             TempoCard(coach: coach)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

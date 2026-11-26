@@ -51,6 +51,9 @@ final class BattleDriver {
     static let minigameLimit: Duration = .milliseconds(8500)
     /// If the buttons still show this long after a charge tap, it didn't throw.
     static let throwCheck: TimeInterval = 1.5
+    /// Fast-move taps resume this long after a charge tap while its buttons still show (the charge tap lands first:
+    /// ~0.15 s from press to the game).
+    static let chargeTapGrace: TimeInterval = 0.25
     /// A throw still waiting for its minigame is given up after this long (the buttons came back, or it was lost).
     static let pendingLimit: TimeInterval = 20
 
@@ -251,8 +254,10 @@ final class BattleDriver {
                 return
             }
         }
-        // Waiting for our minigame: no taps (only a shield answer, if their move came first).
-        if pendingCharge != nil, !stroking, shadow.shields.prompt == nil, snapshot.shieldPrompt == nil,
+        // Waiting for our minigame: no taps (only a shield answer, if their move came first) — except fast moves
+        // while the buttons still show (`fastTapsWhileThrowPending`).
+        let tapsWhilePending = fastTapsWhileThrowPending(shadow, at: t)
+        if pendingCharge != nil, !stroking, !tapsWhilePending, shadow.shields.prompt == nil, snapshot.shieldPrompt == nil,
            shadow.switches.prompt == nil { return }
         guard !busy, var action = shadow.plannedAction(at: t) else { return }
         if case .switchTo = action {
@@ -265,7 +270,7 @@ final class BattleDriver {
         }
         if action == .fastMove {
             // No taps while a throw's minigame is still to come or under way: only the stroke touches the screen.
-            guard pendingCharge == nil, t - lastFastTap >= Self.fastMoveInterval else { return }
+            guard pendingCharge == nil || tapsWhilePending, t - lastFastTap >= Self.fastMoveInterval else { return }
             lastFastTap = t
         } else if let done = lastDone, done.action.key == action.key, t - done.t < Self.guardTime(for: action) {
             return
@@ -302,6 +307,15 @@ final class BattleDriver {
                 getReadyAt = nil
             }
         }
+    }
+
+    /// A throw tapped but its buttons still up: it hasn't gone yet (a tap mid-fast-move waits for that move to end;
+    /// one that didn't take is only known after `throwCheck`). Fast-move taps go on meanwhile — a queued charged
+    /// move still goes first — once the charge tap has had `chargeTapGrace` to reach the game, and stop when the
+    /// buttons hide or "Get Ready!" is seen.
+    private func fastTapsWhileThrowPending(_ shadow: ShadowBattler, at t: TimeInterval) -> Bool {
+        guard let pending = pendingCharge, !stroking, getReadyAt == nil, getReadySeen.value == nil else { return false }
+        return !shadow.energy.moves.isEmpty && t - pending.t >= Self.chargeTapGrace
     }
 
     /// The charge-up minigame, until it ends, their prompt interrupts, or the time's up: the human's recorded
@@ -560,7 +574,10 @@ final class BattleDriver {
     private static func describe(_ action: ShadowBattler.Action) -> String {
         switch action {
         case .fastMove: "Fast move"
-        case .charge(_, _, let move, let under): under ? "Threw \(move) (undercharged)" : "Threw \(move)"
+        case .charge(_, _, let move, let under):
+            under
+                ? String(localized: "Tapped \(move) (undercharge planned)", comment: "Battle driver status after tapping a charged move button")
+                : String(localized: "Tapped \(move)", comment: "Battle driver status after tapping a charged move button; the throw is not yet confirmed")
         case .shield(let shield): shield ? "Shielded" : "Not now"
         case .pick(_, let name): "Picked \(name)"
         case .switchTo(_, let name): "Switched to \(name)"
