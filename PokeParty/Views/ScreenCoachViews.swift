@@ -9,6 +9,7 @@
 
 #if os(macOS) && BETA_SCAN
 
+import BattleCore
 import SwiftUI
 
 /// Start/stop reading a window on this Mac, and which one.

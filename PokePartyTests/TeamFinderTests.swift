@@ -6,6 +6,7 @@
 //  need no network / gamemaster data.
 //
 
+import BattleCore
 import Foundation
 import Testing
 @testable import PokeParty

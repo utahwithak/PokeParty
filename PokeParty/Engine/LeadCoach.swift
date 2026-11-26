@@ -18,6 +18,7 @@
 //    the steps ("Shield their first X, throw Y, then swap out").
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum LeadCoach {

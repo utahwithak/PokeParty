@@ -12,6 +12,7 @@
 //  good to about the spread the tracker allows for (IVs, shadow, buffs).
 //
 
+import BattleCore
 import Foundation
 
 nonisolated struct OpponentCatalog: Sendable {

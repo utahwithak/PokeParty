@@ -6,8 +6,9 @@
 //  tests need no network / gamemaster data.
 //
 
+import BattleCore
 import Testing
-@testable import PokeParty
+@testable import BattleCore
 
 private func makeMove(_ id: String, type: String, power: Int, energy: Int, gain: Int) -> BattleMove {
     BattleMove(from: Move(moveId: id, name: id, type: type, power: power, energy: energy,

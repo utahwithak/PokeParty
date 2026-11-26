@@ -12,7 +12,7 @@
 
 import Foundation
 
-nonisolated struct PolicyMLP {
+public nonisolated struct PolicyMLP: Sendable {
     /// Matches the JSON written by rl/train_*.py. The output layer is a single
     /// vector / scalar for one-output nets (shield) and a matrix / vector for
     /// multi-output nets (switch, farm).
@@ -40,9 +40,9 @@ nonisolated struct PolicyMLP {
         }
     }
 
-    enum LoadError: Error { case featureMismatch, malformed }
+    public enum LoadError: Error, Sendable { case featureMismatch, malformed }
 
-    let featureNames: [String]
+    public let featureNames: [String]
     private let inputs: Int
     private let hidden: Int
     private let outputs: Int
@@ -50,7 +50,7 @@ nonisolated struct PolicyMLP {
     private let w2: [Double], b2: [Double]
     private let w3: [Double], b3: [Double]
 
-    init(contentsOf url: URL, expectedFeatures: [String]) throws {
+    public init(contentsOf url: URL, expectedFeatures: [String]) throws {
         let raw = try JSONDecoder().decode(Weights.self, from: Data(contentsOf: url))
         // The Swift feature extractor and the trained net must agree exactly.
         guard raw.featureNames == expectedFeatures else { throw LoadError.featureMismatch }
@@ -85,7 +85,7 @@ nonisolated struct PolicyMLP {
     }
 
     /// Raw output-layer values for one observation.
-    func forward(_ x: [Double]) -> [Double] {
+    public func forward(_ x: [Double]) -> [Double] {
         let h = hidden, n = outputs
         var h1 = [Double](repeating: 0, count: h)
         var h2 = [Double](repeating: 0, count: h)

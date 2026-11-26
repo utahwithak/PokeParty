@@ -10,6 +10,7 @@
 //  a popover on an empty slot (`TeamPokemonPicker`).
 //
 
+import BattleCore
 import SwiftUI
 
 struct TeamBuilderDetailView: View {

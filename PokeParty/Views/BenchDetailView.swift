@@ -5,6 +5,7 @@
 //  Detail pane for a single bench entry.
 //
 
+import BattleCore
 import SwiftUI
 
 struct BenchDetailView: View {

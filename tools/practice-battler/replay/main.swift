@@ -1,3 +1,4 @@
+import BattleCore
 import Foundation
 // usage: replay [--rescore [--buttons] [--hp] [--video-taps]] <session folder>
 //   --rescore: re-run only the trackers over readings.jsonl; --buttons: and read the charged-move buttons again;

@@ -14,6 +14,7 @@
 //  the ranked guess, so a gap between sim and reality can also be the sim's fault.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum BattleReviewer {

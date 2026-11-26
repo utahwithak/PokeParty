@@ -20,6 +20,7 @@
 //  state, so the wording says "probably".
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum BaitCall {

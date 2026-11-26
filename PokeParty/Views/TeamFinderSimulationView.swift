@@ -9,6 +9,7 @@
 //  the tournament completes (or when a saved tournament is reopened).
 //
 
+import BattleCore
 import SwiftUI
 
 struct TeamFinderSimulationView: View {

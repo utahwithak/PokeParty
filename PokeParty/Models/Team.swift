@@ -6,6 +6,7 @@
 //  See docs/TeamBuilder-Plan.md (Milestone 1).
 //
 
+import BattleCore
 import Foundation
 
 /// One member of a team: a species plus its chosen moveset.

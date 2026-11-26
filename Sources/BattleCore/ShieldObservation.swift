@@ -15,11 +15,11 @@
 
 import Foundation
 
-nonisolated enum ShieldObservation {
+public nonisolated enum ShieldObservation: Sendable {
 
     /// Stable feature order; the Python trainer reads these names from the
     /// dataset metadata so the two sides can never drift silently.
-    static let featureNames: [String] = [
+    public static let featureNames: [String] = [
         "def_hp_frac",            // defender HP / max HP
         "def_post_move_hp_frac",  // HP after eating the move unshielded (clamped ≥ -1)
         "def_shields",            // defender shields incl. this one (/2)
@@ -46,25 +46,25 @@ nonisolated enum ShieldObservation {
         "opportunity",            // how many shield decisions this side has faced (/4)
     ]
 
-    static var featureCount: Int { featureNames.count }
+    public static var featureCount: Int { featureNames.count }
 
     /// The 3v3 context a shield net may also take (after `featureNames`): what's left behind each side's
     /// active Pokémon. A shield's worth depends on it — saving one for the last Pokémon — and the 1v1 features
     /// can't see it. In a 1v1 (no back line) it's all zeros.
-    static let contextNames: [String] = [
+    public static let contextNames: [String] = [
         "def_others_alive",       // defender's Pokémon left besides the active one (/2)
         "att_others_alive",       // attacker's Pokémon left besides the active one (/2)
         "def_others_hp",          // the defender's others' HP, summed as fractions of max (/2)
     ]
 
-    static func context(defenderOthers: Int, attackerOthers: Int, defenderOthersHP: Double) -> [Double] {
+    public static func context(defenderOthers: Int, attackerOthers: Int, defenderOthersHP: Double) -> [Double] {
         [min(Double(defenderOthers), 2) / 2, min(Double(attackerOthers), 2) / 2, min(defenderOthersHP, 2) / 2]
     }
 
     /// Builds the feature vector for a shield decision. Call from a
     /// `Battle.shieldDecisionObserver` closure — i.e. after the attacker's energy
     /// was debited for `move` (the "energy after throw" convention below).
-    static func capture(battle: Battle, defenderIndex: Int, opportunity: Int, move: BattleMove) -> [Double] {
+    public static func capture(battle: Battle, defenderIndex: Int, opportunity: Int, move: BattleMove) -> [Double] {
         let defender = battle.pokemon[defenderIndex]
         let attacker = battle.pokemon[defenderIndex == 0 ? 1 : 0]
 

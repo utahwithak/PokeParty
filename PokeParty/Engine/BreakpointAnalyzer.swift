@@ -9,6 +9,7 @@
 //  anything a 15/15/15 gets.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum BreakpointAnalyzer {

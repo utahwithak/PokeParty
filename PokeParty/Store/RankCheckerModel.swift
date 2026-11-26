@@ -5,6 +5,7 @@
 //  Observable input state for the IV Rank Checker.
 //
 
+import BattleCore
 import SwiftUI
 
 /// Holds the user's Rank Checker inputs: the searched/selected Pokémon and the

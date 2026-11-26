@@ -11,6 +11,7 @@
 //  shows the likeliest ones.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum BackLineGuess {

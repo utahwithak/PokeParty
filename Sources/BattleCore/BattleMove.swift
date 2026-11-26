@@ -11,18 +11,18 @@ import Foundation
 /// Value type — the engine mutates `damage`, `dpe`, `stab`, and
 /// `buffApplyMeter` during simulation (written back through the owning
 /// BattlePokemon's stored arrays, eliminating ARC overhead).
-nonisolated struct BattleMove {
+public nonisolated struct BattleMove: Sendable {
     /// The immutable, string-heavy half of a move. Held by reference so copying
     /// a `BattleMove` (which the engine does constantly) is one retain instead
     /// of one per String/array field.
-    final class Static: Sendable {
-        let moveId: String
-        let name: String
-        let type: String
-        let buffs: [Int]?
-        let buffTarget: String?
+    public final class Static: Sendable {
+        public let moveId: String
+        public let name: String
+        public let type: String
+        public let buffs: [Int]?
+        public let buffTarget: String?
 
-        init(moveId: String, name: String, type: String, buffs: [Int]?, buffTarget: String?) {
+        public init(moveId: String, name: String, type: String, buffs: [Int]?, buffTarget: String?) {
             self.moveId = moveId
             self.name = name
             self.type = type
@@ -32,42 +32,42 @@ nonisolated struct BattleMove {
     }
 
     private let shared: Static
-    var moveId: String { shared.moveId }
-    var name: String { shared.name }
-    var type: String { shared.type }
+    public var moveId: String { shared.moveId }
+    public var name: String { shared.name }
+    public var type: String { shared.type }
     /// Index of `type` in `TypeChart.allTypes` (-1 if unknown) for flat lookups.
-    let typeIndex: Int
-    let power: Int
-    let energy: Int          // charged-move cost; 0 for fast moves
-    let energyGain: Int      // fast-move energy gained
-    let cooldown: Int        // milliseconds
-    let turns: Int           // duration in 500ms turns (fast moves)
+    public let typeIndex: Int
+    public let power: Int
+    public let energy: Int          // charged-move cost; 0 for fast moves
+    public let energyGain: Int      // fast-move energy gained
+    public let cooldown: Int        // milliseconds
+    public let turns: Int           // duration in 500ms turns (fast moves)
 
     // Buff effects
-    var buffs: [Int]? { shared.buffs }
-    var buffTarget: String? { shared.buffTarget }
-    let buffApplyChance: Double
-    let selfDebuffing: Bool
-    let selfBuffing: Bool
-    let selfAttackDebuffing: Bool
-    let selfDefenseDebuffing: Bool
+    public var buffs: [Int]? { shared.buffs }
+    public var buffTarget: String? { shared.buffTarget }
+    public let buffApplyChance: Double
+    public let selfDebuffing: Bool
+    public let selfBuffing: Bool
+    public let selfAttackDebuffing: Bool
+    public let selfDefenseDebuffing: Bool
 
     // Per-battle scratch values
-    var stab: Double = 1
-    var damage: Int = 0
-    var dpe: Double = 0      // damage per energy
-    var buffApplyMeter: Double = 0
+    public var stab: Double = 1
+    public var damage: Int = 0
+    public var dpe: Double = 0      // damage per energy
+    public var buffApplyMeter: Double = 0
 
     /// Damage multiplier for a Mega's "+" move at its mega level (PvPoke's
     /// `MEGA_BONUS`); 1 for every other move.
-    let megaBonus: Double
+    public let megaBonus: Double
 
     /// PvPoke's `DamageMultiplier.MEGA_BONUS`, indexed by `megaLevel - 1`.
-    static let megaBonuses: [Double] = [1, 1.10000002384185791015625, 1.2000000476837158203125, 1.2999999523162841796875]
+    public static let megaBonuses: [Double] = [1, 1.10000002384185791015625, 1.2000000476837158203125, 1.2999999523162841796875]
 
-    var isFast: Bool { energy == 0 }
+    public var isFast: Bool { energy == 0 }
 
-    init(from move: Move, megaLevel: Int = 3) {
+    public init(from move: Move, megaLevel: Int = 3) {
         if move.isMegaMove == true {
             megaBonus = Self.megaBonuses[min(max(megaLevel, 1), Self.megaBonuses.count) - 1]
         } else {

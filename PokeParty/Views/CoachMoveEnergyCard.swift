@@ -5,6 +5,7 @@
 //  Live energy compared with the active Pokémon's charged-move costs.
 //
 
+import BattleCore
 import SwiftUI
 
 struct CoachMoveEnergyCard: View {

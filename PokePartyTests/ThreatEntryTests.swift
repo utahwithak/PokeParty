@@ -7,6 +7,7 @@
 //  analysis does.
 //
 
+import BattleCore
 import Foundation
 import Testing
 @testable import PokeParty
@@ -46,6 +47,16 @@ private func candidate(_ c: MatchupSimulator.Combatant, metaRelevant: Bool) -> M
     private let movesById = moves()
     private let team = [combatant("a", dex: 1, type: "fire"), combatant("b", dex: 2, type: "water")]
     private let teamStats: [BattlePokemon.Stats] = [.init(atk: 150, def: 115, hp: 155), .init(atk: 150, def: 115, hp: 155)]
+
+    @Test func cancelledComparisonReturnsNoThreat() async {
+        let cand = candidate(combatant("grass-mon", dex: 3, type: "grass"), metaRelevant: false)
+        let entry = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return TeamAnalyzer.threatEntry(
+                for: cand, team: team, teamStats: teamStats, cpCap: 1500, movesById: movesById)
+        }.value
+        #expect(entry == nil)
+    }
 
     @Test func ratesTheCandidateAgainstEveryMemberInOrder() throws {
         let cand = candidate(combatant("grass-mon", dex: 3, type: "grass"), metaRelevant: false)

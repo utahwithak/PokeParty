@@ -12,6 +12,7 @@
 
 #if os(iOS)
 
+import BattleCore
 import CoreGraphics
 import Foundation
 import UserNotifications

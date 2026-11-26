@@ -8,6 +8,7 @@
 //  the operator structure of the big baiting condition match the source.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum Consistency {

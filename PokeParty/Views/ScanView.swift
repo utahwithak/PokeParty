@@ -13,6 +13,7 @@
 
 #if os(macOS)
 
+import BattleCore
 import AppKit
 import SwiftUI
 

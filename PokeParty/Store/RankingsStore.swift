@@ -5,6 +5,7 @@
 //  Observable state backing the rankings browser.
 //
 
+import BattleCore
 import SwiftUI
 
 /// Drives the rankings UI: holds the loaded gamemaster lookups, the rankings for

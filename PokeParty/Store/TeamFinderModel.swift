@@ -10,6 +10,7 @@
 //  an expensive tournament can be reviewed later without re-simulating.
 //
 
+import BattleCore
 import SwiftUI
 
 @MainActor

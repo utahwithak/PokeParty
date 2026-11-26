@@ -5,6 +5,7 @@
 //  Parsing the opponent panel's OCR lines, and resolving the name to species.
 //
 
+import BattleCore
 import Foundation
 import Testing
 @testable import PokeParty

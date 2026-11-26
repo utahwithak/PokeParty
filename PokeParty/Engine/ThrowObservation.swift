@@ -8,6 +8,7 @@
 //  move order doesn't matter: hold (fast move), the cheaper charged move, the dearer one.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum ThrowObservation {

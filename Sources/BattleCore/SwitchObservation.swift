@@ -17,7 +17,7 @@ import Foundation
 
 /// What an external policy tells the 3v3 orchestrator to do at a switch
 /// decision point.
-nonisolated enum SwitchDecision {
+public nonisolated enum SwitchDecision: Sendable {
     /// Keep the active Pokémon in (invalid for faint replacements).
     case stay
     /// Bring in this team index (must be alive and not the active one).
@@ -27,32 +27,58 @@ nonisolated enum SwitchDecision {
 }
 
 /// Everything a switch decision may legitimately look at.
-nonisolated struct SwitchContext {
-    let side: Int                  // 0 = team A, 1 = team B
-    let team: [BattlePokemon]      // start* fields carry current state
-    let fainted: Set<Int>
-    let active: Int                // the mon on the field (just fainted if mandatory)
-    let opponent: BattlePokemon    // the opponent's revealed, current mon
-    let teamShields: Int
-    let opponentShields: Int
-    let time: Int                  // battle clock, ms
-    let opponentLocked: Bool       // opponent just switched: on its switch timer
-    let mandatory: Bool            // faint replacement: staying is not an option
+public nonisolated struct SwitchContext: Sendable {
+    public let side: Int                  // 0 = team A, 1 = team B
+    public let team: [BattlePokemon]      // start* fields carry current state
+    public let fainted: Set<Int>
+    public let active: Int                // the mon on the field (just fainted if mandatory)
+    public let opponent: BattlePokemon    // the opponent's revealed, current mon
+    public let teamShields: Int
+    public let opponentShields: Int
+    public let time: Int                  // battle clock, ms
+    public let opponentLocked: Bool       // opponent just switched: on its switch timer
+    public let mandatory: Bool            // faint replacement: staying is not an option
     /// The built-in heuristic's choice (team index; nil = stay), when it was worked out — the net learns when
     /// to overrule it rather than rediscovering it from features too thin to rank the matchups.
-    var suggestion: Int?? = nil
+    public var suggestion: Int?? = nil
+
+    public init(
+        side: Int,
+        team: [BattlePokemon],
+        fainted: Set<Int>,
+        active: Int,
+        opponent: BattlePokemon,
+        teamShields: Int,
+        opponentShields: Int,
+        time: Int,
+        opponentLocked: Bool,
+        mandatory: Bool,
+        suggestion: Int?? = nil
+    ) {
+        self.side = side
+        self.team = team
+        self.fainted = fainted
+        self.active = active
+        self.opponent = opponent
+        self.teamShields = teamShields
+        self.opponentShields = opponentShields
+        self.time = time
+        self.opponentLocked = opponentLocked
+        self.mandatory = mandatory
+        self.suggestion = suggestion
+    }
 }
 
-nonisolated enum SwitchObservation {
+public nonisolated enum SwitchObservation: Sendable {
 
     /// Canonical action order: 0 = stay, 1 = first alive backup, 2 = second
     /// (alive non-active team indices, ascending). Returns the backup indices.
-    static func backups(_ ctx: SwitchContext) -> [Int] {
+    public static func backups(_ ctx: SwitchContext) -> [Int] {
         (0..<ctx.team.count).filter { !ctx.fainted.contains($0) && $0 != ctx.active }
     }
 
     /// Valid canonical actions for this context (stay excluded when mandatory).
-    static func legalActions(_ ctx: SwitchContext) -> [Int] {
+    public static func legalActions(_ ctx: SwitchContext) -> [Int] {
         var result = [Int]()
         result.reserveCapacity(3)
         if !ctx.mandatory { result.append(0) }
@@ -62,7 +88,7 @@ nonisolated enum SwitchObservation {
     }
 
     /// Maps a canonical action to a `SwitchDecision`.
-    static func decision(for action: Int, _ ctx: SwitchContext) -> SwitchDecision {
+    public static func decision(for action: Int, _ ctx: SwitchContext) -> SwitchDecision {
         guard action > 0 else { return .stay }
         let b = backups(ctx)
         guard b.indices.contains(action - 1) else { return .heuristic }
@@ -73,16 +99,16 @@ nonisolated enum SwitchObservation {
     /// Slot 0 is the active mon; slots 1–2 the canonical backups (zeroed when
     /// absent). Damage estimates are the largest charged hit each way, normalised
     /// by the target's max HP — a sim-free proxy for matchup quality.
-    static let featureNames: [String] = baseFeatureNames + matchupFeatureNames + ["sugg_stay", "sugg_b1", "sugg_b2"]
+    public static let featureNames: [String] = baseFeatureNames + matchupFeatureNames + ["sugg_stay", "sugg_b1", "sugg_b2"]
 
     /// Per slot, the fast-move matchup with the opponent the base features miss (they only look at charged hits):
     /// effectiveness each way, and fast damage per turn each way over the target's HP.
-    static let matchupFeatureNames: [String] = (0..<3).flatMap { s in
+    public static let matchupFeatureNames: [String] = (0..<3).flatMap { s in
         ["s\(s)_fast_eff_out", "s\(s)_fast_eff_in", "s\(s)_fast_dpt_out", "s\(s)_fast_dpt_in"]
     }
 
     /// The state features alone (also the farm net's, `FarmObservation`).
-    static let baseFeatureNames: [String] = {
+    public static let baseFeatureNames: [String] = {
         var names: [String] = []
         for s in 0..<3 {
             names += ["s\(s)_alive", "s\(s)_hp_frac", "s\(s)_energy",
@@ -93,9 +119,9 @@ nonisolated enum SwitchObservation {
         return names
     }()
 
-    static var featureCount: Int { featureNames.count }
+    public static var featureCount: Int { featureNames.count }
 
-    static func capture(_ ctx: SwitchContext) -> [Double] {
+    public static func capture(_ ctx: SwitchContext) -> [Double] {
         var x = captureBase(ctx)
         let b = backups(ctx)
         for s in 0..<3 {
@@ -116,7 +142,7 @@ nonisolated enum SwitchObservation {
         return x
     }
 
-    static func captureBase(_ ctx: SwitchContext) -> [Double] {
+    public static func captureBase(_ ctx: SwitchContext) -> [Double] {
         // Pre-allocate full zeroed buffer — avoids append/resize overhead and
         // eliminates the [0,0,0,0,0] temporary arrays for absent slots.
         var x = [Double](repeating: 0, count: baseFeatureNames.count)

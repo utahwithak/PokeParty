@@ -6,6 +6,7 @@
 //  Styled after PvPoke (type-gradient header, colored stat/rating bars).
 //
 
+import BattleCore
 import SwiftUI
 
 struct PokemonDetailView: View {

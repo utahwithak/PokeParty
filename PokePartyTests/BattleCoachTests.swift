@@ -6,6 +6,7 @@
 //  fully revealed opponents with synthetic Pokémon so no data files are needed.
 //
 
+import BattleCore
 import Testing
 @testable import PokeParty
 

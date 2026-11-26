@@ -20,6 +20,7 @@
 //  thumb and say so in their wording.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum MidGameCoach {

@@ -7,6 +7,7 @@
 //  rating-field test, which checks the simulated grid's bookkeeping).
 //
 
+import BattleCore
 import Foundation
 import Testing
 @testable import PokeParty

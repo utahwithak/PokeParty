@@ -6,6 +6,7 @@
 //  checked (edited in Team Builder); the detail hosts `OpponentCheckView`.
 //
 
+import BattleCore
 import SwiftUI
 
 /// The Battle HUD's list column: every saved team across all

@@ -8,6 +8,7 @@
 
 #if os(macOS) && BETA_SCAN
 
+import BattleCore
 import AppKit
 import SwiftUI
 

@@ -22,52 +22,99 @@
 import Foundation
 
 /// The outcome of a 3v3 team battle, from Team A's perspective where noted.
-nonisolated struct TeamBattleResult: Hashable {
-    enum Winner: Hashable { case teamA, teamB, tie }
+public nonisolated struct TeamBattleResult: Hashable, Sendable {
+    public enum Winner: Hashable, Sendable { case teamA, teamB, tie }
 
-    let winner: Winner
+    public let winner: Winner
     /// Pokémon still standing on each team at the end.
-    let survivorsA: Int
-    let survivorsB: Int
+    public let survivorsA: Int
+    public let survivorsB: Int
     /// Total remaining HP as a fraction of max, summed over surviving Pokémon
     /// (0…teamSize). A rough "how much did the winner have left" measure.
-    let hpRemainingA: Double
-    let hpRemainingB: Double
+    public let hpRemainingA: Double
+    public let hpRemainingB: Double
     /// Shields left in each team's pool.
-    let shieldsA: Int
-    let shieldsB: Int
+    public let shieldsA: Int
+    public let shieldsB: Int
     /// Resource margin from A's perspective, 0…1000 (500 = even).
-    let ratingA: Int
+    public let ratingA: Int
     /// True if the battle hit the 240s limit with both teams still alive.
-    let timedOut: Bool
+    public let timedOut: Bool
     /// The order Pokémon entered the field (team indices), for a simple timeline.
-    let entrancesA: [Int]
-    let entrancesB: [Int]
+    public let entrancesA: [Int]
+    public let entrancesB: [Int]
+
+    public init(
+        winner: Winner,
+        survivorsA: Int,
+        survivorsB: Int,
+        hpRemainingA: Double,
+        hpRemainingB: Double,
+        shieldsA: Int,
+        shieldsB: Int,
+        ratingA: Int,
+        timedOut: Bool,
+        entrancesA: [Int],
+        entrancesB: [Int]
+    ) {
+        self.winner = winner
+        self.survivorsA = survivorsA
+        self.survivorsB = survivorsB
+        self.hpRemainingA = hpRemainingA
+        self.hpRemainingB = hpRemainingB
+        self.shieldsA = shieldsA
+        self.shieldsB = shieldsB
+        self.ratingA = ratingA
+        self.timedOut = timedOut
+        self.entrancesA = entrancesA
+        self.entrancesB = entrancesB
+    }
 }
 
 /// A recorded 3v3 battle: one `BattleLog` per 1v1 segment (with the team indices
 /// that were active) plus the overall result (plan M7.4).
-nonisolated struct TeamBattleLog: Sendable, Hashable {
-    struct Segment: Sendable, Hashable {
-        let indexA: Int          // team A Pokémon active this segment
-        let indexB: Int          // team B Pokémon active this segment
-        let log: BattleLog
+public nonisolated struct TeamBattleLog: Sendable, Hashable {
+    public struct Segment: Sendable, Hashable {
+        public let indexA: Int          // team A Pokémon active this segment
+        public let indexB: Int          // team B Pokémon active this segment
+        public let log: BattleLog
         /// Shield-scenario distribution for this segment (when optimal shields were used).
-        let shieldScenario: ShieldSearch.Solution?
+        public let shieldScenario: ShieldSearch.Solution?
         /// Side (0 = team A, 1 = team B) that voluntarily switched into this segment, if any. Faint-forced
         /// replacements leave this nil (they're free).
-        let voluntarySwitchSide: Int?
+        public let voluntarySwitchSide: Int?
         /// Turns `voluntarySwitchSide`'s new Pokémon waited before it could act: 1 for a quick swap, 0 for a
         /// swap at the end of a charged move (free), plus any turns its predecessor's fast move still had to run.
-        let switchLostTurns: Int
+        public let switchLostTurns: Int
+
+        public init(
+            indexA: Int,
+            indexB: Int,
+            log: BattleLog,
+            shieldScenario: ShieldSearch.Solution?,
+            voluntarySwitchSide: Int?,
+            switchLostTurns: Int
+        ) {
+            self.indexA = indexA
+            self.indexB = indexB
+            self.log = log
+            self.shieldScenario = shieldScenario
+            self.voluntarySwitchSide = voluntarySwitchSide
+            self.switchLostTurns = switchLostTurns
+        }
     }
-    let segments: [Segment]
-    let result: TeamBattleResult
+    public let segments: [Segment]
+    public let result: TeamBattleResult
+
+    public init(segments: [Segment], result: TeamBattleResult) {
+        self.segments = segments
+        self.result = result
+    }
 }
 
-nonisolated struct ThreeVThreeBattle {
+public nonisolated struct ThreeVThreeBattle {
     /// How a team picks its next Pokémon after one faints.
-    enum SwitchPolicy: Sendable {
+    public enum SwitchPolicy: Sendable {
         /// Next non-fainted Pokémon in team order (cheap, deterministic).
         case teamOrder
         /// The alive teammate that scores best in a quick 1v1 against the
@@ -75,102 +122,102 @@ nonisolated struct ThreeVThreeBattle {
         case bestMatchup
     }
 
-    var teamA: [BattlePokemon]
-    var teamB: [BattlePokemon]
-    var leadA: Int
-    var leadB: Int
-    var shieldsA: Int
-    var shieldsB: Int
-    var switchPolicy: SwitchPolicy
+    public var teamA: [BattlePokemon]
+    public var teamB: [BattlePokemon]
+    public var leadA: Int
+    public var leadB: Int
+    public var shieldsA: Int
+    public var shieldsB: Int
+    public var switchPolicy: SwitchPolicy
     /// Search the optimal shield play for each 1v1 segment (both sides) instead of
     /// the engine's greedy default. Information-legitimate — shields are decided for
     /// the currently-revealed matchup only.
-    var optimalShields: Bool
+    public var optimalShields: Bool
     /// Learned shield policy (RL milestone 1) used when `optimalShields` is off:
     /// a middle tier between the greedy heuristic and the (slow) ShieldSearch.
     /// Also drives the throwaway switch-decision sims so both layers agree.
-    var learnedShieldNet: ShieldPolicyNet?
+    public var learnedShieldNet: ShieldPolicyNet?
     /// Which sides `learnedShieldNet` shields for in the real segment battles
     /// (0 = team A, 1 = team B). Both by default; evaluation harnesses restrict
     /// it to one side so improvements can be attributed fairly.
-    var learnedShieldSides: Set<Int> = [0, 1]
+    public var learnedShieldSides: Set<Int> = [0, 1]
     /// Sees every shield decision in the real segment battles (side, `ShieldObservation` features, its 3v3
     /// context) and may force it (nil: the usual brain decides). For labelling shield decisions by playing the
     /// rest of the 3v3 out both ways (rl/ `--shield3-gen`).
-    var shieldDecisionHook: ((Int, [Double], [Double]) -> Bool?)?
+    public var shieldDecisionHook: ((Int, [Double], [Double]) -> Bool?)?
     /// Sides (0 = team A, 1 = team B) that shield every charged move while they
     /// have a shield — a novice's play. Takes precedence over every other shield
     /// brain for that side; the other side is unaffected. Used by skill-tier
     /// experiments; empty (perfect-ish play) by default.
-    var alwaysShieldSides: Set<Int> = []
+    public var alwaysShieldSides: Set<Int> = []
 
     /// RL milestone 2: external switch policy, consulted at every switch
     /// decision point (boundary voluntary switch, counterswap, and faint
     /// replacement) before the built-in heuristics. Return `.heuristic` to
     /// fall through; invalid targets also fall through.
-    var switchDecisionHook: ((SwitchContext) -> SwitchDecision)?
+    public var switchDecisionHook: ((SwitchContext) -> SwitchDecision)?
     /// Allow reactive, revealed-info-only voluntary switching at segment boundaries
     /// (turn-0 safe-swap, counter-switch when the opponent reveals a new mon, a
     /// counterswap punishing an opponent locked by its own voluntary switch, catch
     /// swaps onto a resist when the opponent has banked energy for a super-effective
     /// charged move, and sac swaps that use a nearly-fainted mon as an extra shield).
     /// The switch timer prevents thrashing. Off by default (M8.3).
-    var voluntarySwitching: Bool
+    public var voluntarySwitching: Bool
     /// Farming: when a voluntary escape from a losing matchup is available but the
     /// opponent can't hurt us yet (no charged move affordable, only light fast-move
     /// chip), stay in and throw only fast moves for a short window to bank energy —
     /// and let the opponent's switch timer drain — before reassessing. The immediate
     /// escape stays the fallback: the window ends the moment the opponent could throw.
     /// Requires `voluntarySwitching`. Off by default.
-    var farming: Bool = false
+    public var farming: Bool = false
     /// Optional veto/confirm seam for farm-vs-switch (e.g. a learned model): given
     /// the switch context and the proposed window (ms), return true to farm, false
     /// to switch immediately. Nil = the built-in safety gate alone decides.
-    var farmDecisionHook: ((SwitchContext, Int) -> Bool)?
+    public var farmDecisionHook: ((SwitchContext, Int) -> Bool)?
 
     /// Blind play (rl/): per side (0 = A, 1 = B), a player that chooses throws from what the screen would show —
     /// the opponent as believed (`BlindView`) — in place of the engine's all-seeing `ActionLogic`. Return nil for
     /// a fast move. Nil: the engine. Shields and switches are decided as usual (the learned nets use revealed info).
-    var blindPlayers: [((Battle, Int, BlindView) -> TimelineAction?)?] = [nil, nil]
+    public var blindPlayers: [((Battle, Int, BlindView) -> TimelineAction?)?] = [nil, nil]
     /// The believed charged moves of an opponent: the ones it has thrown (ids, in order) filled in as a player would
     /// guess the rest (the meta's moveset). Nil: the thrown ones plus its real others (moves not hidden).
-    var blindMoveGuess: ((BattlePokemon, [String]) -> [BattleMove])?
+    public var blindMoveGuess: ((BattlePokemon, [String]) -> [BattleMove])?
     /// Error in a blind player's opponent-energy estimate: added to the true energy (the live tracker's upper
     /// count runs ~+25 on recordings). 0: exact.
-    var blindEnergyBias = 0
+    public var blindEnergyBias = 0
 
     /// Starting HP as a fraction of max (0…1), by team index, for Pokémon whose
     /// health is known going in — the live coach reads it off the HP bars. Any
     /// Pokémon not listed starts at full HP.
-    var startingHpFractionA: [Int: Double] = [:]
-    var startingHpFractionB: [Int: Double] = [:]
+    public var startingHpFractionA: [Int: Double] = [:]
+    public var startingHpFractionB: [Int: Double] = [:]
     /// Energy (0…100) each Pokémon starts with, by team index — what a live battle has banked on
     /// them, the active one's and benched ones' alike (energy stays while benched). Unlisted start at 0.
-    var startingEnergyA: [Int: Int] = [:]
-    var startingEnergyB: [Int: Int] = [:]
+    public var startingEnergyA: [Int: Int] = [:]
+    public var startingEnergyB: [Int: Int] = [:]
     /// Stat stages ([attack, defence], −4…4) each Pokémon starts with, by team index — a live battle's
     /// boosts (Power-Up Punch) or drops. Unlisted start at [0, 0].
-    var startingStatBuffsA: [Int: [Int]] = [:]
-    var startingStatBuffsB: [Int: [Int]] = [:]
+    public var startingStatBuffsA: [Int: [Int]] = [:]
+    public var startingStatBuffsB: [Int: [Int]] = [:]
 
     /// Team A begins with its switch timer already running, so it can't swap out
     /// of `leadA` at turn 0. The live coach sets it: its "stay" option means
     /// *fight on with this Pokémon* (not "stay, then swap out for free"), and a
     /// "switch" option has just paid for its swap. Off by default, which lets the
     /// finder's leads make a turn-0 safe swap.
-    var teamASwitchLockedAtStart = false
+    public var teamASwitchLockedAtStart = false
     /// Remaining cooldowns when resuming a live battle (ms). Nil keeps the simulation's normal start.
-    var startingSwitchCooldownA: Int?
-    var startingSwitchCooldownB: Int?
+    public var startingSwitchCooldownA: Int?
+    public var startingSwitchCooldownB: Int?
     /// Team A's lead is coming in on a quick swap (a coach weighing "switch now"): it loses the swap's turn
     /// before it can act (`quickSwapTurns`), while team B's active carries on.
-    var teamASwappingIn = false
+    public var teamASwappingIn = false
 
     /// Turns farming on, driven by the learned farm-vs-switch policy. A no-op when
     /// `net` is nil: ungated farming (every safe window) measured as a wash in
     /// rl `--farm-eval`, so farming is only worth enabling with the policy picking
     /// the moments. Has no effect unless `voluntarySwitching` is also on.
-    mutating func applyFarmNet(_ net: FarmPolicyNet?) {
+    public mutating func applyFarmNet(_ net: FarmPolicyNet?) {
         guard let net else { return }
         farming = true
         farmDecisionHook = { ctx, window in net.shouldFarm(ctx, window: window) }
@@ -178,7 +225,7 @@ nonisolated struct ThreeVThreeBattle {
 
     /// EXPERIMENT: rate backups from their carried HP/energy/buffs instead of
     /// pretending every switch-in arrives fresh (full HP, no energy).
-    nonisolated(unsafe) static var ratesCarriedState = false
+    public nonisolated(unsafe) static var ratesCarriedState = false
 
     private let battleTimeLimit = 240_000
     /// Longest single farm window (battle-ms); the boundary re-evaluates afterwards.
@@ -210,7 +257,7 @@ nonisolated struct ThreeVThreeBattle {
     /// none. Damage and energy land at the end of a fast move's last turn, and swaps resolve first — so a fast
     /// move already under way finishes on whoever is in by then (its energy to its user), and a side can't swap
     /// in the middle of its own fast move. The side staying in gets no free moves beyond that lost turn.
-    static let quickSwapTurns = 1
+    public static let quickSwapTurns = 1
     /// A catch swap must bring in a backup that beats this rating — dodging one
     /// super-effective move isn't worth 30s locked into a losing matchup.
     private static let catchMinRating = 475
@@ -221,7 +268,7 @@ nonisolated struct ThreeVThreeBattle {
     /// of the active mon's remaining HP — smaller hits aren't worth a switch clock.
     private static let sacDangerFraction = 0.5
 
-    init(teamA: [BattlePokemon], teamB: [BattlePokemon],
+    public init(teamA: [BattlePokemon], teamB: [BattlePokemon],
          leadA: Int = 0, leadB: Int = 0, shieldsA: Int = 2, shieldsB: Int = 2,
          switchPolicy: SwitchPolicy = .bestMatchup, optimalShields: Bool = true,
          voluntarySwitching: Bool = false, learnedShieldNet: ShieldPolicyNet? = nil) {
@@ -269,12 +316,12 @@ nonisolated struct ThreeVThreeBattle {
         }
     }
 
-    func run() -> TeamBattleResult {
+    public func run() -> TeamBattleResult {
         var copy = self
         return copy.simulateCore(record: false).result
     }
 
-    func runRecorded() -> TeamBattleLog {
+    public func runRecorded() -> TeamBattleLog {
         var copy = self
         let out = copy.simulateCore(record: true)
         return TeamBattleLog(segments: out.segments, result: out.result)
@@ -828,7 +875,7 @@ nonisolated struct ThreeVThreeBattle {
     /// escape a losing matchup, catch an expected super-effective charged move on
     /// a resist, or sac-shield a winning mon. Internal (not private) so tests can
     /// drive boundary decisions directly.
-    func boundarySwitchTarget(
+    public func boundarySwitchTarget(
         team: [BattlePokemon], fainted: Set<Int>, active: Int,
         opponent: BattlePokemon, teamShields: Int, opponentShields: Int
     ) -> Int? {
@@ -984,7 +1031,7 @@ nonisolated struct ThreeVThreeBattle {
     /// A fast move under way finishing between segments: its damage on `target` (floored at 1 HP rather than
     /// cascading into a faint replacement before the next segment), its energy to `attacker`. Uses each side's
     /// carried stat-buff stage — the state `Battle.reset` would load.
-    static func land(fastMoveOf attacker: inout BattlePokemon, on target: inout BattlePokemon) {
+    public static func land(fastMoveOf attacker: inout BattlePokemon, on target: inout BattlePokemon) {
         var a = attacker, d = target
         a.statBuffs = a.startStatBuffs
         d.statBuffs = d.startStatBuffs
@@ -1074,7 +1121,7 @@ nonisolated struct ThreeVThreeBattle {
 
     /// Builds a team of battle-ready Pokémon from combatants + precomputed stats.
     /// Returns nil if any member can't be built (missing moves, etc.).
-    static func makeTeam(
+    public static func makeTeam(
         _ combatants: [MatchupSimulator.Combatant],
         stats: [BattlePokemon.Stats],
         movesById: [String: Move]
@@ -1091,7 +1138,7 @@ nonisolated struct ThreeVThreeBattle {
     }
 
     /// Convenience: build both teams and run a single 3v3 with the given leads.
-    static func run(
+    public static func run(
         teamA: [MatchupSimulator.Combatant], statsA: [BattlePokemon.Stats],
         teamB: [MatchupSimulator.Combatant], statsB: [BattlePokemon.Stats],
         movesById: [String: Move],
@@ -1111,7 +1158,7 @@ nonisolated struct ThreeVThreeBattle {
     /// Convenience: build both teams and run a recorded 3v3 (for the timeline).
     /// `baitShieldsA`/`baitShieldsB` control each side's AI (`BattlePokemon.baitShields`):
     /// true = selective baiting (the pvpoke default), false = always throw the best move.
-    static func runRecorded(
+    public static func runRecorded(
         teamA: [MatchupSimulator.Combatant], statsA: [BattlePokemon.Stats],
         teamB: [MatchupSimulator.Combatant], statsB: [BattlePokemon.Stats],
         movesById: [String: Move],
@@ -1135,32 +1182,48 @@ nonisolated struct ThreeVThreeBattle {
 }
 
 /// What a blind player knows about its opponent (see `ThreeVThreeBattle.blindPlayers`).
-nonisolated struct BlindView {
+public nonisolated struct BlindView: Sendable {
     /// The opponent on the field as believed: true species, HP, shields and fast move (all on screen), its charged
     /// moves the thrown ones plus a guess, its energy an estimate.
-    var opponent: BattlePokemon
+    public var opponent: BattlePokemon
     /// Charged moves (ids) the opponent on the field has thrown so far this battle.
-    var opponentSeenMoves: [String]
+    public var opponentSeenMoves: [String]
     /// How many of the opponent's team have been on the field.
-    var opponentsRevealed: Int
+    public var opponentsRevealed: Int
     /// Pokémon left besides the one on the field, each side (the header's balls).
-    var myOthersAlive: Int
-    var opponentOthersAlive: Int
+    public var myOthersAlive: Int
+    public var opponentOthersAlive: Int
+
+    public init(
+        opponent: BattlePokemon,
+        opponentSeenMoves: [String],
+        opponentsRevealed: Int,
+        myOthersAlive: Int,
+        opponentOthersAlive: Int
+    ) {
+        self.opponent = opponent
+        self.opponentSeenMoves = opponentSeenMoves
+        self.opponentsRevealed = opponentsRevealed
+        self.myOthersAlive = myOthersAlive
+        self.opponentOthersAlive = opponentOthersAlive
+    }
 }
 
 /// Who has shown what, across a 3v3's segments: charged moves thrown per (side, team member) and members seen.
-nonisolated final class BlindLedger {
+public nonisolated final class BlindLedger {
+    public init() {}
+
     private var moves: [[Int: [String]]] = [[:], [:]]
     private var seenMembers: [Set<Int>] = [[], []]
 
-    func saw(_ moveId: String, side: Int, member: Int) {
+    public func saw(_ moveId: String, side: Int, member: Int) {
         seenMembers[side].insert(member)
         if !(moves[side][member]?.contains(moveId) ?? false) { moves[side][member, default: []].append(moveId) }
     }
 
-    func seen(side: Int, member: Int) -> [String] { moves[side][member] ?? [] }
+    public func seen(side: Int, member: Int) -> [String] { moves[side][member] ?? [] }
 
-    func revealed(side: Int, current: Int) -> Int {
+    public func revealed(side: Int, current: Int) -> Int {
         seenMembers[side].insert(current)
         return seenMembers[side].count
     }

@@ -12,6 +12,7 @@
 //  including after a relaunch. Edits to an open saved team autosave to it.
 //
 
+import BattleCore
 import SwiftUI
 
 @MainActor
@@ -381,11 +382,12 @@ final class TeamBuilderModel {
             metaRelevant: false, precomputedStats: ready.stats)
         let cpCap = store.format.cp
         let movesById = store.movesById
-        return await Task.detached(priority: .userInitiated) {
+        let result = await runDetached(priority: .userInitiated) {
             TeamAnalyzer.threatEntry(
                 for: candidate, team: analyzed.combatants, teamStats: analyzed.stats,
                 cpCap: cpCap, movesById: movesById)
-        }.value
+        }
+        return Task.isCancelled ? nil : result
     }
 
     // MARK: - Head-to-head 3v3 battle
@@ -436,13 +438,13 @@ final class TeamBuilderModel {
         isBattling = true
         battleLog = nil
         battleTask = Task {
-            let log = await Task.detached {
+            let log = await runDetached {
                 ThreeVThreeBattle.runRecorded(
                     teamA: mine.combatants, statsA: mine.stats,
                     teamB: opp.combatants, statsB: opp.stats,
                     movesById: movesById, voluntarySwitching: true,
                     baitShieldsA: baitA, baitShieldsB: baitB)
-            }.value
+            }
             if Task.isCancelled { return }
             self.battleLog = log
             self.isBattling = false

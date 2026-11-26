@@ -9,6 +9,7 @@
 //  selected in the Team Builder.
 //
 
+import BattleCore
 import SwiftUI
 
 @MainActor

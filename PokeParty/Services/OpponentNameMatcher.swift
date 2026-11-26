@@ -5,6 +5,7 @@
 //  Resolves an OCR'd opponent name to gamemaster species.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum OpponentNameMatcher {

@@ -10,6 +10,7 @@
 //  from the Team Builder as-is; only the opponent field is generated.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum MetaFieldTester {

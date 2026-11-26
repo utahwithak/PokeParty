@@ -6,6 +6,7 @@
 //  over the cap) is shown on the battle screen as plain "Palkia".
 //
 
+import BattleCore
 import Foundation
 import Testing
 @testable import PokeParty

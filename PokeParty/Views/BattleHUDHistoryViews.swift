@@ -6,6 +6,7 @@
 //  live battle log, and the sim review that says why a game was lost.
 //
 
+import BattleCore
 import SwiftUI
 
 /// The set tracker. (The battle log, the sim review and "This team so far" are

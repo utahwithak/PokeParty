@@ -21,6 +21,7 @@
 //  of timing isn't a choice. A tie counts as a loss, as does the clock running out.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum EndgameSolver {

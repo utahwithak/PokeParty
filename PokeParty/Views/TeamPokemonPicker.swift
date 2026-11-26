@@ -7,6 +7,7 @@
 //  Pokémon eligible for it, with a search field. Picking one adds it to the team.
 //
 
+import BattleCore
 import SwiftUI
 
 struct TeamPokemonPicker: View {

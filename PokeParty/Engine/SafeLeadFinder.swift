@@ -30,6 +30,7 @@
 //  indices, so a run is reproducible however the parallel work interleaves.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum SafeLeadFinder {

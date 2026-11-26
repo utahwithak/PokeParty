@@ -18,45 +18,45 @@
 
 import Foundation
 
-nonisolated enum FarmObservation {
+public nonisolated enum FarmObservation: Sendable {
     /// The switch observation plus the proposed farm window (shared with
     /// rl/train_farm.py via metadata).
-    static let featureNames: [String] = SwitchObservation.baseFeatureNames + ["farm_window_frac"]
+    public static let featureNames: [String] = SwitchObservation.baseFeatureNames + ["farm_window_frac"]
 
     /// Longest window the engine proposes (`ThreeVThreeBattle.maxFarmMs`).
     private static let maxWindowMs = 10_000.0
 
-    static func capture(_ ctx: SwitchContext, window: Int) -> [Double] {
+    public static func capture(_ ctx: SwitchContext, window: Int) -> [Double] {
         var x = SwitchObservation.captureBase(ctx)
         x.append(min(Double(window) / maxWindowMs, 1))
         return x
     }
 }
 
-nonisolated struct FarmPolicyNet {
+public nonisolated struct FarmPolicyNet: Sendable {
     private let mlp: PolicyMLP
 
-    typealias LoadError = PolicyMLP.LoadError
+    public typealias LoadError = PolicyMLP.LoadError
 
-    init(contentsOf url: URL) throws {
+    public init(contentsOf url: URL) throws {
         mlp = try PolicyMLP(contentsOf: url, expectedFeatures: FarmObservation.featureNames)
     }
 
     /// Raw [don't farm, farm] logits for one observation.
-    func logits(_ x: [Double]) -> [Double] { mlp.forward(x) }
+    public func logits(_ x: [Double]) -> [Double] { mlp.forward(x) }
 
     /// True when the policy prefers farming this window over switching now.
-    func shouldFarm(_ ctx: SwitchContext, window: Int) -> Bool {
+    public func shouldFarm(_ ctx: SwitchContext, window: Int) -> Bool {
         let z = logits(FarmObservation.capture(ctx, window: window))
         return z[1] > z[0]
     }
 }
 
 nonisolated extension FarmPolicyNet {
-    /// The farm policy shipped with the app (nil when the resource is absent —
-    /// the engine's safety gate alone then decides — or fails validation).
-    static let bundled: FarmPolicyNet? = {
-        guard let url = Bundle.main.url(forResource: "farm_policy", withExtension: "json")
+    /// The farm policy owned by BattleCore. Nil if its resource is missing
+    /// or fails validation; callers can then use the engine's safety gate alone.
+    public static let bundled: FarmPolicyNet? = {
+        guard let url = Bundle.module.url(forResource: "farm_policy", withExtension: "json")
         else { return nil }
         return try? FarmPolicyNet(contentsOf: url)
     }()

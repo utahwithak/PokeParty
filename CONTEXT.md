@@ -60,6 +60,24 @@ Recently reworked. Notable structure:
   so the user re-runs. Uses menu-style (not segmented) pickers in Lists to avoid
   macOS AttributeGraph cycles — see inline comments before touching those.
 
+## Simulation boundaries
+
+- `Sources/BattleCore` is the shared local Swift package for domain models, IV
+  math, 1v1/3v3 mechanics, shield search, and policy inference. Its resources
+  belong to the package, not `Bundle.main`. The app imports `BattleCore`;
+  `battle-bench` is a SwiftPM executable consuming the same module.
+- `MatchupScenarioSolver` owns the 1v1 simulator's complete 3×3 shield-scenario
+  grid. It consumes prepared combatants, stats, and moves; it has no view or
+  store dependencies. `MatchupModel` owns selection, scheduling, and presentation.
+- Cancellable computation launched off an actor uses `runDetached`, which
+  forwards the caller's cancellation to its worker. Workers cooperate at
+  simulation boundaries; callers still check cancellation before publishing.
+  Independent persistence tasks may intentionally outlive their caller.
+- Screen-observation values currently declared alongside readers must be
+  separated before moving the remaining observation trackers into another module.
+- Run `swift test` for core tests and the Xcode `PokePartyTests` target for app
+  integration tests. Neither suite replaces the other.
+
 ## Conventions
 
 - SwiftUI + Swift concurrency (async/await); **no Combine**. 4-space indent.

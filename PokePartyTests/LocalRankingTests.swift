@@ -6,6 +6,7 @@
 //  MovesetSelector's local search, and the Ranker's end-to-end output.
 //
 
+import BattleCore
 import Foundation
 import Testing
 @testable import PokeParty

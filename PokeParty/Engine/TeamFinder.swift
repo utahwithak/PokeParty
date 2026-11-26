@@ -32,6 +32,7 @@
 //  can be persisted and reviewed later (the meta rarely changes).
 //
 
+import BattleCore
 import Foundation
 
 /// Candidates that can be checked for team-compatibility (no shared species

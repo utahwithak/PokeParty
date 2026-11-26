@@ -12,12 +12,12 @@
 
 import Foundation
 
-nonisolated enum ChargeTiming {
+public nonisolated enum ChargeTiming: Sendable {
 
     /// How much of the opponent's fast-move cooldown (ms) may remain when we
     /// throw. 0 means no timing games (throw as soon as the move is ready).
     /// Ported from PvPoke's ActionLogic move-timing optimization.
-    static func targetCooldown(pokeFastCooldown: Int, opponentFastCooldown: Int) -> Int {
+    public static func targetCooldown(pokeFastCooldown: Int, opponentFastCooldown: Int) -> Int {
         guard opponentFastCooldown > 0 else { return 0 }
         var target = 500
         if pokeFastCooldown >= 2000 { target = 1000 }
@@ -28,18 +28,24 @@ nonisolated enum ChargeTiming {
         return target
     }
 
-    struct Result: Hashable {
+    public struct Result: Hashable, Sendable {
         /// Fast moves to throw between charged moves when timed (first 5 throws).
-        var timed: [Int]
+        public var timed: [Int]
         /// Fast moves needed purely for energy (first 5 throws).
-        var ready: [Int]
+        public var ready: [Int]
         /// True when the two fast-move cycles are misaligned, so the throw has
         /// to be timed against the opponent's fast move. The counts above
         /// assume both sides started together; in a real battle the phase
         /// differs, so this stays true even when the counts happen to match.
-        var timingMatters: Bool
+        public var timingMatters: Bool
         /// True when the timed counts differ from the energy-only counts.
-        var changesCounts: Bool { timed != ready }
+        public var changesCounts: Bool { timed != ready }
+
+        public init(timed: [Int], ready: [Int], timingMatters: Bool) {
+            self.timed = timed
+            self.ready = ready
+            self.timingMatters = timingMatters
+        }
     }
 
     /// Simulates farming `pokeFast` against an opponent farming `opponentFast`
@@ -48,7 +54,7 @@ nonisolated enum ChargeTiming {
     /// move happens. Assumes the charged move takes one turn and ignores
     /// opponent charged moves — an approximation of the AI's decision, not
     /// a replacement for it (HP / KO checks can override the delay).
-    static func throwCounts(cost: Int, pokeFast: Move, opponentFast: Move, throwCount: Int = 5) -> Result? {
+    public static func throwCounts(cost: Int, pokeFast: Move, opponentFast: Move, throwCount: Int = 5) -> Result? {
         guard cost > 0, pokeFast.energyGain > 0, pokeFast.cooldown >= 500, opponentFast.cooldown >= 500
         else { return nil }
         let pokeTurns = pokeFast.cooldown / 500
@@ -85,13 +91,13 @@ nonisolated enum ChargeTiming {
     }
 
     /// Running fast-move tally at each throw, e.g. gaps [3, 2, 2, 2] → "3 · 5 · 7 · 9".
-    static func formatThrowPoints(_ counts: [Int]) -> String {
+    public static func formatThrowPoints(_ counts: [Int]) -> String {
         var total = 0
         return counts.map { total += $0; return String(total) }.joined(separator: " · ")
     }
 
     /// "Straight 4" or "5 - 4 - 4 - 4 - 4".
-    static func format(_ counts: [Int]) -> String {
+    public static func format(_ counts: [Int]) -> String {
         if let first = counts.first, counts.allSatisfy({ $0 == first }) {
             return "Straight \(first)"
         }

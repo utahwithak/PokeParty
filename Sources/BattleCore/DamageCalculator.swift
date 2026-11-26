@@ -7,9 +7,9 @@
 
 import Foundation
 
-nonisolated enum DamageCalculator {
+public nonisolated enum DamageCalculator: Sendable {
     /// Damage dealt by `move` from `attacker` to `defender`.
-    static func damage(_ attacker: BattlePokemon, _ defender: BattlePokemon, _ move: BattleMove) -> Int {
+    public static func damage(_ attacker: BattlePokemon, _ defender: BattlePokemon, _ move: BattleMove) -> Int {
         let effectiveness = defender.typeEffectiveness(forTypeIndex: move.typeIndex)
         let attackStat = attacker.getEffectiveStat(0)
         let defenseStat = defender.getEffectiveStat(1)
@@ -20,7 +20,7 @@ nonisolated enum DamageCalculator {
 
     /// Damage with an explicit attack-buff offset — avoids copying BattlePokemon
     /// in DP searches where only the buff stage changes between hypothetical states.
-    static func damage(_ attacker: BattlePokemon, _ defender: BattlePokemon, _ move: BattleMove, atkBuff: Int) -> Int {
+    public static func damage(_ attacker: BattlePokemon, _ defender: BattlePokemon, _ move: BattleMove, atkBuff: Int) -> Int {
         let combinedStage = attacker.statBuffs[0] + atkBuff
         guard combinedStage != 0 else { return damage(attacker, defender, move) }
         let stage = min(max(combinedStage, -4), 4)

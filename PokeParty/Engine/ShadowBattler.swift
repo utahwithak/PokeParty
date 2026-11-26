@@ -21,6 +21,7 @@
 //  of the phone's screen (top-left origin).
 //
 
+import BattleCore
 import Foundation
 
 nonisolated struct ShadowBattler: Sendable {

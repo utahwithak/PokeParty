@@ -7,6 +7,7 @@
 //  meta. See BreakpointAnalyzer for the analysis itself.
 //
 
+import BattleCore
 import SwiftUI
 
 @MainActor

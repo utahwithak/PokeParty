@@ -8,6 +8,7 @@
 //  know which species exist in a format. See docs/TeamBuilder-Plan.md §2.7.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum MetaPool {

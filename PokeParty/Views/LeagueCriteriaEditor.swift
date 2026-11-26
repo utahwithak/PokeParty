@@ -9,6 +9,7 @@
 
 #if os(macOS) && BETA_SCAN
 
+import BattleCore
 import SwiftUI
 
 struct LeagueCriteriaEditor: View {

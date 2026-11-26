@@ -15,6 +15,7 @@
 //  same candidate-and-rollout loop and are not wired in yet.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum BattleCoach {

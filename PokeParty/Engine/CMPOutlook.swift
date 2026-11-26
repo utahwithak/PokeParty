@@ -8,6 +8,7 @@
 //  league's CP cap.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum CMPOutlook: Equatable {

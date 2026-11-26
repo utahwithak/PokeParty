@@ -8,6 +8,7 @@
 //  and the Bench detail view (assigning a league to an unclassified entry).
 //
 
+import BattleCore
 import SwiftUI
 
 struct IVLeagueGridView: View {

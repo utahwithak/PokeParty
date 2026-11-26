@@ -11,6 +11,7 @@
 //  refinement layer PvPoke stacks on top of it.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated struct RankerScenario: Sendable {

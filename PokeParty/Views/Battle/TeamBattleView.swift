@@ -7,6 +7,7 @@
 //  plus each 1v1 segment as a `BattleTimelineView`.
 //
 
+import BattleCore
 import SwiftUI
 
 struct TeamBattleView: View {

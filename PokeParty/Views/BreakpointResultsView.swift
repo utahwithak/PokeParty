@@ -7,6 +7,7 @@
 //  matchup flips against the Master League meta.
 //
 
+import BattleCore
 import SwiftUI
 
 struct BreakpointResultsView: View {

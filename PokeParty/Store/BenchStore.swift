@@ -9,6 +9,7 @@
 //  launch.
 //
 
+import BattleCore
 import Foundation
 import SwiftUI
 

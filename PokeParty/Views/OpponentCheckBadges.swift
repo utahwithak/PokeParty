@@ -5,6 +5,7 @@
 //  Small badges and diagrams used by the Check Opponent view.
 //
 
+import BattleCore
 import StoreKit
 import SwiftUI
 

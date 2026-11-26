@@ -8,6 +8,7 @@
 //  moves, IVs, shadow).
 //
 
+import BattleCore
 import SwiftUI
 
 // MARK: - Sort order

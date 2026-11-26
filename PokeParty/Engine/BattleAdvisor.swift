@@ -27,6 +27,7 @@
 //  likelier then — a bait — and the shield is worth more later).
 //
 
+import BattleCore
 import Foundation
 
 nonisolated struct BattleAdvisor: Sendable {

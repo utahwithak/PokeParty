@@ -11,6 +11,7 @@
 //  ScreenCaptureKit stream — is macOS-only, and fenced off below.
 //
 
+import BattleCore
 import CoreImage
 import Foundation
 import os

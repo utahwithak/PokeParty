@@ -10,6 +10,7 @@
 //  movesets are fixed first, then the matrix uses them as-is).
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum MovesetSelector {

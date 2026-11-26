@@ -6,6 +6,7 @@
 //  actual IVs and chosen moveset.
 //
 
+import BattleCore
 import Foundation
 
 struct BenchEntry: Identifiable, Hashable, Codable {

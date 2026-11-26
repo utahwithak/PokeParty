@@ -8,6 +8,7 @@
 //  battle is recorded so the timeline viewer can scrub through it.
 //
 
+import BattleCore
 import SwiftUI
 
 @MainActor
@@ -27,10 +28,7 @@ final class MatchupModel {
     var shieldsB = 1 { didSet { if oldValue != shieldsB { clearSubScenario() } } }
 
     /// One solved battle per shield scenario, indexed [shieldsA][shieldsB].
-    struct Results: Sendable {
-        let solutions: [[ShieldSearch.Solution]]
-        let logs: [[BattleLog]]
-    }
+    typealias Results = MatchupScenarioSolver.Results
 
     private(set) var results: Results?
     private(set) var isSimulating = false
@@ -42,7 +40,7 @@ final class MatchupModel {
     private var replayTask: Task<Void, Never>?
 
     // Retained so sub-scenario replays can skip re-preparing.
-    private typealias PreparedSide = (combatant: MatchupSimulator.Combatant, stats: BattlePokemon.Stats)
+    private typealias PreparedSide = MatchupScenarioSolver.PreparedSide
     private var preparedA: PreparedSide?
     private var preparedB: PreparedSide?
 
@@ -74,11 +72,11 @@ final class MatchupModel {
         selectedSubScenario = item
         selectedSubLog = nil
         replayTask = Task {
-            let log = await Task.detached {
+            let log = await runDetached {
                 ShieldSearch.play(a.combatant, statsA: a.stats, b.combatant, statsB: b.stats,
                                   movesById: movesById, shieldsA: sA, shieldsB: sB,
                                   policyA: pA, policyB: pB, record: true)?.log
-            }.value
+            }
             guard !Task.isCancelled else { return }
             self.selectedSubLog = log
         }
@@ -170,9 +168,9 @@ final class MatchupModel {
         preparedA = sideA
         preparedB = sideB
         simTask = Task {
-            let result = await Task.detached {
-                Self.solveAllScenarios(a: sideA, b: sideB, movesById: movesById)
-            }.value
+            let result = await runDetached {
+                MatchupScenarioSolver.solve(a: sideA, b: sideB, movesById: movesById)
+            }
             if Task.isCancelled { return }
             self.results = result
             self.isSimulating = false
@@ -203,35 +201,5 @@ final class MatchupModel {
         }
         guard let stats else { return nil }
         return (combatant, stats)
-    }
-
-    /// Solves all 3×3 shield scenarios: each one gets optimal shield timing for
-    /// both sides plus a recorded battle under those policies.
-    private nonisolated static func solveAllScenarios(
-        a: (combatant: MatchupSimulator.Combatant, stats: BattlePokemon.Stats),
-        b: (combatant: MatchupSimulator.Combatant, stats: BattlePokemon.Stats),
-        movesById: [String: Move]
-    ) -> Results? {
-        var solutions: [[ShieldSearch.Solution]] = []
-        var logs: [[BattleLog]] = []
-        for shieldsA in 0...2 {
-            var solutionRow: [ShieldSearch.Solution] = []
-            var logRow: [BattleLog] = []
-            for shieldsB in 0...2 {
-                guard let solution = ShieldSearch.optimal(
-                        a.combatant, statsA: a.stats, b.combatant, statsB: b.stats,
-                        movesById: movesById, shieldsA: shieldsA, shieldsB: shieldsB),
-                      let log = ShieldSearch.play(
-                        a.combatant, statsA: a.stats, b.combatant, statsB: b.stats,
-                        movesById: movesById, shieldsA: shieldsA, shieldsB: shieldsB,
-                        policyA: solution.policyA, policyB: solution.policyB, record: true)?.log
-                else { return nil }
-                solutionRow.append(solution)
-                logRow.append(log)
-            }
-            solutions.append(solutionRow)
-            logs.append(logRow)
-        }
-        return Results(solutions: solutions, logs: logs)
     }
 }
