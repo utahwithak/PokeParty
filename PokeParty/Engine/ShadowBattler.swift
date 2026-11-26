@@ -114,10 +114,13 @@ nonisolated struct ShadowBattler: Sendable {
     private(set) var spriteLabels: [String: Int] = [:]
     private(set) var spriteVotes: [String: [String: Int]] = [:]
     /// Labelled prints wait this long before going into the gallery, and are dropped if the opponent changes
-    /// first: the sprite changes before the name read does (live 195301: Keldeo's send-in at 59.3 s was still
-    /// labelled Dialga; the name read 59.5 s).
-    static let labelSettle: TimeInterval = 1.5
+    /// first: the sprite changes before the name read does (195301: Keldeo's send-in at 59.3 s, name read 59.5 s;
+    /// 114050: Giratina on screen at 63.6 s, name read 65.1 s — 1.5 s wasn't enough).
+    static let labelSettle: TimeInterval = 2.5
     private var pendingLabels: [(t: TimeInterval, print: [Float], form: String, name: String)] = []
+    /// When the battle's first opponent was first read (the countdown's still on), and how long that lasts.
+    private var leadSeenAt: TimeInterval?
+    static let countdown: TimeInterval = 3
     /// Our team's fast moves by species name (from the advisor), for telling our effectiveness labels from theirs.
     var myFastMoves: [String: String] = [:]
     /// When an effectiveness label was last seen (a label stays up for a few frames: one per appearance).
@@ -334,6 +337,11 @@ nonisolated struct ShadowBattler: Sendable {
     mutating func opponentSprite(_ print: [Float], at t: TimeInterval) {
         guard let gallery = formGallery, let catalog, let a = opponent.active else { return }
         commitLabels(before: t - Self.labelSettle)
+        // Not during the countdown: its frames show an empty field under their bar (114714: two "3" frames taken
+        // for Zygarde; the buttons already show then). After "GO" when it was read, else the lead's first
+        // `countdown` seconds.
+        if let start = battleStartedAt { guard t > start + 0.3 else { return } }
+        else if let lead = leadSeenAt, a == 0, t - lead < Self.countdown { return }
         let p = opponent.pokemon[a]
         var clues = p.clues
         clues.seenMoves = p.seenMoves
@@ -368,8 +376,9 @@ nonisolated struct ShadowBattler: Sendable {
     }
 
     mutating func opponentSeen(_ name: String, cp: Int? = nil, icons: [IconColor] = [], at t: TimeInterval) {
-        let before = opponent.active
+        let before = opponent.active, wasEmpty = opponent.pokemon.isEmpty
         opponent.opponentIn(name, clues: OpponentCatalog.FormClues(cp: cp, icons: icons), at: t)
+        if wasEmpty, !opponent.pokemon.isEmpty { leadSeenAt = t }
         // A new opponent: the prints just before its name read may already show it.
         if opponent.active != before || (cp != nil && cp != opponent.active.flatMap({ opponent.pokemon[$0].clues.cp })) {
             pendingLabels.removeAll { t - $0.t < Self.labelSettle }

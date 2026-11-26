@@ -18,7 +18,7 @@ opponent model took the exact name (base Kyurem, no Fusion Flare) and even dropp
 - **Sprite prints** (`Services/OpponentSprite`, `Engine/FormPrintGallery` + `FormVotes`, `Store/FormGalleryStore`): crop
   under THEIR floating HP bar only when it's the only bar up (x 0.45–0.75, y 0.20–0.45, none at x < 0.2), box 0.06 left /
   0.30 right / 0.22 down; Vision revision-2 feature print every ≥ 0.3 s. A print is a **label** when the clues settle the
-  form or it was tapped under "Which form?" in Opponent Check (labels wait `labelSettle` 1.5 s and are dropped if the
+  form or it was tapped under "Which form?" in Opponent Check (labels wait `labelSettle` 2.5 s and are dropped if the
   opponent changes — the sprite changes before the name read); otherwise it **votes** (nearest < 0.6 and ≤ 0.85 × the
   runner-up; needs prints of ≥ 2 fitting forms — one-form galleries false-accept 10–25% of other species); a form is
   decided at ≥ 3 votes and 2× the rival. Seed `Resources/form_prints.json`; learned prints in Application Support

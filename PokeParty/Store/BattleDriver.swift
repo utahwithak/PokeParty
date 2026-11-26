@@ -329,7 +329,7 @@ final class BattleDriver {
         let ellipse = moveTypes[EnergyTracker.key(move)].flatMap { MinigameGestures.ellipses[$0] }
         let circle = Self.strokePath(reader: reader, around: ellipse)
         // Fire (hold in the middle) and fairy (one ring) hit every bubble by the pattern alone: chasing pulls off it.
-        let chase = ellipse?.chase ?? true
+        let chase = ellipse?.chase ?? true, cluster = ellipse?.cluster ?? false
         let path = (gesture ?? []).filter(\.down)
         let useGesture = Self.followGestures
         let timed = ellipse.flatMap { Self.timedPath(reader: reader, $0) }
@@ -362,7 +362,7 @@ final class BattleDriver {
                 if !flag.isSet {
                     // The tracker sees the cursor either way (its log goes in the recording), but only steers a chase.
                     try await scanner.steerInSession(maxDuration: Self.minigameLimit, base: base,
-                                                     target: { cursor in let t = tracker.target(near: cursor); return chase ? t : nil },
+                                                     target: { cursor in let t = tracker.target(near: cursor, cluster: cluster); return chase ? t : nil },
                                                      shouldStop: { flag.isSet })
                 }
             } catch {
@@ -628,7 +628,7 @@ nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lo
     /// The bubble the stroke is going for: it sticks with one (the nearest live target to where that one was)
     /// until the cursor reaches it — then it's taken as hit and the next nearest is chosen — or it's lost.
     /// Choosing the nearest afresh every step had the cursor turn away just short of each bubble.
-    func target(near cursor: CGPoint) -> CGPoint? {
+    func target(near cursor: CGPoint, cluster: Bool = false) -> CGPoint? {
         lock.withLock {
             let now = ProcessInfo.processInfo.systemUptime
             func d(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x - b.x, a.y - b.y) }
@@ -647,6 +647,11 @@ nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lo
                     && !trail.contains { d($0.point, target.point) < Self.fingerRadius }
                     && !popped.contains { d($0.point, target.point) < Self.sameBubble }
             }.map(\.point)
+            if cluster {
+                current = clusterCentre(live, previous: current)
+                if now - (log.last?.t ?? -1) >= 0.05 { log.append((now, cursor, current, live.count)) }
+                return current
+            }
             if let current, let next = live.min(by: { d($0, current) < d($1, current) }), d(next, current) < Self.sameBubble {
                 self.current = next
             } else {
@@ -655,6 +660,29 @@ nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lo
             if now - (log.last?.t ?? -1) >= 0.05 { log.append((now, cursor, current, live.count)) }
             return current
         }
+    }
+
+    /// Bubbles within this of each other (chained) are one group, for `cluster` aim.
+    static let groupRadius = 0.15
+
+    /// The centre of a group of bubbles (dragon's come 4–5 together, user 2026-11-26: aim at the group's centre,
+    /// not each bubble): the group holding the bubble nearest the last centre, while it lasts, else the biggest.
+    private func clusterCentre(_ live: [CGPoint], previous: CGPoint?) -> CGPoint? {
+        func d(_ a: CGPoint, _ b: CGPoint) -> Double { hypot(a.x - b.x, a.y - b.y) }
+        var groups: [[CGPoint]] = []
+        for p in live {
+            let joined = groups.indices.filter { g in groups[g].contains { d($0, p) < Self.groupRadius } }
+            var merged = joined.flatMap { groups[$0] } + [p]
+            for g in joined.reversed() { groups.remove(at: g) }
+            merged.sort { ($0.x, $0.y) < ($1.x, $1.y) }
+            groups.append(merged)
+        }
+        let kept = previous.flatMap { prev in
+            groups.first { g in g.contains { d($0, prev) < Self.groupRadius } }
+        }
+        guard let group = kept ?? groups.max(by: { $0.count < $1.count }) else { return nil }
+        let n = Double(group.count)
+        return CGPoint(x: group.map(\.x).reduce(0, +) / n, y: group.map(\.y).reduce(0, +) / n)
     }
 
     /// Within this of the cursor a target counts as reached (the swipe passes through the bubble); a later
@@ -698,6 +726,8 @@ nonisolated enum MinigameGestures {
         var lapPoints = 24
         var clockwise = true
         var chase = true
+        /// Steer at the centre of the group of bubbles rather than each one (`"aim": "cluster"`).
+        var cluster = false
         var path: [SIMD2<Double>]?
         /// `timed`: where to be when (seconds since "Get Ready!", screen fractions), straight between keys — for a
         /// type whose bubbles show in a set order (normal's W); `sync`: the clock moves to the first bubble seen
@@ -730,8 +760,11 @@ nonisolated enum MinigameGestures {
             return Ellipse(x: 0, y: 0, rx: 0, ry: 0, lapPoints: max(8, entry["pathPoints"] as? Int ?? 40), chase: chase, path: path)
         }
         return (entry["ellipse"] as? [Double]).flatMap { e in
-            e.count >= 4 ? Ellipse(x: e[0], y: e[1], rx: e[2], ry: e[3], lapPoints: e.count > 4 ? max(8, Int(e[4])) : 24,
-                                   clockwise: entry["direction"] as? String != "ccw", chase: chase) : nil
+            guard e.count >= 4 else { return nil }
+            var ellipse = Ellipse(x: e[0], y: e[1], rx: e[2], ry: e[3], lapPoints: e.count > 4 ? max(8, Int(e[4])) : 24,
+                                  clockwise: entry["direction"] as? String != "ccw", chase: chase)
+            ellipse.cluster = entry["aim"] as? String == "cluster"
+            return ellipse
         }
     }
 }
