@@ -92,6 +92,7 @@ final class ScreenCoachSource {
             powers: Dictionary(charged.map { (EnergyTracker.key($0.name), $0.power) }, uniquingKeysWith: { a, _ in a }),
             catalog: catalog)
         if let advisor { shadow?.use(advisor) }
+        shadow?.formGallery = FormGalleryStore.shared
         self.advisor = advisor
         driver.moveTypes = Dictionary(charged.map { (EnergyTracker.key($0.name), $0.type) }, uniquingKeysWith: { a, _ in a })
         // The steering log goes in the recording (strokes.jsonl). Its times are uptime; each stroke's first line
@@ -150,10 +151,14 @@ final class ScreenCoachSource {
                 }
             }
         }
+        reader.onSprite = { [weak self] print, t in
+            guard let self else { return }
+            shadow?.opponentSprite(print, at: t - startUptime)
+        }
         reader.onOpponent = { [weak self, weak link] reading, icons, t in
             link?.receiveLocally(.opponent(name: reading.name, cp: reading.cp, icons: icons))
             guard let self else { return }
-            shadow?.opponentSeen(reading.name, at: t - startUptime)
+            shadow?.opponentSeen(reading.name, cp: reading.cp, icons: icons, at: t - startUptime)
         }
         self.reader = reader
         isRunning = true
@@ -197,6 +202,8 @@ final class ScreenCoachSource {
         driver.stop()
         task?.cancel()
         task = nil
+        shadow?.commitPendingLabels()
+        FormGalleryStore.save()
     }
 
     /// A throw at us: the 3v3 shield rollouts run in the background (well under the ~1.3 s before the
@@ -223,6 +230,13 @@ final class ScreenCoachSource {
                 chargedMoveIds: m.chargedMoveIds, shadow: m.shadow)
         }
         shadow?.setKnownOpponents(known)
+    }
+
+    /// A form picked by hand in Opponent Check (species id): the opponent model takes it, and the sprites
+    /// seen of it become labelled prints.
+    func formPicked(_ speciesId: String, store: RankingsStore) {
+        guard let name = store.pokemonById[speciesId]?.speciesName else { return }
+        shadow?.formPicked(speciesId, screenName: OpponentCatalog.screenName(name))
     }
 
     /// Stay-or-switch advice while a switch is possible (`BattleAdvisor.switchAdvice`), in the background.

@@ -1,8 +1,43 @@
-# Practice battler — handoff (updated 2026-11-23)
+# Practice battler — handoff (updated 2026-11-26)
 
 Read `docs/PLAN_practice_battler.md` first (plan + measured findings: switching, shields, windows/phones). This is
 where things stand and what to do next. Branch: `feature/practice-battler`, all committed (latest 7f09f96; the two
 `.xcscheme` files are local Xcode changes, left out on purpose).
+
+## 2026-11-25/26: opponent forms (CP, icons, moves, sprite) + fire minigame — START HERE
+
+Why: live 150310 the HUD advised Melmetal into a full-energy "Kyurem" — the header only says "Kyurem", the advisor and
+opponent model took the exact name (base Kyurem, no Fusion Flare) and even dropped the Fusion Flare banner as unknown.
+
+- **Form resolution** (`OpponentCatalog.FormClues`, `fittingForms`): among forms sharing the screen name — those knowing
+  every move seen, then those able to reach the header CP (`OpponentNameMatcher.narrow(byCP:)`, 15/15/15 at L51; base
+  Kyurem ≤ 4090, base Palkia ≤ 4565), then type icons, then a hand pick, then the sprite vote, then rank. The tracker
+  re-resolves on a late CP or a banner move only another form knows (past throws' per-candidate energies are remapped);
+  `Situation.opponentForm` / `OpponentState.form` feed the advisor. Opponent Check also filters by CP. 150310 replay:
+  forced pick now Xerneas 12 vs Melmetal 7–8 (was a 12–12 tie → Melmetal live).
+- **Sprite prints** (`Services/OpponentSprite`, `Engine/FormPrintGallery` + `FormVotes`, `Store/FormGalleryStore`): crop
+  under THEIR floating HP bar only when it's the only bar up (x 0.45–0.75, y 0.20–0.45, none at x < 0.2), box 0.06 left /
+  0.30 right / 0.22 down; Vision revision-2 feature print every ≥ 0.3 s. A print is a **label** when the clues settle the
+  form or it was tapped under "Which form?" in Opponent Check (labels wait `labelSettle` 1.5 s and are dropped if the
+  opponent changes — the sprite changes before the name read); otherwise it **votes** (nearest < 0.6 and ≤ 0.85 × the
+  runner-up; needs prints of ≥ 2 fitting forms — one-form galleries false-accept 10–25% of other species); a form is
+  decided at ≥ 3 votes and 2× the rival. Seed `Resources/form_prints.json`; learned prints in Application Support
+  `PokeParty/form_prints_learned.json`, saved when the source stops.
+- **Measured**: species pairs standing in for forms, leave one session out (`formprints --eval`): 953 sessions right,
+  3 wrong, 55% no call. Shiny White Kyurem (195650) vs non-shiny White (150310), with Black/base from the same battle as
+  rivals: 8/9 White, 0 wrong — shiny is fine. Dialga within one battle: Origin 23/25, base 3 right 1 wrong of 7.
+- **Labels**: opponents.json forms are sometimes guesses; never seed from them unchecked. Trust CP math over eyeballing
+  (I misjudged three CP-4683 Palkias as base; base can't reach 4565). Friend battles can bring one species twice: the
+  tracker merges same-name opponents (left as is — GBL forbids duplicates); label such sessions per CP.
+- **Fire minigame**: the hold at (0.5, 0.62) sat above the bubbles (bubble centres y 0.71–0.73 on full-size frames; the
+  pile at 0.75–0.95 is the popped effect) → (0.5, 0.72). strokes.jsonl `cursor` isn't the press point (said 0.574 while
+  clicks.jsonl said 0.62).
+
+Not verified live: sprite labels/votes, fire hold, the 150310 voluntary-switch calls (replay doesn't make them).
+Seed so far: kyurem 19, kyurem_black 8, kyurem_white 22, palkia 11, palkia_origin 40, dialga 7, dialga_origin 25,
+keldeo_resolute 2. Wanted: Giratina (UL), Mewtwo Armored, Keldeo Ordinary, Genesect drives, Zygarde, Landorus/Enamorus,
+Oinkologne, Gourgeist sizes, Deoxys forms. To add one: `bin/replay <s>`, then
+`bin/formprints --export f.jsonl --label "<s>:Name@CP=species_id" … <s>`, check crops, append to the seed.
 
 ## 2026-11-23: switch rules fixed, nets retrained — START HERE
 
@@ -505,6 +540,10 @@ What's left (needs the user):
 **Run full replays one at a time**: with two replay processes at once Vision returns no text at all (no error), and the
 readings.jsonl it writes then have no move names / prompts — that silently broke rescoring once.
 Note zsh doesn't word-split unquoted variables: pass frame numbers directly or use `${=VAR}`.
+`bin/formprints --export <out> [--box l,r,b] [--label "<s>:Name[@CP]=id"]… <sessions>` (sprite prints per clean frame),
+`--eval [--accept d --margin m] <exports>` (species-pair / same-name form votes), `--write <gallery> --names a,b <exports>`.
+`bin/replay [--gallery f | --no-gallery]` votes with the seed by default; full replays write `"sprite"` lines that
+`--rescore` reuses. In zsh quote labels: `$S:Palkia` is a history modifier (`:P`) and mangles the argument.
 
 ## Key finding for the switch module (validated on every recorded card tap)
 **Bench cards are always the bench in *party order*, skipping the active Pokémon and any fainted one.** Party order = the party

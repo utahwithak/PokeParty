@@ -87,6 +87,12 @@ nonisolated struct OpponentTracker: Sendable {
         var candidates: [Candidate]
         /// Charged moves seen thrown (banner names), in order.
         var seenMoves: [String] = []
+        /// What told its form apart (CP, type icons); seen moves are added when resolving.
+        var clues = OpponentCatalog.FormClues()
+        /// Sprite votes among the forms sharing its name (`FormPrintGallery.vote`).
+        var votes = FormVotes()
+        /// The species' name with its form ("Kyurem (White)"), else the name as read.
+        var speciesName: String { species?.name ?? name }
 
         /// Candidates by probability, highest first.
         var ranked: [(move: FastMove, probability: Double)] {
@@ -135,7 +141,7 @@ nonisolated struct OpponentTracker: Sendable {
     static let maxEnergy = 100.0
 
     /// Looks up a species by the name read off the screen.
-    var catalog: @Sendable (String) -> Species?
+    var catalog: @Sendable (String, OpponentCatalog.FormClues) -> Species?
     /// Share of our current Pokémon's HP bar one hit of `fastMove` by `opponent` takes; nil when unknown.
     var hitShare: @Sendable (_ opponent: String, _ fastMove: String) -> Double? = { _, _ in nil }
     /// Type effectiveness of `opponent`'s `fastMove` on our current Pokémon; nil when unknown.
@@ -187,7 +193,7 @@ nonisolated struct OpponentTracker: Sendable {
     /// Drops on our bar in the current stretch (for the phase lock).
     private var stretchDrops: [TimeInterval] = []
 
-    init(catalog: @escaping @Sendable (String) -> Species? = { _ in nil }) {
+    init(catalog: @escaping @Sendable (String, OpponentCatalog.FormClues) -> Species? = { _, _ in nil }) {
         self.catalog = catalog
     }
 
@@ -197,6 +203,8 @@ nonisolated struct OpponentTracker: Sendable {
     mutating func reset() {
         // The lead's name is often read before "GO"; it stays, with nothing banked.
         let lead = active.map { pokemon[$0] }
+        // A form picked by hand was for last battle's opponent (the lead's may have been picked already).
+        pickedForms = pickedForms.filter { key, _ in lead.map { OpponentCatalog.key($0.name) == key } ?? false }
         pokemon = []
         active = nil
         throwsAtUs = []
@@ -209,23 +217,37 @@ nonisolated struct OpponentTracker: Sendable {
         hiddenAt = nil
         if let lead {
             pokemon = [Pokemon(name: lead.name, species: lead.species,
-                               candidates: lead.species?.fastMoves.map { Candidate(move: $0, logWeight: log(max($0.prior, 0.01))) } ?? [])]
+                               candidates: lead.species?.fastMoves.map { Candidate(move: $0, logWeight: log(max($0.prior, 0.01))) } ?? [],
+                               clues: lead.clues)]
             active = 0
         }
     }
 
     /// The opponent Pokémon on the field, by the name read off the screen.
-    mutating func opponentIn(_ name: String, at t: TimeInterval) {
-        guard !name.isEmpty, active.map({ !SwitchTracker.matches(pokemon[$0].name, name) }) ?? true else { return }
+    mutating func opponentIn(_ name: String, clues: OpponentCatalog.FormClues = OpponentCatalog.FormClues(),
+                             at t: TimeInterval) {
+        guard !name.isEmpty else { return }
+        // The CP can come a frame after the name: look again at the form once it shows.
+        if let a = active, SwitchTracker.matches(pokemon[a].name, name) {
+            if pokemon[a].clues.cp == nil, clues.cp != nil {
+                pokemon[a].clues.cp = clues.cp
+                if !clues.icons.isEmpty { pokemon[a].clues.icons = clues.icons }
+                resolveForm(a)
+            }
+            return
+        }
         let running = runningSince != nil
         if running { endStretch(at: hiddenAt ?? t) }
         if let i = pokemon.firstIndex(where: { SwitchTracker.matches($0.name, name) }) {
             active = i
         } else {
-            let species = catalog(name)
+            var clues = clues
+            clues.picked = pickedForms[OpponentCatalog.key(name)]
+            let species = catalog(name, clues)
             let moves = species?.fastMoves ?? []
             pokemon.append(Pokemon(name: name, species: species,
-                                   candidates: moves.map { Candidate(move: $0, logWeight: log(max($0.prior, 0.01))) }))
+                                   candidates: moves.map { Candidate(move: $0, logWeight: log(max($0.prior, 0.01))) },
+                                   clues: clues))
             active = pokemon.count - 1
             applyKnown(pokemon.count - 1)
             if species == nil { note("\(name): species not found") }
@@ -273,6 +295,8 @@ nonisolated struct OpponentTracker: Sendable {
         guard let i = throwsAtUs.lastIndex(where: { !$0.settled && SwitchTracker.matches($0.pokemon, user) }),
               t - throwsAtUs[i].t <= Self.nameWindow,
               let p = pokemon.firstIndex(where: { SwitchTracker.matches($0.name, user) }) else { return }
+        // A move this form doesn't know: another form sharing the name may ("Kyurem used Fusion Flare").
+        if EnergyTracker.match(move, in: pokemon[p].species?.chargedCosts ?? [:]) == nil { resolveForm(p, seen: move) }
         let costs = pokemon[p].species?.chargedCosts ?? [:]
         let match = EnergyTracker.match(move, in: costs)
         throwsAtUs[i].move = match.map { _ in move } ?? move
@@ -290,8 +314,8 @@ nonisolated struct OpponentTracker: Sendable {
     mutating func ourDrop(_ amount: Double, at t: TimeInterval) {
         guard let a = active, runningSince != nil, hiddenAt == nil, t - resumedAt >= Self.resumeSettle,
               amount >= Self.minDrop else { return }
-        let name = pokemon[a].name
-        let shares = pokemon[a].candidates.map { hitShare(name, $0.move.name) }
+        let name = pokemon[a].name, form = pokemon[a].speciesName
+        let shares = pokemon[a].candidates.map { hitShare(form, $0.move.name) }
         dropsUsed.append((t, name, mine, amount, shares))
         stretchDrops.append(t)
         if let since = runningSince, let move = pokemon[a].ranked.first?.move { dropPhases.append((t - since, move.duration, name)) }
@@ -299,10 +323,10 @@ nonisolated struct OpponentTracker: Sendable {
             guard let share, share > 0 else { continue }
             pokemon[a].candidates[c].logWeight += Self.dropWeight * Self.dropLikelihood(amount, share: share)
         }
-        let expected = pokemon[a].candidates.map { c in hitEffect(name, c.move.name).map(Self.label(for:)) }
+        let expected = pokemon[a].candidates.map { c in hitEffect(form, c.move.name).map(Self.label(for:)) }
         // Only worth checking when the candidates disagree on the label.
         if Set(expected.compactMap { $0.map { $0.map { $0 ? 1 : 0 } ?? 2 } }).count > 1 {
-            pendingLabelChecks.append((t, a, expected, ourEffect(name).map(Self.label(for:)) ?? nil))
+            pendingLabelChecks.append((t, a, expected, ourEffect(form).map(Self.label(for:)) ?? nil))
         }
     }
 
@@ -414,6 +438,57 @@ nonisolated struct OpponentTracker: Sendable {
     static let phaseTolerance: TimeInterval = 0.15
 
     // MARK: - Internals
+
+    /// Forms picked by hand, by screen-name key: applied to that opponent now or when it shows.
+    private var pickedForms: [String: String] = [:]
+
+    /// A form picked by hand (species id) for the opponent shown as `screenName`.
+    mutating func formPicked(_ speciesId: String, screenName: String) {
+        let key = OpponentCatalog.key(screenName)
+        pickedForms[key] = speciesId
+        for i in pokemon.indices where OpponentCatalog.key(pokemon[i].name) == key {
+            pokemon[i].clues.picked = speciesId
+            resolveForm(i)
+        }
+    }
+
+    /// A sprite vote for the opponent at `index` (a species id). When the votes settle on a form, or change
+    /// their mind, the form is looked up again with it.
+    mutating func spriteVote(_ form: String, for index: Int) {
+        guard pokemon.indices.contains(index) else { return }
+        let before = pokemon[index].votes.decided
+        pokemon[index].votes.add(form)
+        let after = pokemon[index].votes.decided
+        guard after != before else { return }
+        pokemon[index].clues.sprite = after
+        resolveForm(index)
+    }
+
+    /// Looks the species up again with what's now known (a CP, a move `seen`); a different form replaces the
+    /// old one, carrying over the evidence for the fast moves both know.
+    private mutating func resolveForm(_ i: Int, seen: String? = nil) {
+        var clues = pokemon[i].clues
+        clues.seenMoves = pokemon[i].seenMoves + (seen.map { [$0] } ?? [])
+        guard let species = catalog(pokemon[i].name, clues), species.name != pokemon[i].species?.name,
+              seen.map({ EnergyTracker.match($0, in: species.chargedCosts) != nil }) ?? true else { return }
+        note("\(pokemon[i].name): taken for \(species.name)")
+        let old = pokemon[i].candidates
+        pokemon[i].species = species
+        pokemon[i].candidates = species.fastMoves.map { move in
+            old.first { $0.move.name == move.name }.map { Candidate(move: move, lowBase: $0.lowBase, highBase: $0.highBase,
+                                                                     logWeight: $0.logWeight) }
+                ?? Candidate(move: move, logWeight: log(max(move.prior, 0.01)))
+        }
+        // Its throws keep energies per candidate in candidate order: carry them to the new order by move. A move the
+        // old form didn't have could have afforded anything (no evidence against it).
+        let order = pokemon[i].candidates.map { c in old.firstIndex { $0.move.name == c.move.name } }
+        for t in throwsAtUs.indices where SwitchTracker.matches(throwsAtUs[t].pokemon, pokemon[i].name) {
+            let highs = throwsAtUs[t].highs, lows = throwsAtUs[t].lows
+            throwsAtUs[t].highs = order.map { $0.flatMap { highs.indices.contains($0) ? highs[$0] : nil } ?? Self.maxEnergy }
+            throwsAtUs[t].lows = order.map { $0.flatMap { lows.indices.contains($0) ? lows[$0] : nil } ?? 0 }
+        }
+        applyKnown(i)
+    }
 
     private mutating func applyKnown(_ i: Int) {
         let key = OpponentCatalog.key(pokemon[i].name)

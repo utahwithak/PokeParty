@@ -141,12 +141,17 @@ if !CommandLine.arguments.contains("--no-advisor"), let gm = try? JSONDecoder().
         print("Shield advisor team: " + team.map { "\($0.speciesName) (\($0.battler.chargedMoves.map(\.name).joined(separator: ", ")))" }.joined(separator: "; "))
     }
 }
+// --gallery <path>: the sprite prints to vote with (`FormPrintGallery`); default the app's seed. --no-gallery: none.
+let galleryPath = CommandLine.arguments.firstIndex(of: "--gallery").flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
+    ?? gamemaster.deletingLastPathComponent().appending(path: "form_prints.json").path
+let formGallery: FormPrintGallery? = CommandLine.arguments.contains("--no-gallery") ? nil
+    : FormPrintGallery(seed: [(try? Data(contentsOf: URL(fileURLWithPath: galleryPath))).flatMap { try? JSONDecoder().decode(FormPrintGallery.File.self, from: $0) }].compactMap { $0 })
 if rescore {
-    do { print(try BattleReplay.rescore(folder, chargedMoveCosts: costs, chargedMovePowers: powers, catalog: catalog, advisor: advisor, rereadButtons: rereadButtons,
+    do { print(try BattleReplay.rescore(folder, chargedMoveCosts: costs, chargedMovePowers: powers, catalog: catalog, advisor: advisor, formGallery: formGallery, rereadButtons: rereadButtons,
                                         rereadHP: rereadHP, videoTaps: videoTaps, noTaps: noTaps)) } catch { print("error: \(error)") }
     exit(0)
 }
 do {
-    let summary = try BattleReplay.run(folder, chargedMoveCosts: costs, chargedMovePowers: powers, catalog: catalog) { _ in }
+    let summary = try BattleReplay.run(folder, chargedMoveCosts: costs, chargedMovePowers: powers, catalog: catalog, formGallery: formGallery) { _ in }
     print(summary.text)
 } catch { print("error: \(error)") }

@@ -96,6 +96,21 @@ nonisolated enum OpponentNameMatcher {
         return scored.filter { $0.cost <= best + tieMargin }.map(\.pokemon)
     }
 
+    /// Drops the forms that can't reach the CP the screen shows (15/15/15 at level 51, a best buddy), which
+    /// tells fused and base forms apart when the types can't: "Kyurem" at CP 5193 isn't the base form (4090
+    /// at most), it's White or Black. If no form reaches it (a misread), every candidate is returned.
+    static func narrow(_ candidates: [Pokemon], byCP cp: Int?) -> [Pokemon] {
+        guard candidates.count > 1, let cp else { return candidates }
+        let reach = candidates.filter { maxCP($0) >= cp }
+        return reach.isEmpty ? candidates : reach
+    }
+
+    static func maxCP(_ pokemon: Pokemon) -> Int {
+        guard let cpm = IVCalculator.cpm(forLevel: 51) ?? IVCalculator.cpms.last else { return .max }
+        let b = pokemon.baseStats
+        return IVCalculator.cp(baseAtk: b.atk, baseDef: b.def, baseHp: b.hp, ivs: IVs(atk: 15, def: 15, hp: 15), cpm: cpm)
+    }
+
     /// Total colour distance for the best pairing of icons to a form's types.
     /// Infinite when the counts differ or a type has no known colour.
     private static let maxAcceptableCost = 120.0

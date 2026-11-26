@@ -44,6 +44,11 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
     /// Also read HP bars, charged-move buttons and switch cards (`BattleHUDReader`) with each
     /// battle frame. Off for the iPhone, which doesn't need them.
     var readsHUD = false
+    /// With `readsHUD`: a feature print of the opponent's sprite (`OpponentSprite`) on a clean view — only
+    /// their HP bar up — at most this often, to `onSprite`. Nil: off.
+    var spriteInterval: TimeInterval?
+    var onSprite: ([Float], TimeInterval) -> Void = { _, _ in }
+    private var lastSprite: TimeInterval = -100
 
     /// How far this phone's battle header sits from where the readers' positions
     /// were measured (fraction of frame height); see `BattleHeaderReader.findShift`.
@@ -302,6 +307,12 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
             }
             snapshot.switchCards = timed("cards") {
                 SwitchCardReader.read(pixelBuffer).map { SwitchCard(slot: $0.slot, hp: fiftieths($0.hp), lit: (($0.lit * 10).rounded() / 10)) }
+            }
+            if let interval = spriteInterval, now - lastSprite >= interval,
+               let bar = snapshot.hpBars.flatMap(OpponentSprite.cleanBar),
+               let print = timed("sprite", { OpponentSprite.featurePrint(pixelBuffer, box: OpponentSprite.box(under: bar)) }) {
+                lastSprite = now
+                onSprite(print, now)
             }
         }
         if snapshot != lastSnapshot {

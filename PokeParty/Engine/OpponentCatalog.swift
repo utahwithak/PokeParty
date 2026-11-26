@@ -32,6 +32,11 @@ nonisolated struct OpponentCatalog: Sendable {
     /// take the family of the species that lists them as an evolution (Shellos').
     private let families: [String: String]
     private let moves: [String: Move]
+    /// The entries sharing a name on screen, by that name's key: forms show without theirs ("Kyurem" is
+    /// Kyurem, Kyurem (White) and Kyurem (Black); "Stunfisk" is also Stunfisk (Galarian)). Megas aren't included.
+    private let forms: [String: [String]]
+    /// Place in the rankings by species id (lower is better).
+    private let rankIndex: [String: Int]
 
     init(pokemon: [Pokemon], moves: [Move], rankings: [RankingEntry], cpCap: Int) {
         let ranks = Dictionary(rankings.map { ($0.speciesId, $0) }, uniquingKeysWith: { a, _ in a })
@@ -52,6 +57,10 @@ nonisolated struct OpponentCatalog: Sendable {
                                  recommended: rank?.moveset.first)
         }
         self.entries = entries
+        forms = Dictionary(grouping: entries.filter { !$0.value.pokemon.isMegaEvolution }.keys) {
+            Self.key(Self.screenName(entries[$0]!.pokemon.speciesName))
+        }
+        rankIndex = Dictionary(rankings.enumerated().map { ($1.speciesId, $0) }, uniquingKeysWith: { a, _ in a })
         var families: [String: String] = [:]
         for p in pokemon { if let id = p.family?.id { families[p.speciesId] = id } }
         for p in pokemon {
@@ -89,6 +98,63 @@ nonisolated struct OpponentCatalog: Sendable {
         return entry(prefix: k)
     }
 
+    /// The name the screen shows for a species: without its form in brackets ("Kyurem (White)" → Kyurem).
+    static func screenName(_ speciesName: String) -> String {
+        String(speciesName.prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// What the screen shows besides the name that tells forms apart.
+    struct FormClues: Sendable, Equatable {
+        /// The CP in the header (nil: not read).
+        var cp: Int?
+        /// The type icons' fill colours (`OpponentTypeReader`).
+        var icons: [IconColor] = []
+        /// Charged moves seen thrown, by name.
+        var seenMoves: [String] = []
+        /// The form (species id) the sprite votes settled on (`FormVotes.decided`).
+        var sprite: String?
+        /// The form picked by hand in Opponent Check: over the sprite, if it still fits.
+        var picked: String?
+    }
+
+    /// The forms sharing an opponent's name (as read) that fit `clues` — knowing every move seen, able to
+    /// reach the CP, typed like the icons — and the one the name matched. Nil when the name isn't shared
+    /// by several forms (or carries its form: "Kyurem (White)", as resolved earlier, is that form).
+    private func formCandidates(_ name: String, clues: FormClues) -> (named: Entry, fitting: [Entry])? {
+        guard let named = entry(opponent: name), !name.contains("("),
+              let keys = forms[Self.key(Self.screenName(named.pokemon.speciesName))], keys.count > 1 else { return nil }
+        var candidates = keys.compactMap { entries[$0] }
+        let knowing = candidates.filter { e in
+            let charged = (e.pokemon.chargedMoves + (e.pokemon.extraChargedMoves ?? [])).compactMap { moves[$0]?.name }
+            return clues.seenMoves.allSatisfy { seen in charged.contains { EnergyTracker.sameMove($0, seen) } }
+        }
+        if !knowing.isEmpty { candidates = knowing }
+        let ids = Set(OpponentNameMatcher.narrow(
+            OpponentNameMatcher.narrow(candidates.map(\.pokemon), byCP: clues.cp), byIcons: clues.icons).map(\.speciesId))
+        return (named, candidates.filter { ids.contains($0.pokemon.speciesId) })
+    }
+
+    /// The species ids of the forms sharing `name` that still fit `clues` (see `formCandidates`): one means the
+    /// clues settled it (its sprite can be a labelled print); several, the sprite may choose. Empty: not shared.
+    func fittingForms(_ name: String, clues: FormClues) -> [String] {
+        formCandidates(name, clues: clues)?.fitting.map(\.pokemon.speciesId).sorted() ?? []
+    }
+
+    /// The form an opponent's name is when several share it: those knowing every move seen, then those that
+    /// can reach the CP, then those whose types fit the icons, then the one the sprite votes chose, then the
+    /// best ranked. The exact-name match alone took "Kyurem" at CP 5193, with Fusion Flare thrown, for the
+    /// base form (live 2026-11-25).
+    private func entry(opponent name: String, clues: FormClues) -> Entry? {
+        guard let (named, fitting) = formCandidates(name, clues: clues) else { return entry(opponent: name) }
+        for chosen in [clues.picked, clues.sprite].compactMap({ $0 }) {
+            if let e = fitting.first(where: { $0.pokemon.speciesId == chosen }) { return e }
+        }
+        return fitting.min { a, b in
+            (rankIndex[a.pokemon.speciesId] ?? .max, a.pokemon.speciesId == named.pokemon.speciesId ? 0 : 1)
+                < (rankIndex[b.pokemon.speciesId] ?? .max, b.pokemon.speciesId == named.pokemon.speciesId ? 0 : 1)
+        } ?? named
+    }
+
     /// Our Pokémon by the name shown (a nickname is often the species' first letters).
     private func entry(mine name: String) -> Entry? {
         entry(opponent: name)
@@ -105,8 +171,9 @@ nonisolated struct OpponentCatalog: Sendable {
     /// The prior share of the rankings' recommended fast move (see `species`).
     static let recommendedPrior = 0.8
 
-    func species(_ name: String) -> OpponentTracker.Species? {
-        guard let e = entry(opponent: name) else { return nil }
+    /// The species an opponent's name (as read) is; with `clues`, the form among those sharing the name.
+    func species(_ name: String, clues: FormClues = FormClues()) -> OpponentTracker.Species? {
+        guard let e = entry(opponent: name, clues: clues) else { return nil }
         let fast = e.pokemon.fastMoves.compactMap { moves[$0] }
         let uses = fast.map { e.usage?[$0.moveId] ?? 0 }
         let total = uses.reduce(0, +)

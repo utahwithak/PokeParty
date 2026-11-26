@@ -288,6 +288,8 @@ final class BattleRecorderModel {
 
     func stop() {
         task?.cancel()
+        shadow?.commitPendingLabels()
+        FormGalleryStore.save()
     }
 
     func revealInFinder(_ session: Session? = nil) {
@@ -406,11 +408,16 @@ final class BattleRecorderModel {
             shadow?.apply(snapshot, at: t - startUptime)
             publishShadow()
         }
-        reader.onOpponent = { [weak self] reading, _, t in
+        reader.onOpponent = { [weak self] reading, icons, t in
             guard let self else { return }
-            shadow?.opponentSeen(reading.name, at: t - startUptime)
+            shadow?.opponentSeen(reading.name, cp: reading.cp, icons: icons, at: t - startUptime)
+        }
+        reader.onSprite = { [weak self] print, t in
+            guard let self else { return }
+            shadow?.opponentSprite(print, at: t - startUptime)
         }
         shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
+        shadow?.formGallery = FormGalleryStore.shared
         shadowReader = reader
     }
 

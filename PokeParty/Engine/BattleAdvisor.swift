@@ -417,7 +417,7 @@ nonisolated struct BattleAdvisor: Sendable {
             let isActive = i == c.opponentActive
             // A benched one whose bar was last seen empty has fainted.
             if !isActive, let hp = o.hp, hp < 0.02 { continue }
-            guard let p = isActive ? them : opponentPokemon(name: o.name, fastMove: o.fastMove, seenMoves: o.seenMoves, shields: c.opponentShields)
+            guard let p = isActive ? them : opponentPokemon(name: o.name, form: o.form, fastMove: o.fastMove, seenMoves: o.seenMoves, shields: c.opponentShields)
             else { continue }
             if isActive { theirActive = revealed.count }
             if let hp = isActive ? c.opponentHP : o.hp { theirHP[revealed.count] = hp }
@@ -573,7 +573,7 @@ nonisolated struct BattleAdvisor: Sendable {
         for (i, o) in c.opponents.enumerated() {
             let isActive = i == c.opponentActive
             if !isActive, let hp = o.hp, hp < 0.02 { continue }
-            guard let p = isActive ? them : opponentPokemon(name: o.name, fastMove: o.fastMove, seenMoves: o.seenMoves,
+            guard let p = isActive ? them : opponentPokemon(name: o.name, form: o.form, fastMove: o.fastMove, seenMoves: o.seenMoves,
                                                              shields: c.opponentShields, known: c.knownOpponents) else { continue }
             if isActive { theirActive = revealed.count }
             if let hp = isActive ? c.opponentHP : o.hp { theirHP[revealed.count] = hp }
@@ -904,11 +904,11 @@ nonisolated struct BattleAdvisor: Sendable {
 
     /// Theirs at the rankings' stats and moveset, with the believed fast move and the moves seen.
     private func theirPokemon(_ c: ShadowBattler.Situation) -> BattlePokemon? {
-        opponentPokemon(name: c.opponent, fastMove: c.opponentFastMove, seenMoves: c.opponentSeenMoves,
+        opponentPokemon(name: c.opponent, form: c.opponentForm, fastMove: c.opponentFastMove, seenMoves: c.opponentSeenMoves,
                         shields: c.opponentShields, known: c.knownOpponents)
     }
 
-    private func opponentPokemon(name: String, fastMove: String?, seenMoves: [String], shields: Int?,
+    private func opponentPokemon(name: String, form: String? = nil, fastMove: String?, seenMoves: [String], shields: Int?,
                                  known: [ShadowBattler.KnownOpponent] = []) -> BattlePokemon? {
         let key = OpponentCatalog.key(name)
         // As the HUD has it (exact species and form, moveset, shadow): the believed fast move unless it was
@@ -927,8 +927,10 @@ nonisolated struct BattleAdvisor: Sendable {
                 return MatchupSimulator.makeBattlePokemon(combatant, stats: stats, movesById: moves, shields: shields ?? 1)
             }
         }
-        // Forms show without theirs ("Gourgeist" is "Gourgeist (Average)"): a ranked one starting with the name.
-        guard let species = pokemonByName[key]
+        // The form the opponent model resolved from the CP, icons and moves seen ("Kyurem" → Kyurem (White)).
+        // Else forms show without theirs ("Gourgeist" is "Gourgeist (Average)"): a ranked one starting with the name.
+        guard let species = form.flatMap({ pokemonByName[OpponentCatalog.key($0)] })
+                ?? pokemonByName[key]
                 ?? pokemonByName.first(where: { SwitchTracker.matches($0.key, key) })?.value
                 ?? pokemonByName.filter({ key.count >= 4 && $0.key.hasPrefix(key) })
                     .min(by: { (entries[$0.value.speciesId] == nil ? 1 : 0, $0.key.count) < (entries[$1.value.speciesId] == nil ? 1 : 0, $1.key.count) })?.value

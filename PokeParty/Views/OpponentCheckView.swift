@@ -27,6 +27,8 @@ struct OpponentCheckView: View {
     var onConfirmedFastMoves: ((Set<String>) -> Void)?
     /// Called with the species an opponent was just detected or picked as — the one on the field.
     var onActiveOpponent: ((String) -> Void)?
+    /// Called with the form (species id) the user picked from "Which form?" — a sure label for the sprite gallery.
+    var onFormPicked: ((String) -> Void)?
     /// Changing this clears the opponents — lets the host trigger a new battle.
     var resetToken: UUID?
     /// Indices (in slot order, counting only filled slots) of opponents that have
@@ -213,6 +215,7 @@ struct OpponentCheckView: View {
                                 ForEach(formChoices) { form in
                                     Button {
                                         pick(form.speciesId)
+                                        onFormPicked?(form.speciesId)
                                         formChoices = []
                                     } label: {
                                         Text(form.speciesName)
@@ -268,7 +271,10 @@ struct OpponentCheckView: View {
         // screen may not show the prefix, so let the icons choose among the family.
         let family = OpponentNameMatcher.family(of: byName, in: ranked)
         // The type icons separate regional variants the name can't (Ninetales, Golem…).
-        let matches = OpponentNameMatcher.narrow(detection.icons.isEmpty ? byName : family, byIcons: detection.icons)
+        // The CP separates forms the types can't (base vs. fused Kyurem).
+        let matches = OpponentNameMatcher.narrow(
+            OpponentNameMatcher.narrow(detection.icons.isEmpty ? byName : family, byIcons: detection.icons),
+            byCP: detection.cp)
         let usedTypes = matches.count < family.count
         let cp = detection.cp.map { " (CP \($0))" } ?? ""
 

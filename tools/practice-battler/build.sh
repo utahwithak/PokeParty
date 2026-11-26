@@ -11,6 +11,7 @@
 #                             move names; prints fills in the time range and a jitter score (fill drops)
 #   getready <session folder> [from to]   runs the driver's banner-only "Get Ready!" watch (GetReadyReader) on every
 #                             frame, against the full OCR's reads in readings.jsonl, with its time per frame
+#   formprints --export|--eval|--write …   sprite feature prints for telling forms apart (see formprints/main.swift)
 #   view   <frames dir> <mirror|hub> <out.jpg> <x0> <x1> <y0> <y1> <cols> <tileWidth> <frame…>
 #                             crops frames to the phone's screen and tiles a region, for looking at the pixels
 set -e
@@ -20,7 +21,7 @@ mkdir -p bin
 READERS=($S/BubbleReader.swift $S/BattleFrameReader.swift $S/BattleHeaderReader.swift $S/OpponentStripReader.swift $S/OpponentTypeReader.swift $S/ShieldReadingFilter.swift $S/PhoneLink.swift $S/ScreenCrop.swift $S/BattleHUDReader.swift $S/TouchRingReader.swift)
 E=../../PokeParty/Engine M=../../PokeParty/Models
 # The opponent model's catalog needs the game-master models, the type chart and the IV math.
-OPPONENT=($E/OpponentTracker.swift $E/OpponentCatalog.swift $E/HPTracker.swift $E/TypeChart.swift $M/Pokemon.swift $M/Move.swift $M/RankingEntry.swift $S/IVCalculator.swift $E/ChargeTiming.swift)
+OPPONENT=($E/OpponentTracker.swift $E/OpponentCatalog.swift $E/HPTracker.swift $E/TypeChart.swift $M/Pokemon.swift $M/Move.swift $M/RankingEntry.swift $S/IVCalculator.swift $S/OpponentNameMatcher.swift $S/OpponentSprite.swift $E/FormPrintGallery.swift $E/ChargeTiming.swift)
 # The shield advisor runs the battle engine's shield logic.
 ENGINE=($E/BattleAdvisor.swift $E/ThrowRules.swift $E/ThrowObservation.swift $E/ThrowAlert.swift $E/ActionLogic.swift $E/Battle.swift $E/BattlePokemon.swift $E/BattleMove.swift $E/DamageCalculator.swift $E/MatchupSimulator.swift $E/TimelineAction.swift $E/BattleLog.swift $E/ShieldPolicyNet.swift $E/PolicyMLP.swift $E/ShieldObservation.swift $E/ShieldSearch.swift
         $E/ThreeVThreeBattle.swift $E/FarmPolicyNet.swift $E/SwitchPolicyNet.swift $E/SwitchObservation.swift $E/BattleCoach.swift
@@ -32,5 +33,6 @@ swiftc -O -o bin/buttons buttons/main.swift replay/stub.swift "${READERS[@]}"
 swiftc -O -o bin/taps taps/main.swift replay/stub.swift "${READERS[@]}"
 swiftc -O -o bin/bubbles bubbles/main.swift replay/stub.swift "${READERS[@]}"
 swiftc -O -o bin/getready getready/main.swift replay/stub.swift $S/GetReadyReader.swift "${READERS[@]}"
+swiftc -O -o bin/formprints formprints/main.swift replay/stub.swift $S/OpponentSprite.swift $E/FormPrintGallery.swift "${READERS[@]}"
 swiftc -O -o bin/hp hp/main.swift replay/stub.swift ../../PokeParty/Engine/HPTracker.swift "${READERS[@]}"
-echo "Built tools/practice-battler/bin/{replay,hud,view,buttons,taps,hp,bubbles,getready}"
+echo "Built tools/practice-battler/bin/{replay,hud,view,buttons,taps,hp,bubbles,getready,formprints}"

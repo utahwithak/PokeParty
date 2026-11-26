@@ -108,6 +108,16 @@ nonisolated struct ShadowBattler: Sendable {
 
     /// Species, moves and damage for the opponent model; without it the model has no candidates.
     let catalog: OpponentCatalog?
+    /// Labelled sprite prints for telling forms apart (`opponentSprite`); nil: sprites aren't used.
+    var formGallery: FormPrintGallery?
+    /// What the sprites did, per opponent name: prints kept as labels, and votes by form.
+    private(set) var spriteLabels: [String: Int] = [:]
+    private(set) var spriteVotes: [String: [String: Int]] = [:]
+    /// Labelled prints wait this long before going into the gallery, and are dropped if the opponent changes
+    /// first: the sprite changes before the name read does (live 195301: Keldeo's send-in at 59.3 s was still
+    /// labelled Dialga; the name read 59.5 s).
+    static let labelSettle: TimeInterval = 1.5
+    private var pendingLabels: [(t: TimeInterval, print: [Float], form: String, name: String)] = []
     /// Our team's fast moves by species name (from the advisor), for telling our effectiveness labels from theirs.
     var myFastMoves: [String: String] = [:]
     /// When an effectiveness label was last seen (a label stays up for a few frames: one per appearance).
@@ -127,7 +137,7 @@ nonisolated struct ShadowBattler: Sendable {
         energy = EnergyTracker(costs: costs)
         self.powers = powers
         self.catalog = catalog
-        opponent = OpponentTracker(catalog: { name in catalog?.species(name) })
+        opponent = OpponentTracker(catalog: { name, clues in catalog?.species(name, clues: clues) })
     }
 
     // MARK: - Driving
@@ -317,9 +327,53 @@ nonisolated struct ShadowBattler: Sendable {
     }
 
     /// The opponent on the field, by the name read off the screen (`OpponentStripReader`).
-    mutating func opponentSeen(_ name: String, at t: TimeInterval) {
+    /// `cp` and `icons` (the header's) tell apart forms that share the name ("Kyurem").
+    /// A feature print of the opponent's sprite (`OpponentSprite`, a clean view). When the CP, icons or moves
+    /// seen already settled its form among those sharing the name, the print is a labelled example for the
+    /// gallery; when several still fit, it votes among them (`OpponentTracker.spriteVote`).
+    mutating func opponentSprite(_ print: [Float], at t: TimeInterval) {
+        guard let gallery = formGallery, let catalog, let a = opponent.active else { return }
+        commitLabels(before: t - Self.labelSettle)
+        let p = opponent.pokemon[a]
+        var clues = p.clues
+        clues.seenMoves = p.seenMoves
+        clues.sprite = nil
+        clues.picked = nil
+        let fitting = catalog.fittingForms(p.name, clues: clues)
+        // Settled by the clues, or picked by hand among those still fitting: a labelled print.
+        let label = fitting.count == 1 ? fitting[0] : p.clues.picked.flatMap { fitting.contains($0) ? $0 : nil }
+        if let label {
+            pendingLabels.append((t, print, label, p.name))
+        } else if fitting.count > 1, let vote = gallery.vote(print, among: fitting) {
+            spriteVotes[p.name, default: [:]][vote.form, default: 0] += 1
+            opponent.spriteVote(vote.form, for: a)
+        }
+    }
+
+    /// Moves the labelled prints older than `cutoff` into the gallery.
+    private mutating func commitLabels(before cutoff: TimeInterval) {
+        guard let gallery = formGallery else { return }
+        while let first = pendingLabels.first, first.t <= cutoff {
+            pendingLabels.removeFirst()
+            if gallery.add(first.print, form: first.form) { spriteLabels[first.name, default: 0] += 1 }
+        }
+    }
+
+    /// The labelled prints still waiting go into the gallery (the battle's over: nothing more will come in).
+    mutating func commitPendingLabels() { commitLabels(before: .infinity) }
+
+    /// A form picked by hand in Opponent Check (species id), for the opponent shown as `screenName`.
+    mutating func formPicked(_ speciesId: String, screenName: String) {
+        opponent.formPicked(speciesId, screenName: screenName)
+    }
+
+    mutating func opponentSeen(_ name: String, cp: Int? = nil, icons: [IconColor] = [], at t: TimeInterval) {
         let before = opponent.active
-        opponent.opponentIn(name, at: t)
+        opponent.opponentIn(name, clues: OpponentCatalog.FormClues(cp: cp, icons: icons), at: t)
+        // A new opponent: the prints just before its name read may already show it.
+        if opponent.active != before || (cp != nil && cp != opponent.active.flatMap({ opponent.pokemon[$0].clues.cp })) {
+            pendingLabels.removeAll { t - $0.t < Self.labelSettle }
+        }
         if opponent.active != before { hp.reset(.theirs); opponentEnteredAt = t }
     }
 
@@ -362,6 +416,8 @@ nonisolated struct ShadowBattler: Sendable {
     /// What a shield or throw decision knows about the battle.
     struct Situation: Sendable {
         var opponent: String
+        /// The opponent's species with its form, as the opponent model resolved it ("Kyurem (White)" for "Kyurem").
+        var opponentForm: String?
         /// For a shield: the most the opponent could have had before this throw. For a throw: their
         /// expected energy now. Nil: not tracked.
         var opponentEnergy: Double?
@@ -439,6 +495,8 @@ nonisolated struct ShadowBattler: Sendable {
         var fastMove: String?
         var seenMoves: [String]
         var hp: Double?
+        /// The species with its form, when the opponent model resolved one (see `Situation.opponentForm`).
+        var form: String? = nil
     }
 
     struct ShieldAdvice: Equatable, Sendable {
@@ -634,6 +692,7 @@ nonisolated struct ShadowBattler: Sendable {
             myName: switches.activeName, myMoves: (energy.moves.isEmpty ? energy.lastMoves : energy.moves).map(\.name),
             myShields: shields.myShields, opponentShields: shields.opponentShields,
             myHP: hp.mine.level, opponentHP: theirHP(them?.name))
+        s.opponentForm = them?.species?.name
         s.myRoster = switches.roster
         s.myFainted = switches.fainted
         s.myAlive = switches.myAlive
@@ -648,7 +707,8 @@ nonisolated struct ShadowBattler: Sendable {
             let estimate = opponent.estimate(for: i, at: at)
             let p = opponent.pokemon[i]
             return OpponentState(name: p.name, energy: estimate.energy, fastMove: p.ranked.first?.move.name,
-                                 seenMoves: p.seenMoves, hp: i == opponent.active ? theirHP(p.name) : opponentLastHP[p.name])
+                                 seenMoves: p.seenMoves, hp: i == opponent.active ? theirHP(p.name) : opponentLastHP[p.name],
+                                 form: p.species?.name)
         }
         s.opponentActive = opponent.active
         s.opponentAlive = opponentAlive

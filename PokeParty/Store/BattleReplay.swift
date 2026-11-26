@@ -36,6 +36,8 @@ nonisolated enum BattleReplay {
         var name: String?
         var cp: Int?
         var icons: [IconColor]?
+        // kind == "sprite": the opponent's sprite feature print (`OpponentSprite`), base64 Float32
+        var print: String?
     }
 
     private struct FrameEntry: Decodable {
@@ -89,7 +91,8 @@ nonisolated enum BattleReplay {
     /// check turn button fills into energy; without it only fills and ready rings are scored.
     /// `chargedMovePowers` (base power, same keys) is for the shadow battler's choice of move.
     static func run(_ folder: URL, chargedMoveCosts: [String: Int] = [:], chargedMovePowers: [String: Int] = [:],
-                    catalog: OpponentCatalog? = nil, onFrame: @Sendable (LiveFrame) -> Void) throws -> Summary {
+                    catalog: OpponentCatalog? = nil, formGallery: FormPrintGallery? = nil,
+                    onFrame: @Sendable (LiveFrame) -> Void) throws -> Summary {
         let decoder = JSONDecoder()
         let entries = try String(contentsOf: folder.appending(path: "frames.jsonl"), encoding: .utf8)
             .split(separator: "\n")
@@ -113,6 +116,7 @@ nonisolated enum BattleReplay {
         var shields = ShieldCheck()
         var energy = EnergyCheck(costs: chargedMoveCosts)
         var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
+        shadow.formGallery = formGallery
         let clicks = ((try? String(contentsOf: folder.appending(path: "clicks.jsonl"), encoding: .utf8)) ?? "")
             .split(separator: "\n")
             .compactMap { try? decoder.decode(ClickEntry.self, from: Data($0.utf8)) }
@@ -122,8 +126,13 @@ nonisolated enum BattleReplay {
         reader.requiresBattleHeaderForOpponent = true
         reader.noHeaderTextInterval = 0.2
         reader.readsHUD = true
+        reader.spriteInterval = 0.3
         var current = (i: 0, t: 0.0)
         var live = LiveState()
+        reader.onSprite = { print, _ in
+            write(Line(i: current.i, t: current.t, kind: "sprite", print: FormPrintGallery.encode(print)))
+            shadow.opponentSprite(print, at: current.t)
+        }
         reader.onSnapshot = { snapshot in
             write(Line(i: current.i, t: current.t, kind: "snapshot", snapshot: snapshot))
             tally.add(snapshot, at: current.t)
@@ -144,7 +153,7 @@ nonisolated enum BattleReplay {
             let text = "\(reading.name)\(reading.cp.map { " CP \($0)" } ?? "")"
             tally.opponents.append("\(format(current.t)) \(text)")
             live.opponent = text
-            shadow.opponentSeen(reading.name, at: current.t)
+            shadow.opponentSeen(reading.name, cp: reading.cp, icons: icons, at: current.t)
             live.event("opponent \(text)", at: current.t)
         }
 
@@ -193,6 +202,7 @@ nonisolated enum BattleReplay {
         let elapsed = ProcessInfo.processInfo.systemUptime - started
         switches.finish()
         energy.finish()
+        shadow.commitPendingLabels()
         let text = tally.report(frames: processed, of: entries.count, elapsed: elapsed) + switches.report() + shields.report()
             + energy.report() + shadow.report() + opponentReport(shadow, catalog: catalog)
             + "\nScreen crop (bezel in pixels):\n" + (cropper.summary.isEmpty ? "  none found" : cropper.summary) + "\n"
@@ -208,7 +218,7 @@ nonisolated enum BattleReplay {
     /// read off the frames' touch rings (`TouchRingReader`) instead of the recorded mouse clicks; with
     /// `noTaps`, none at all (what the human did then comes only from what the game shows).
     static func rescore(_ folder: URL, chargedMoveCosts: [String: Int] = [:], chargedMovePowers: [String: Int] = [:],
-                        catalog: OpponentCatalog? = nil, advisor: BattleAdvisor? = nil,
+                        catalog: OpponentCatalog? = nil, advisor: BattleAdvisor? = nil, formGallery: FormPrintGallery? = nil,
                         rereadButtons: Bool = false, rereadHP: Bool = false,
                         videoTaps: Bool = false, noTaps: Bool = false) throws -> String {
         struct SavedLine: Decodable {
@@ -219,6 +229,10 @@ nonisolated enum BattleReplay {
             var snapshot: BattleSnapshot?
             // kind == "opponent"
             var name: String?
+            var cp: Int?
+            var icons: [IconColor]?
+            // kind == "sprite"
+            var print: String?
         }
         let decoder = JSONDecoder()
         let entries = try String(contentsOf: folder.appending(path: "frames.jsonl"), encoding: .utf8)
@@ -247,6 +261,7 @@ nonisolated enum BattleReplay {
         var switches = SwitchCheck(), shields = ShieldCheck(), energy = EnergyCheck(costs: chargedMoveCosts)
         var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
         if let advisor { shadow.use(advisor) }
+        shadow.formGallery = formGallery
         switches.tracker.teamNames = shadow.switches.teamNames
         // What the HUD coach would be fed (`ShadowBattler.tracked`), every 10 s.
         var trackedLines: [String] = [], lastTracked = -100.0
@@ -293,7 +308,8 @@ nonisolated enum BattleReplay {
         var labels: [MoveLabel] = []
         for line in saved {
             let t = line.t
-            if line.kind == "opponent", let name = line.name { shadow.opponentSeen(name, at: t) }
+            if line.kind == "opponent", let name = line.name { shadow.opponentSeen(name, cp: line.cp, icons: line.icons ?? [], at: t) }
+            if line.kind == "sprite", let print = line.print.flatMap(FormPrintGallery.decode) { shadow.opponentSprite(print, at: t) }
             // A battle frame: read the buttons again where the names are (as `BattleFrameReader` does), and
             // the HP bars at full precision (the saved ones are rounded to fiftieths).
             if rereadButtons || rereadHP, line.kind == "frame" {
@@ -357,6 +373,7 @@ nonisolated enum BattleReplay {
         }
         switches.finish()
         energy.finish()
+        shadow.commitPendingLabels()
         return switches.report() + shields.report() + energy.report() + shadow.report() + opponentReport(shadow, catalog: catalog)
             + "\nTracked state for the HUD coach (every 10 s):\n" + trackedLines.map { "  " + $0 }.joined(separator: "\n") + "\n"
             + "\nBot taps if driving (\(fastTaps) snapshots with a fast-move tap due):\n" + tapLines.map { "  " + $0 }.joined(separator: "\n") + "\n"
@@ -366,7 +383,18 @@ nonisolated enum BattleReplay {
     /// against what the throw cost, and what the model believes by the end of the battle.
     private static func opponentReport(_ shadow: ShadowBattler, catalog: OpponentCatalog?) -> String {
         let model = shadow.opponent
-        var text = "\nOpponent model (energy at their throws, upper count − cost; * = believed fast move at the end):"
+        var text = ""
+        // Forms told apart by sprite: prints kept as labels, and votes among the forms still fitting.
+        if !shadow.spriteLabels.isEmpty || !shadow.spriteVotes.isEmpty {
+            text += "\nSprites (forms sharing a name):"
+            for p in model.pokemon where shadow.spriteLabels[p.name] != nil || shadow.spriteVotes[p.name] != nil {
+                let votes = (shadow.spriteVotes[p.name] ?? [:]).sorted { $0.value > $1.value }.map { "\($0.key) \($0.value)" }
+                text += "\n  \(p.name) → \(p.speciesName): labels \(shadow.spriteLabels[p.name] ?? 0)"
+                    + (votes.isEmpty ? "" : ", votes " + votes.joined(separator: ", "))
+            }
+            text += "\n"
+        }
+        text += "\nOpponent model (energy at their throws, upper count − cost; * = believed fast move at the end):"
         guard catalog != nil else { return text + "\n  no catalog\n" }
         var covered = 0, priorCovered = 0, scored = 0, surpluses: [Double] = []
         for item in model.throwsAtUs {
