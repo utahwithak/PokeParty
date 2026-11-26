@@ -415,7 +415,11 @@ struct BattleHUDDetailView: View {
                         seenChargedMoves: coach.seenOpponentMoves,
                         onConfirmedFastMoves: { confirmedFastMoves = $0 },
                         onActiveOpponent: { activeOpponentId = $0 },
-                        onFormPicked: { screenSource.formPicked($0, store: store) },
+                        onFormPicked: { speciesId in
+                            #if os(macOS) && BETA_SCAN
+                            screenSource.formPicked(speciesId, store: store)
+                            #endif
+                        },
                         resetToken: resetToken,
                         faintedOpponents: coach.inputs.opponentFainted,
                         onToggleOpponentFainted: { index in
