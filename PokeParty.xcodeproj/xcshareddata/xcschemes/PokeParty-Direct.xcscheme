@@ -17,6 +17,7 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "8F94F9D02FF2AC3700E64E14"
                BuildableName = "PokeParty.app"
+               BlueprintName = "PokeParty"
                ReferencedContainer = "container:PokeParty.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -36,6 +37,7 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "8F94F9DD2FF2AC3700E64E14"
                BuildableName = "PokePartyTests.xctest"
+               BlueprintName = "PokePartyTests"
                ReferencedContainer = "container:PokeParty.xcodeproj">
             </BuildableReference>
          </TestableReference>
@@ -46,13 +48,14 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "8F94F9E72FF2AC3700E64E14"
                BuildableName = "PokePartyUITests.xctest"
+               BlueprintName = "PokePartyUITests"
                ReferencedContainer = "container:PokeParty.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
    </TestAction>
    <LaunchAction
-      buildConfiguration = "Debug"
+      buildConfiguration = "Direct"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
       launchStyle = "0"
@@ -68,6 +71,7 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "8F94F9D02FF2AC3700E64E14"
             BuildableName = "PokeParty.app"
+            BlueprintName = "PokeParty"
             ReferencedContainer = "container:PokeParty.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -87,6 +91,7 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "8F94F9D02FF2AC3700E64E14"
             BuildableName = "PokeParty.app"
+            BlueprintName = "PokeParty"
             ReferencedContainer = "container:PokeParty.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>

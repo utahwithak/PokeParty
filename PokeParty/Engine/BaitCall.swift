@@ -83,12 +83,14 @@ nonisolated enum BaitCall {
                    damageShare: Double(DamageCalculator.damage(a, b, move)) / Double(max(1, b.hp)),
                    theyShield: theirShields > 0 && ActionLogic.wouldShield(battle, a, b, move).value)
         }.sorted(by: cheaperFirst)
-        let theirMoves = b.chargedMoves.map { move in
+        let theirMoves = b.chargedMoves.map { move -> TheirMove in
             TheirMove(name: move.name, energy: move.energy,
                       damageShare: Double(DamageCalculator.damage(b, a, move)) / Double(max(1, a.hp)),
                       youShield: myShields > 0 && ActionLogic.wouldShield(battle, b, a, move).value,
                       seen: theirSeenMoves.contains(move.moveId))
-        }.sorted { $0.energy != $1.energy ? $0.energy < $1.energy : $0.damageShare < $1.damageShare }
+        }.sorted { (lhs: TheirMove, rhs: TheirMove) -> Bool in
+            lhs.energy != rhs.energy ? lhs.energy < rhs.energy : lhs.damageShare < rhs.damageShare
+        }
 
         return Plan(mine: mineMoves, theirs: theirMoves,
                     lines: lines(mine: mineMoves, theirs: theirMoves, myShields: myShields, theirShields: theirShields,
@@ -139,7 +141,7 @@ nonisolated enum BaitCall {
                 : " — \(theirName)'s unseen moves are a guess until they're thrown"
             switch (shield.isEmpty, take.isEmpty) {
             case (false, false):
-                lines.append("Shield \(joined(shield.map(\.name))); take \(joined(take.map(\.name)))\(caveat).")
+                lines.append("Shield \(joined(shield.map(\.name))); tank \(joined(take.map(\.name)))\(caveat).")
             case (false, true):
                 lines.append("Shield \(joined(shield.map(\.name))) when thrown\(caveat).")
             case (true, false):

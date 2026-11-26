@@ -131,28 +131,18 @@ final class OpponentScreenStream: NSObject, SCContentSharingPickerObserver {
     }
 }
 
-/// Receives frames on its own queue and does the OCR there, so none of it
-/// touches the main actor. Plain non-isolated class because `SCStreamOutput`
-/// needs `NSObjectProtocol` (same reason `ScreenScanner` has `FrameStreamRelay`).
+/// Receives frames on its own queue and hands them to `BattleFrameReader`, so
+/// none of the OCR touches the main actor. Plain non-isolated class because
+/// `SCStreamOutput` needs `NSObjectProtocol` (same reason `ScreenScanner` has
+/// `FrameStreamRelay`).
 nonisolated private final class StreamRelay: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label: "PokeParty.OpponentScreenStream", qos: .userInitiated)
 
-    private let onReading: @Sendable (OpponentReading?, [IconColor], [String]) -> Void
     private let onAppraisalFrame: @Sendable (CGImage) -> Void
-    private let onSnapshot: @Sendable (BattleSnapshot) -> Void
-    private let onHeaderDebug: @Sendable (String) -> Void
     private let onStop: @Sendable (String?) -> Void
-    private let reader = OpponentStripReader()
-    private let myReader = OpponentStripReader(region: OpponentStripReader.myRegion)
-    private let textReader = BattleTextReader()
+    private let battleReader: BattleFrameReader
     private let appraisalDetector = AppraisalScreenDetector()
     private let ciContext = CIContext()
-
-    /// Panel changes smaller than this (mean pixel difference) skip OCR.
-    private static let changeThreshold = 2.0
-    /// With no readable panel for this long, the same opponent may be
-    /// published again (a rematch).
-    private static let forgetAfter: TimeInterval = 4
 
     /// iOS has no `minimumFrameInterval`, so frames arriving faster than this are dropped here.
     private static let minimumInterval: TimeInterval = 0.12
@@ -160,90 +150,28 @@ nonisolated private final class StreamRelay: NSObject, SCStreamOutput, SCStreamD
     /// showing. The IV reading needs two matching frames, so this sets how
     /// quickly a result appears.
     private static let appraisalInterval: TimeInterval = 0.5
+    /// The appraisal check waits this long after a battle was last seen.
+    private static let battleQuietPeriod: TimeInterval = 3
 
     // Only touched on `queue`.
     private var lastHandled: TimeInterval = 0
-    /// How far this phone's battle header sits from where the readers' positions
-    /// were measured (fraction of frame height); see `BattleHeaderReader.findShift`.
-    private var headerShift = 0.0
-    private var lastSignature: [UInt8]?
-    /// Seen once, waiting for a second matching read before it's trusted.
-    private var candidate: OpponentReading?
-    private var published: OpponentReading?
-    private var lastReadable: TimeInterval = 0
-    /// Whether the last OCR pass of the opponent panel found a reading. While
-    /// it hasn't, the frame might be an appraisal screen instead.
-    private var panelHasText = false
     private var lastAppraisalCheck: TimeInterval = 0
-    /// When the battle header or an HP bar was last on screen.
-    private var lastBattleSeen: TimeInterval = -100
-    /// The appraisal check waits this long after a battle was last seen.
-    private static let battleQuietPeriod: TimeInterval = 3
-    // Battle-header state, also only touched on `queue`.
-    private var mySignature: [UInt8]?
-    private var myName: String?
-    private var lastSnapshot: BattleSnapshot?
-    private var lastFlashSent: TimeInterval = 0
-    private var lastHeaderDebug: TimeInterval = 0
-    private var lastBandLines: [String] = []
-    private var lastFaintedSent: [String: TimeInterval] = [:]
-    private var lastTextSent: [String: TimeInterval] = [:]
-    private var shieldFilter = ShieldReadingFilter()
-    private var lastResultCheck: TimeInterval = 0
-    private var lastResultSent: TimeInterval = -100
-    /// The full-screen OCR runs here, beside `queue`, so it never holds up the quick readers.
-    private let textQueue = DispatchQueue(label: "PokeParty.OpponentScreenStream.text", qos: .userInitiated)
-    /// A text pass is in flight. Only touched on `queue`.
-    private var textBusy = false
-    /// Smoothed duration of the full-screen OCR pass, for the DEBUG log.
-    private var textPassCost: TimeInterval = 0
-    #if DEBUG
-    private var passCount = 0
-    private var lastTextLog: TimeInterval = 0
-    private var framesIn = 0
-    private var stageTotal: [String: TimeInterval] = [:]
-    private var stageMax: [String: TimeInterval] = [:]
-    private var framesHandled = 0
-    private var handlerTotal: TimeInterval = 0
-    private var handlerMax: TimeInterval = 0
-    private var skippedForCost = 0
-    #endif
-
-    /// A label that stays up across several frames is one hit's worth of news.
-    private static let flashRepeatInterval: TimeInterval = 0.8
-    /// The same faint message, still on screen, isn't a second faint.
-    private static let faintRepeatInterval: TimeInterval = 4
-    /// How often to look for the result screen while no battle is showing.
-    private static let resultCheckInterval: TimeInterval = 0.75
-    /// The result screen stays up for a while; report it once.
-    private static let resultRepeatInterval: TimeInterval = 8
-    /// The same line of text, still on screen, isn't news again.
-    private static let textRepeatInterval: TimeInterval = 2.5
 
     init(onReading: @escaping @Sendable (OpponentReading?, [IconColor], [String]) -> Void,
          onAppraisalFrame: @escaping @Sendable (CGImage) -> Void,
          onSnapshot: @escaping @Sendable (BattleSnapshot) -> Void,
          onHeaderDebug: @escaping @Sendable (String) -> Void,
          onStop: @escaping @Sendable (String?) -> Void) {
-        self.onReading = onReading
         self.onAppraisalFrame = onAppraisalFrame
-        self.onSnapshot = onSnapshot
-        self.onHeaderDebug = onHeaderDebug
         self.onStop = onStop
-    }
-
-    /// Runs `body`, adding its duration to the DEBUG log's per-stage breakdown.
-    @inline(__always)
-    private func timed<T>(_ stage: String, _ body: () -> T) -> T {
-        #if DEBUG
-        let start = ProcessInfo.processInfo.systemUptime
-        defer {
-            let cost = ProcessInfo.processInfo.systemUptime - start
-            stageTotal[stage, default: 0] += cost
-            stageMax[stage] = max(stageMax[stage] ?? 0, cost)
-        }
-        #endif
-        return body()
+        // The full-screen OCR runs on its own queue, beside `queue`, so it never holds up the quick readers.
+        battleReader = BattleFrameReader(textMode: .background(
+            queue: DispatchQueue(label: "PokeParty.OpponentScreenStream.text", qos: .userInitiated),
+            callbackQueue: queue))
+        super.init()
+        battleReader.onReading = onReading
+        battleReader.onSnapshot = onSnapshot
+        battleReader.onHeaderDebug = onHeaderDebug
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -256,222 +184,14 @@ nonisolated private final class StreamRelay: NSObject, SCStreamOutput, SCStreamD
         else { return }
 
         let now = ProcessInfo.processInfo.systemUptime
-        #if DEBUG
-        framesIn += 1
-        #endif
+        battleReader.noteFrameDelivered()
         guard now - lastHandled >= Self.minimumInterval else { return }
         lastHandled = now
-        #if DEBUG
-        framesHandled += 1
-        defer {
-            let cost = ProcessInfo.processInfo.systemUptime - now
-            handlerTotal += cost
-            handlerMax = max(handlerMax, cost)
-            if now - lastTextLog >= 5 {
-                lastTextLog = now
-                print(String(format: "frames: %d delivered, %d handled · handler %.0f ms avg, %.0f ms max · text OCR %.0f ms avg, %d passes, %d frames found it busy",
-                             framesIn, framesHandled, handlerTotal / Double(max(framesHandled, 1)) * 1000, handlerMax * 1000,
-                             textPassCost * 1000, passCount, skippedForCost))
-                let stages = stageTotal.keys.sorted().map {
-                    String(format: "%@ %.0f/%.0f", $0, stageTotal[$0]! / Double(max(framesHandled, 1)) * 1000, stageMax[$0]! * 1000)
-                }.joined(separator: " · ")
-                print("  stages (avg per frame/max ms): " + stages)
-                stageTotal = [:]; stageMax = [:]
-                framesIn = 0; framesHandled = 0; handlerTotal = 0; handlerMax = 0
-            }
+
+        // Without a readable opponent panel, the frame might be an appraisal screen instead.
+        if !battleReader.process(pixelBuffer, now: now) {
+            checkForAppraisal(pixelBuffer, now: now)
         }
-        #endif
-
-        // The header and icon readers sample BGRA pixels, and iOS doesn't let the
-        // capture be configured for that, so convert when the frame arrives as YUV.
-        let bgra = timed("convert") { bgraBuffer(for: pixelBuffer) }
-        timed("shift") { updateHeaderShift(bgra ?? pixelBuffer) }
-        timed("battle") { readBattleState(bgra ?? pixelBuffer, original: pixelBuffer, sourceFormat: CVPixelBufferGetPixelFormatType(pixelBuffer), now: now) }
-
-        // Skip OCR on an unchanged panel — unless a first read is still
-        // waiting on its confirmation, which needs another look at the same pixels.
-        let signature = OpponentStripReader.signature(of: pixelBuffer, region: OpponentStripReader.shifted(OpponentStripReader.region, by: headerShift))
-        if let signature, let last = lastSignature, candidate == nil,
-           OpponentStripReader.difference(signature, last) < Self.changeThreshold {
-            if !panelHasText { checkForAppraisal(pixelBuffer, now: now) }
-            return
-        }
-        lastSignature = signature
-
-        let reading = timed("oppOCR") { reader.read(pixelBuffer, yShift: headerShift) }
-        panelHasText = reading != nil
-        guard let reading else {
-            if !panelHasText { checkForAppraisal(pixelBuffer, now: now) }
-            candidate = nil
-            if now - lastReadable > Self.forgetAfter { published = nil }
-            onReading(nil, [], reader.lastRawLines)
-            return
-        }
-        lastReadable = now
-
-        // Icons are only sampled once there's a name to attach them to.
-        let icons = timed("oppIcons") { OpponentTypeReader.read(bgra ?? pixelBuffer, yShift: headerShift) }
-        if reading == published {
-            candidate = nil
-            onReading(nil, icons, reader.lastRawLines)
-        } else if reading == candidate {
-            published = reading
-            candidate = nil
-            onReading(reading, icons, reader.lastRawLines)
-        } else {
-            candidate = reading
-            onReading(nil, icons, reader.lastRawLines)
-        }
-    }
-
-    /// Re-finds the header's position when it no longer lines up (a new phone, or a
-    /// frame that isn't a battle leaves the last shift in place).
-    private func updateHeaderShift(_ pixelBuffer: CVPixelBuffer) {
-        if BattleHeaderReader.read(pixelBuffer, yShift: headerShift) != nil { return }
-        if let found = BattleHeaderReader.findShift(pixelBuffer) { headerShift = found }
-    }
-
-    /// A reusable BGRA copy of `source`, or nil when it's already BGRA.
-    private var bgraTarget: CVPixelBuffer?
-
-    private func bgraBuffer(for source: CVPixelBuffer) -> CVPixelBuffer? {
-        guard CVPixelBufferGetPixelFormatType(source) != kCVPixelFormatType_32BGRA else { return nil }
-        let width = CVPixelBufferGetWidth(source), height = CVPixelBufferGetHeight(source)
-        if bgraTarget.map({ CVPixelBufferGetWidth($0) != width || CVPixelBufferGetHeight($0) != height }) ?? true {
-            var target: CVPixelBuffer?
-            CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA,
-                                [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &target)
-            bgraTarget = target
-        }
-        guard let target = bgraTarget else { return nil }
-        ciContext.render(CIImage(cvPixelBuffer: source), to: target)
-        return target
-    }
-
-    /// Reads the battle header (shields, Pokémon left, your active Pokémon) and
-    /// reports a snapshot when something changed; the effectiveness label, faint
-    /// messages and banners follow from their own OCR pass. Frames without the
-    /// header aren't a battle and produce nothing.
-    private func readBattleState(_ pixelBuffer: CVPixelBuffer, original: CVPixelBuffer, sourceFormat: OSType, now: TimeInterval) {
-        let header = timed("header") { BattleHeaderReader.read(pixelBuffer, yShift: headerShift) }
-
-        #if DEBUG
-        if now - lastHeaderDebug >= 1 {
-            lastHeaderDebug = now
-            onHeaderDebug("source \(BattleHeaderReader.fourCC(sourceFormat)) · " + BattleHeaderReader.diagnose(pixelBuffer, yShift: headerShift)
-                          + "\nband: " + (lastBandLines.isEmpty ? "—" : lastBandLines.joined(separator: " | ")))
-        }
-        #endif
-        guard header != nil else {
-            // No battle on screen — but the result screen ("YOU WIN!") has no header either.
-            checkForResult(original, now: now)
-            return
-        }
-        lastBattleSeen = now
-        // Colour-read shield counts blip while the header animates; only trust ones that hold.
-        let shields = shieldFilter.update(header, now: now)
-
-        // The name needs OCR, so only re-read it when the panel changed.
-        let signature = OpponentStripReader.signature(of: pixelBuffer, region: OpponentStripReader.shifted(OpponentStripReader.myRegion, by: headerShift))
-        if myName == nil || signature == nil || mySignature == nil
-            || OpponentStripReader.difference(signature!, mySignature!) >= Self.changeThreshold {
-            mySignature = signature
-            myName = timed("myOCR") { myReader.read(pixelBuffer, yShift: headerShift)?.name } ?? myName
-        }
-        let icons = timed("myIcons") { OpponentTypeReader.read(pixelBuffer, slots: OpponentTypeReader.mySlots, yShift: headerShift) }
-
-        // Events (flashes, faints, banners) come back from their own queue; the state
-        // below doesn't wait for them.
-        requestText(original)
-
-        let snapshot = BattleSnapshot(
-            myName: myName, myIcons: icons,
-            myShields: header == nil ? nil : shields.mine, opponentShields: header == nil ? nil : shields.theirs,
-            myAlive: header?.myAlive, opponentAlive: header?.opponentAlive,
-            flash: nil)
-        if snapshot != lastSnapshot {
-            lastSnapshot = snapshot
-            onSnapshot(snapshot)
-        }
-    }
-
-    /// Starts a full-screen OCR pass on its own queue, unless one is already running
-    /// (frames arriving meanwhile are simply not read). It's the slowest reader by a
-    /// wide margin, so it runs beside the header / HP / name readers instead of in front
-    /// of them, and starts again the moment it finishes. Its events (flashes, faints,
-    /// banners, the result screen) go out as soon as it lands, in `handleText`.
-    ///
-    /// Reads the capture's own buffer, never the shared BGRA copy that the next frame
-    /// overwrites.
-    private func requestText(_ pixelBuffer: CVPixelBuffer) {
-        guard !textBusy else {
-            #if DEBUG
-            skippedForCost += 1
-            #endif
-            return
-        }
-        textBusy = true
-        nonisolated(unsafe) let frame = pixelBuffer
-        textQueue.async { [self] in
-            let start = ProcessInfo.processInfo.systemUptime
-            let text = textReader.read(frame)
-            let cost = ProcessInfo.processInfo.systemUptime - start
-            queue.async { [self] in
-                textBusy = false
-                textPassCost = textPassCost == 0 ? cost : textPassCost * 0.6 + cost * 0.4
-                #if DEBUG
-                passCount += 1
-                stageTotal["textOCR (own queue)", default: 0] += cost
-                stageMax["textOCR (own queue)"] = max(stageMax["textOCR (own queue)"] ?? 0, cost)
-                #endif
-                handleText(text, now: ProcessInfo.processInfo.systemUptime)
-            }
-        }
-    }
-
-    /// Turns a finished text pass into news: each flash, faint, banner and result is
-    /// reported once per showing, as a snapshot of its own. It carries no battle state
-    /// (the header reader sends that), so a late arrival can't undo a newer reading.
-    private func handleText(_ text: BattleText, now: TimeInterval) {
-        if !text.screenLines.isEmpty { lastBandLines = text.lines }
-
-        var result = text.result
-        if result != nil {
-            if now - lastResultSent < Self.resultRepeatInterval { result = nil } else { lastResultSent = now }
-        }
-        var flash = text.flash
-        if flash != nil {
-            if now - lastFlashSent < Self.flashRepeatInterval { flash = nil } else { lastFlashSent = now }
-        }
-        // A faint message stays up for a moment; report each name once per battle moment.
-        var fainted: [String] = []
-        for name in text.fainted where now - (lastFaintedSent[name] ?? -100) >= Self.faintRepeatInterval {
-            lastFaintedSent[name] = now
-            fainted.append(name)
-        }
-        // Banners and messages stay up for a couple of seconds; send each line once per showing.
-        var screenText: [ScreenLine] = []
-        for line in text.screenLines {
-            let key = line.text.lowercased().filter(\.isLetter)
-            guard key.count >= 3, now - (lastTextSent[key] ?? -100) >= Self.textRepeatInterval else { continue }
-            lastTextSent[key] = now
-            screenText.append(line)
-        }
-        guard flash != nil || !fainted.isEmpty || !screenText.isEmpty || result != nil else { return }
-
-        onSnapshot(BattleSnapshot(
-            myName: nil, myIcons: [], myShields: nil, opponentShields: nil, myAlive: nil, opponentAlive: nil,
-            flash: flash, fainted: fainted,
-            screenText: screenText.isEmpty ? nil : screenText,
-            flashY: flash == nil ? nil : text.flashY, result: result))
-    }
-
-    /// While no battle header is showing, looks for the "YOU WIN!" / "Good Effort"
-    /// screen. Throttled, since it OCRs the frame.
-    private func checkForResult(_ pixelBuffer: CVPixelBuffer, now: TimeInterval) {
-        guard now - lastResultCheck >= Self.resultCheckInterval else { return }
-        lastResultCheck = now
-        requestText(pixelBuffer)
     }
 
     /// Cheaply checks for the appraisal screen and, only if it's showing,
@@ -479,9 +199,9 @@ nonisolated private final class StreamRelay: NSObject, SCStreamOutput, SCStreamD
     private func checkForAppraisal(_ pixelBuffer: CVPixelBuffer, now: TimeInterval) {
         guard now - lastAppraisalCheck >= Self.appraisalInterval else { return }
         // A battle on screen isn't an appraisal screen, and this check is a full-frame OCR.
-        guard now - lastBattleSeen >= Self.battleQuietPeriod else { return }
+        guard now - battleReader.lastBattleSeen >= Self.battleQuietPeriod else { return }
         lastAppraisalCheck = now
-        guard timed("appraisal", { appraisalDetector.isAppraisalScreen(pixelBuffer) }) else { return }
+        guard battleReader.timed("appraisal", { appraisalDetector.isAppraisalScreen(pixelBuffer) }) else { return }
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
         guard let image = ciContext.createCGImage(ciImage, from: ciImage.extent) else { return }
         onAppraisalFrame(image)

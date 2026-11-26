@@ -47,6 +47,8 @@ nonisolated enum CoachNarrator {
         /// Your endgame closer, when it isn't the one on the field.
         var closer: String?
         var timing: Timing?
+        /// The rollouts leaned to switching to this one, but the bot didn't agree, so the call is to stay.
+        var overruled: String?
     }
 
     // MARK: - The entry
@@ -94,6 +96,9 @@ nonisolated enum CoachNarrator {
                 lines.append(Line(kind: .call, text: "Switch to \(c.switchName ?? "your next Pokémon")."))
             case .stay:
                 lines.append(Line(kind: .call, text: "Stay in with \(c.myName)."))
+                if let other = c.overruled {
+                    lines.append(Line(kind: .plan, text: "Close call: the coach leaned to \(other), the bot says stay."))
+                }
             }
             let bait = (c.bait?.lines ?? []).map { trimmed($0, theirName: c.theirName) }
             lines.append(contentsOf: bait.filter { !isShieldLine($0) }.map { Line(kind: .throwMove, text: $0) })

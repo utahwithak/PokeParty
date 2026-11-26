@@ -136,9 +136,24 @@ struct CoachConnectionRow: View {
     }
 }
 
-/// The tip itself — big enough to read at a glance mid-battle.
+/// The latest coaching blurb from the battle log — big enough to read at a glance
+/// mid-battle. It shows the log's own entry, so the two can't disagree.
 struct CoachBanner: View {
     let coach: BattleCoachModel
+
+    /// The newest coach entry of the game in progress.
+    private var latestLines: [CoachNarrator.Line]? {
+        guard let event = coach.history.current?.events.last(where: { $0.kind == .coach }) else { return nil }
+        return event.coachLines ?? event.note.map { [CoachNarrator.Line(kind: .call, text: $0)] }
+    }
+
+    /// The matchup is waiting on something the coach can't write a blurb without.
+    private var isWaiting: Bool {
+        switch coach.phase {
+        case .needsTeam, .needsOpponent, .needsActive, .failed: return true
+        case .thinking, .ready: return false
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -166,12 +181,11 @@ struct CoachBanner: View {
     }
 
     private var isSwitch: Bool {
-        if case .switchTo? = coach.advice?.recommended.action { return true }
-        return false
+        latestLines?.first(where: { $0.kind == .call })?.text.hasPrefix("Switch") == true
     }
 
     private var tint: Color {
-        guard coach.advice != nil, coach.phase == .ready || coach.phase == .thinking else { return .secondary }
+        guard !isWaiting, latestLines != nil else { return .secondary }
         return isSwitch ? .orange : .green
     }
 
@@ -181,10 +195,12 @@ struct CoachBanner: View {
         case .needsOpponent: return "Add the opponent"
         case .needsActive: return "Pick your active Pokémon"
         case .failed: return "No advice"
-        case .thinking, .ready: return coach.advice?.headline ?? "Thinking…"
+        case .thinking, .ready:
+            return latestLines?.first(where: { $0.kind == .call })?.text ?? "Thinking…"
         }
     }
 
+    /// The rest of the blurb: what to throw, when, and how to treat shields.
     private var detail: String {
         switch coach.phase {
         case .needsTeam: return "Add up to three Pokémon in Team Builder."
@@ -192,8 +208,9 @@ struct CoachBanner: View {
         case .needsActive: return "The Pokémon marked as active is also marked fainted."
         case .failed(let message): return message
         case .thinking, .ready:
-            guard let advice = coach.advice else { return "Simulating this matchup…" }
-            return advice.detail
+            guard let lines = latestLines else { return "Simulating this matchup…" }
+            return lines.filter { $0.kind != .call && $0.kind != .backup && $0.kind != .closer }
+                .map(\.text).joined(separator: "\n")
         }
     }
 }

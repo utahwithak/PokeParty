@@ -23,13 +23,19 @@ struct OpponentCheckView: View {
     var observedFastMoves: [String: String] = [:]
     /// Charged moves seen thrown in battle (species id → move ids), put into the matching slots.
     var seenChargedMoves: [String: [String]] = [:]
+    /// Called with the species whose fast move the user picked by hand, whenever that changes.
+    var onConfirmedFastMoves: ((Set<String>) -> Void)?
     /// Called with the species an opponent was just detected or picked as — the one on the field.
     var onActiveOpponent: ((String) -> Void)?
+    /// Called with the form (species id) the user picked from "Which form?" — a sure label for the sprite gallery.
+    var onFormPicked: ((String) -> Void)?
     /// Changing this clears the opponents — lets the host trigger a new battle.
     var resetToken: UUID?
     /// Indices (in slot order, counting only filled slots) of opponents that have
     /// fainted; their cells are greyed out.
     var faintedOpponents: Set<Int> = []
+    /// Flips the fainted mark of the opponent at this index (same indexing as `faintedOpponents`).
+    var onToggleOpponentFainted: ((Int) -> Void)?
 
     @State private var usage = OpponentUsageStore()
     @State private var searchText = ""
@@ -101,7 +107,14 @@ struct OpponentCheckView: View {
                 isActive: activeSlot == slot,
                 isFainted: isFainted(slot),
                 isLead: isLead(slot),
-                onActivate: { activeSlot = slot },
+                onActivate: {
+                    activeSlot = slot
+                    // Tapping a card also tells the coach who's on the field.
+                    if let member = slots[slot] { onActiveOpponent?(member.speciesId) }
+                },
+                onToggleFainted: onToggleOpponentFainted.flatMap { toggle in
+                    slots[slot] == nil ? nil : { toggle(slots[..<slot].filter { $0 != nil }.count) }
+                },
                 onSetLead: { setLead(slot) },
                 onChange: { change(slot, to: $0) })
         }
@@ -155,6 +168,7 @@ struct OpponentCheckView: View {
             }
         }
         .onChange(of: seenChargedMoves) { applySeenMoves() }
+        .onChange(of: userSetFastMoves) { _, confirmed in onConfirmedFastMoves?(confirmed) }
         .onChange(of: slots) {
             applySeenMoves()
             refreshRatings()
@@ -201,6 +215,7 @@ struct OpponentCheckView: View {
                                 ForEach(formChoices) { form in
                                     Button {
                                         pick(form.speciesId)
+                                        onFormPicked?(form.speciesId)
                                         formChoices = []
                                     } label: {
                                         Text(form.speciesName)
@@ -256,7 +271,10 @@ struct OpponentCheckView: View {
         // screen may not show the prefix, so let the icons choose among the family.
         let family = OpponentNameMatcher.family(of: byName, in: ranked)
         // The type icons separate regional variants the name can't (Ninetales, Golem…).
-        let matches = OpponentNameMatcher.narrow(detection.icons.isEmpty ? byName : family, byIcons: detection.icons)
+        // The CP separates forms the types can't (base vs. fused Kyurem).
+        let matches = OpponentNameMatcher.narrow(
+            OpponentNameMatcher.narrow(detection.icons.isEmpty ? byName : family, byIcons: detection.icons),
+            byCP: detection.cp)
         let usedTypes = matches.count < family.count
         let cp = detection.cp.map { " (CP \($0))" } ?? ""
 

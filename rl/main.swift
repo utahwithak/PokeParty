@@ -14,9 +14,34 @@
 //    ./generate <data-dir> [poolSize] [outDir] --eval    play the trained net
 //        (outDir/shield_policy.json) against the built-in heuristic on the
 //        held-out validation matchups and report battle outcomes.
+//    ./generate <data-dir> [poolSize] [outDir] --shield3-gen N [--min-gap 10]
+//        shield labels from playing the rest of each 3v3 out shielded and not
+//    ./generate <data-dir> [poolSize] [outDir] --shield3-eval N [--candidate p]
+//        a candidate shield net vs the current one in 3v3s on held-out teams
 //
 
 import Foundation
+
+// MARK: - Parallelism
+
+/// Worker threads for the parallel loops: all cores but two, so the machine stays usable while a run goes
+/// (RL_WORKERS=n overrides).
+let workerCount = ProcessInfo.processInfo.environment["RL_WORKERS"].flatMap(Int.init)
+    ?? max(1, ProcessInfo.processInfo.activeProcessorCount - 2)
+
+/// `DispatchQueue.concurrentPerform`, but on at most `workerCount` threads: each worker takes the next
+/// iteration until none are left.
+func parallelPerform(iterations: Int, execute work: (Int) -> Void) {
+    let lock = NSLock()
+    nonisolated(unsafe) var next = 0
+    DispatchQueue.concurrentPerform(iterations: min(workerCount, max(iterations, 1))) { _ in
+        while true {
+            let i: Int = lock.withLock { defer { next += 1 }; return next }
+            guard i < iterations else { return }
+            work(i)
+        }
+    }
+}
 
 // MARK: - Data loading (mirrors bench/main.swift)
 
@@ -231,7 +256,7 @@ if CommandLine.arguments.contains("--dagger") {
     nonisolated(unsafe) var daggerChunks = [[Sample]](repeating: [], count: dChunks)
 
     let dStart = ContinuousClock.now
-    DispatchQueue.concurrentPerform(iterations: dChunks) { c in
+    parallelPerform(iterations: dChunks) { c in
         var local: [Sample] = []
         var k = c
         while k < trainPairs.count {
@@ -396,7 +421,7 @@ if CommandLine.arguments.contains("--switch-gen") {
     nonisolated(unsafe) var chunkOut = [[SwitchSample]](repeating: [], count: chunks)
 
     let t0 = ContinuousClock.now
-    DispatchQueue.concurrentPerform(iterations: chunks) { c in
+    parallelPerform(iterations: chunks) { c in
         var local: [SwitchSample] = []
         var k = c
         while k < games.count {
@@ -459,6 +484,127 @@ if CommandLine.arguments.contains("--switch-gen") {
     exit(0)
 }
 
+// MARK: - --shield3-gen: shield labels from playing the rest of the 3v3 out both ways
+
+/// One 3v3 with the given shield nets per side (nil: the engine's heuristic), seeing every shield decision
+/// (call index across the game, side, features) and forcing call `forceAt` to `forced`.
+func playShieldGame(
+    _ tA: [Int], _ tB: [Int], nets: (ShieldPolicyNet?, ShieldPolicyNet?),
+    forceAt: Int = -1, forced: Bool = false,
+    observe: ((Int, Int, [Double]) -> Void)? = nil
+) -> TeamBattleResult? {
+    // `observe` gets the 1v1 features with the 3v3 context appended (what a context net is trained on).
+    guard let a = makeTrio(tA), let b = makeTrio(tB) else { return nil }
+    var battle = ThreeVThreeBattle(teamA: a, teamB: b, optimalShields: false, voluntarySwitching: true,
+                                   learnedShieldNet: nets.0 ?? nets.1)
+    final class Counter { var n = 0 }
+    let counter = Counter()
+    battle.shieldDecisionHook = { side, x, context in
+        defer { counter.n += 1 }
+        observe?(counter.n, side, x + context)
+        if counter.n == forceAt { return forced }
+        let net = side == 0 ? nets.0 : nets.1
+        return net.map { $0.decide(x, context: context) }
+    }
+    return battle.run()
+}
+
+let shieldWeightsPath = stringFlag("--shield-weights") ?? "\(outDir)/shield_policy.json"
+
+if CommandLine.arguments.contains("--shield3-gen") {
+    // Base policy: the current shield net on both sides (and the engine's switching). Each shield decision
+    // the game reaches is replayed shielded and not; the label is the better final rating for that side.
+    // Near-ties (under `--min-gap` rating points apart) are dropped: either choice is fine there, and they
+    // only add noise.
+    let teamCount = flagValue("--shield3-gen", default: 80)
+    let seed = UInt64(flagValue("--seed", default: 0x5E1D))
+    let minGap = flagValue("--min-gap", default: 10)
+    let trios = buildTrios(count: teamCount, seed: seed)
+    let baseNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: shieldWeightsPath))
+    var games: [(Int, Int)] = []
+    for i in 0..<trios.count { for j in (i + 1)..<trios.count { games.append((i, j)) } }
+    print("Shield3-gen: \(trios.count) teams (seed \(seed)), \(games.count) games, base: \(shieldWeightsPath)")
+
+    let cores = ProcessInfo.processInfo.activeProcessorCount
+    let chunks = cores * 4
+    nonisolated(unsafe) var chunkOut = [[Sample]](repeating: [], count: chunks)
+    nonisolated(unsafe) var chunkSeen = [Int](repeating: 0, count: chunks)
+    let t0 = ContinuousClock.now
+    parallelPerform(iterations: chunks) { c in
+        var local: [Sample] = [], seen = 0
+        var k = c
+        while k < games.count {
+            let (ti, tj) = games[k]
+            let key = "\(trioKey(trios[ti])) vs \(trioKey(trios[tj]))"
+            struct Point { let call: Int; let side: Int; let x: [Double] }
+            var points: [Point] = []
+            guard playShieldGame(trios[ti], trios[tj], nets: (baseNet, baseNet), observe: { call, side, x in
+                points.append(Point(call: call, side: side, x: x))
+            }) != nil else { k += chunks; continue }
+            for p in points {
+                seen += 1
+                guard let yes = playShieldGame(trios[ti], trios[tj], nets: (baseNet, baseNet), forceAt: p.call, forced: true),
+                      let no = playShieldGame(trios[ti], trios[tj], nets: (baseNet, baseNet), forceAt: p.call, forced: false)
+                else { continue }
+                let vYes = p.side == 0 ? yes.ratingA : 1000 - yes.ratingA
+                let vNo = p.side == 0 ? no.ratingA : 1000 - no.ratingA
+                guard abs(vYes - vNo) >= minGap else { continue }
+                local.append(Sample(m: key, sa: 2, sb: 2, side: p.side, o: p.call, x: p.x, y: vYes > vNo ? 1 : 0))
+            }
+            k += chunks
+        }
+        chunkOut[c] = local
+        chunkSeen[c] = seen
+    }
+    let samples = chunkOut.flatMap { $0 }
+    let dt = ContinuousClock.now - t0
+    print(String(format: "Shield3-gen: %d decisions seen, %d labeled (gap ≥ %d) in %.1fs",
+                 chunkSeen.reduce(0, +), samples.count, minGap,
+                 Double(dt.components.seconds) + Double(dt.components.attoseconds) / 1e18))
+    printBalance(samples)
+    try writeJSONL(samples, to: "\(outDir)/shield3_dataset.jsonl")
+    struct Shield3Meta: Encodable { let featureNames: [String]; let sampleCount: Int }
+    let me = JSONEncoder(); me.outputFormatting = [.prettyPrinted, .sortedKeys]
+    try me.encode(Shield3Meta(featureNames: ShieldObservation.featureNames + ShieldObservation.contextNames, sampleCount: samples.count))
+        .write(to: URL(fileURLWithPath: "\(outDir)/shield3_meta.json"))
+    print("Wrote \(outDir)/shield3_dataset.jsonl and shield3_meta.json (1v1 features + 3v3 context)")
+    exit(0)
+}
+
+// MARK: - --shield3-eval: a shield net vs another in full 3v3s, held-out teams
+
+if CommandLine.arguments.contains("--shield3-eval") {
+    // --candidate (default data/shield3_policy.json) vs --shield-weights (default data/shield_policy.json):
+    // every pair of held-out teams played twice, each net on each side; the candidate's mean rating and wins.
+    let teamCount = flagValue("--shield3-eval", default: 60)
+    let seed = UInt64(flagValue("--seed", default: 0xE7A1))
+    let trios = buildTrios(count: teamCount, seed: seed)
+    let candidate = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: stringFlag("--candidate") ?? "\(outDir)/shield3_policy.json"))
+    let incumbent = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: shieldWeightsPath))
+    var games: [(Int, Int)] = []
+    for i in 0..<trios.count { for j in (i + 1)..<trios.count { games.append((i, j)) } }
+    let cores = ProcessInfo.processInfo.activeProcessorCount
+    nonisolated(unsafe) var results = [(rating: Int, win: Double)?](repeating: nil, count: games.count * 2)
+    parallelPerform(iterations: cores * 4) { c in
+        var k = c
+        while k < games.count * 2 {
+            let (ti, tj) = games[k / 2]
+            let candidateFirst = k % 2 == 0
+            if let r = playShieldGame(trios[ti], trios[tj], nets: candidateFirst ? (candidate, incumbent) : (incumbent, candidate)) {
+                let rating = candidateFirst ? r.ratingA : 1000 - r.ratingA
+                let win: Double = switch r.winner { case .tie: 0.5; case .teamA: candidateFirst ? 1 : 0; case .teamB: candidateFirst ? 0 : 1 }
+                results[k] = (rating, win)
+            }
+            k += cores * 4
+        }
+    }
+    let done = results.compactMap { $0 }
+    let wins = done.map(\.win).reduce(0, +), mean = Double(done.map(\.rating).reduce(0, +)) / Double(max(done.count, 1))
+    print(String(format: "Shield3-eval: %d games, candidate wins %.1f%%, mean rating %.1f (500 = even)",
+                 done.count, 100 * wins / Double(max(done.count, 1)), mean))
+    exit(0)
+}
+
 // MARK: - Farm policy: farm-vs-switch rollout labels
 
 /// One farm decision labeled by rollout search.
@@ -508,7 +654,7 @@ if CommandLine.arguments.contains("--farm-gen") {
     nonisolated(unsafe) var chunkOut = [[FarmSample]](repeating: [], count: chunks)
 
     let t0 = ContinuousClock.now
-    DispatchQueue.concurrentPerform(iterations: chunks) { c in
+    parallelPerform(iterations: chunks) { c in
         var local: [FarmSample] = []
         var k = c
         while k < games.count {
@@ -750,6 +896,425 @@ if CommandLine.arguments.contains("--full-eval") {
     exit(0)
 }
 
+// MARK: - Blind play: shared setup (--blind-league, --throw-gen)
+
+typealias BlindPlayer = (Battle, Int, BlindView) -> TimelineAction?
+
+/// Teams for blind play (some members off-meta, fixed per team) and the meta guess of an opponent's unseen moves.
+struct BlindSetup {
+    let trios: [[Int]]
+    let team: (Int) -> [BattlePokemon]?
+    let guess: (BattlePokemon, [String]) -> [BattleMove]
+}
+
+func makeBlindSetup(teamCount: Int, seed: UInt64, offMeta: Int) -> BlindSetup {
+    let trios = buildTrios(count: teamCount, seed: seed)
+    // Off-meta movesets, fixed per team (both seats play the same teams): one charged move swapped for another
+    // the species learns, so the meta guess is wrong about it until it's thrown.
+    var offMetaMoves: [[Int: [String]]] = Array(repeating: [:], count: trios.count)
+    var offRng = SplitMix64(state: seed ^ 0x0FF)
+    for t in trios.indices {
+        for (slot, member) in trios[t].enumerated() where Int(offRng.next(below: 100)) < offMeta {
+            let c = pool[member].combatant
+            let others = c.species.chargedMoves.filter { !c.chargedMoveIds.contains($0) && movesById[$0] != nil }
+            guard !others.isEmpty else { continue }
+            var ids = c.chargedMoveIds
+            ids[offRng.next(below: ids.count)] = others[offRng.next(below: others.count)]
+            offMetaMoves[t][slot] = ids
+        }
+    }
+    let team: (Int) -> [BattlePokemon]? = { t in
+        ThreeVThreeBattle.makeTeam(trios[t].enumerated().map { slot, m in
+            var c = pool[m].combatant
+            if let ids = offMetaMoves[t][slot] { c = MatchupSimulator.Combatant(species: c.species, shadow: c.shadow, fastMoveId: c.fastMoveId, chargedMoveIds: ids) }
+            return c
+        }, stats: trios[t].map { pool[$0].stats }, movesById: movesById)
+    }
+    let rankMoves = Dictionary(rankings.map { ($0.speciesId, Array($0.moveset.dropFirst())) }, uniquingKeysWith: { a, _ in a })
+    // Believed charged moves: the thrown ones, then the meta's, two in all (cached; read from many threads).
+    final class GuessCache: @unchecked Sendable {   // guarded by `lock`
+        var moves: [String: [BattleMove]] = [:]
+        let lock = NSLock()
+    }
+    let cache = GuessCache()
+    let guess: (BattlePokemon, [String]) -> [BattleMove] = { truth, seen in
+        let key = truth.speciesId + "|" + seen.joined(separator: ",")
+        if let hit = cache.lock.withLock({ cache.moves[key] }) { return hit }
+        var ids = seen
+        for id in rankMoves[truth.speciesId] ?? truth.chargedMoves.map(\.moveId) where ids.count < 2 && !ids.contains(id) {
+            ids.append(id)
+        }
+        var moves = truth.chargedMoves
+        if let species = speciesById[truth.speciesId], let made = MatchupSimulator.makeBattlePokemon(
+            MatchupSimulator.Combatant(species: species, shadow: species.isShadow,
+                                       fastMoveId: truth.fastMove.moveId, chargedMoveIds: ids),
+            stats: truth.stats, movesById: movesById, shields: 0) {
+            moves = made.chargedMoves
+        }
+        cache.lock.withLock { cache.moves[key] = moves }
+        return moves
+    }
+    return BlindSetup(trios: trios, team: team, guess: guess)
+}
+
+func chargedAction(_ b: Battle, _ i: Int, _ index: Int?) -> TimelineAction? {
+    guard let index else { return nil }
+    return TimelineAction(type: .charged, actor: i, turn: b.turns, value: index, priority: b.pokemon[i].priority)
+}
+
+func rulesBlindPlayer(_ rules: ThrowRules.Rules = .all) -> BlindPlayer {
+    { b, i, v in
+        let me = b.pokemon[i]
+        let call = ThrowRules.decide(b, me: me, them: v.opponent, opponentEnergyKnown: true, rules: rules)
+        return chargedAction(b, i, call.move.flatMap { name in me.chargedMoves.firstIndex { $0.name == name } })
+    }
+}
+
+/// The throw net's pick, or — with a `base` — the base's pick unless the net predicts another action beats it by
+/// more than `margin` rating (conservative improvement: the net's values are "this, then the base plays on", so
+/// small differences are mostly error, and acting on them every turn compounds).
+func throwNetPlayer(_ net: ThrowPolicyNet, base: BlindPlayer? = nil, margin: Double = 0, keepLethal: Bool = false) -> BlindPlayer {
+    { b, i, v in
+        let me = b.pokemon[i]
+        let legal = ThrowObservation.legal(me)
+        guard legal.count > 1 else { return base?(b, i, v) }
+        let q = net.values(ThrowObservation.capture(me: me, view: v))
+        let best = legal.max { q[$0.rawValue] < q[$1.rawValue] } ?? .hold
+        guard let base else { return chargedAction(b, i, ThrowObservation.moveIndex(best, me)) }
+        let baseChoice = base(b, i, v)
+        let index = baseChoice?.type == .charged ? baseChoice?.value : nil
+        let baseAction = legal.first { ThrowObservation.moveIndex($0, me) == index } ?? .hold
+        // Values are in units of 100 rating (train_throw.py).
+        guard (q[best.rawValue] - q[baseAction.rawValue]) * 100 > margin else { return baseChoice }
+        // Experiment (`keepLethal`): never turn a throw that knocks out a shieldless opponent into a hold.
+        if keepLethal, best == .hold, let index, v.opponent.shields == 0,
+           DamageCalculator.damage(me, v.opponent, me.chargedMoves[index]) >= v.opponent.hp { return baseChoice }
+        return chargedAction(b, i, ThrowObservation.moveIndex(best, me))
+    }
+}
+
+/// Nets stacked over the rules, each conservative over the one below: "a.json,b.json" = b over (a over rules).
+func throwChain(_ paths: String, margin: Double, keepLethal: Bool = false) throws -> BlindPlayer {
+    var player = rulesBlindPlayer()
+    for path in paths.split(separator: ",") {
+        player = throwNetPlayer(try ThrowPolicyNet(contentsOf: URL(fileURLWithPath: String(path))), base: player,
+                                margin: margin, keepLethal: keepLethal)
+    }
+    return player
+}
+
+/// The league's players by name. Throw nets: `--throw-weights` (default data/throw_policy.json) as "throw-net",
+/// `--throw-candidate` as "throw-cand", when the files exist.
+func blindPlayerRegistry() -> [(name: String, play: BlindPlayer?)] {
+    var players: [(name: String, play: BlindPlayer?)] = [
+        ("engine", nil),
+        ("engine-blind", { b, i, v in ActionLogic.decideAction(b, b.pokemon[i], v.opponent) }),
+        ("rules-blind", rulesBlindPlayer()),
+        ("-cramorant", rulesBlindPlayer(ThrowRules.Rules.all.subtracting(.cramorant))),
+        ("-farmDown", rulesBlindPlayer(ThrowRules.Rules.all.subtracting(.farmDown))),
+        ("-koRace", rulesBlindPlayer(ThrowRules.Rules.all.subtracting(.koRace))),
+        ("-finisher", rulesBlindPlayer(ThrowRules.Rules.all.subtracting(.finisher))),
+        ("-notWorth", rulesBlindPlayer(ThrowRules.Rules.all.subtracting(.notWorthWaiting))),
+        ("nuke", { b, i, _ in
+            let me = b.pokemon[i]
+            guard let best = me.chargedMoves.indices.max(by: { me.chargedMoves[$0].damage < me.chargedMoves[$1].damage }),
+                  me.chargedMoves[best].energy <= me.energy else { return nil }
+            return chargedAction(b, i, best)
+        }),
+        ("spam", { b, i, _ in
+            let me = b.pokemon[i]
+            return chargedAction(b, i, me.chargedMoves.indices.filter { me.chargedMoves[$0].energy <= me.energy }
+                .min { me.chargedMoves[$0].energy < me.chargedMoves[$1].energy })
+        }),
+    ]
+    // Throw nets: greedy ("throw-net") and conservative over the rules ("throw-net+", margin `--margin` rating).
+    let margin = Double(flagValue("--margin", default: 10))
+    for (name, path) in [("throw-net", stringFlag("--throw-weights") ?? "\(outDir)/throw_policy.json"),
+                         ("throw-cand", stringFlag("--throw-candidate"))] {
+        guard let path, let net = try? ThrowPolicyNet(contentsOf: URL(fileURLWithPath: path)) else { continue }
+        players.append((name, throwNetPlayer(net)))
+        players.append((name + "+", throwNetPlayer(net, base: rulesBlindPlayer(), margin: margin)))
+    }
+    // A chain of nets (`--throw-chain a.json,b.json`): each round conservative over the one before.
+    if let chain = stringFlag("--throw-chain"), let player = try? throwChain(chain, margin: margin) {
+        players.append(("chain", player))
+        if let keep = try? throwChain(chain, margin: margin, keepLethal: true) { players.append(("chain-keepKO", keep)) }
+    }
+    // A second chain to play against the first (`--throw-chain2`).
+    if let chain = stringFlag("--throw-chain2"), let player = try? throwChain(chain, margin: margin) {
+        players.append(("chain2", player))
+    }
+    return players
+}
+
+/// One blind 3v3 (both sides on the learned shield + switch nets): team A's rating.
+func playBlind(_ setup: BlindSetup, _ ti: Int, _ tj: Int, _ a: BlindPlayer?, _ b: BlindPlayer?, bias: Int,
+               shieldNet: ShieldPolicyNet, switchNet: SwitchPolicyNet) -> Int? {
+    guard let ta = setup.team(ti), let tb = setup.team(tj) else { return nil }
+    var battle = ThreeVThreeBattle(teamA: ta, teamB: tb, optimalShields: false, voluntarySwitching: true,
+                                   learnedShieldNet: shieldNet)
+    battle.switchDecisionHook = { switchNet.decide($0) }
+    battle.blindPlayers = [a, b]
+    battle.blindMoveGuess = setup.guess
+    battle.blindEnergyBias = bias
+    return battle.run().ratingA
+}
+
+// MARK: - --throw-gen: rollout labels for blind throw decisions
+
+/// One blind throw decision: features, legal canonical actions (hold / cheap / dear) and the labelled side's final
+/// rating after each (the rest of the game played by the base policies).
+struct ThrowSample: Encodable {
+    let g: String
+    let x: [Double]
+    let legal: [Int]
+    let v: [Int]
+    /// The base policy's own choice (canonical action).
+    let c: Int
+}
+
+// Usage: --throw-gen N [--seed S] [--sample P%] [--offmeta P%] [--base-throw net.json] [--out file]
+if CommandLine.arguments.contains("--throw-gen") {
+    let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
+    let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
+    let teamCount = flagValue("--throw-gen", default: 60)
+    let seed = UInt64(flagValue("--seed", default: 1001))
+    let sampleRate = flagValue("--sample", default: 15)
+    let setup = makeBlindSetup(teamCount: teamCount, seed: seed, offMeta: flagValue("--offmeta", default: 30))
+    let base: BlindPlayer
+    if let path = stringFlag("--base-throw") {
+        // A net over the rules with a margin (see `throwNetPlayer`): an expert-iteration round's base.
+        let margin = Double(flagValue("--base-margin", default: 20))
+        base = try throwChain(path, margin: margin)
+        print("Base throw policy: \(path) over rules-blind, margin \(Int(margin))")
+    } else {
+        base = rulesBlindPlayer()
+        print("Base throw policy: rules-blind")
+    }
+    let registry = blindPlayerRegistry()
+    func named(_ n: String) -> BlindPlayer? { registry.first { $0.name == n }?.play ?? nil }
+    // Opponents: a mix of styles, so the labels hold against more than one way of playing.
+    let opponents: [BlindPlayer] = [base, rulesBlindPlayer(), named("engine-blind")!, named("nuke")!, named("spam")!]
+    // Opponent-energy estimate error per game, around the live tracker's (+25 on recordings): `--bias-center`.
+    let center = flagValue("--bias-center", default: 25)
+    let biases = [-10, -5, 0, 5, 10].map { center + $0 }
+
+    var games: [(ti: Int, tj: Int, side: Int)] = []
+    for i in 0..<setup.trios.count {
+        for j in (i + 1)..<setup.trios.count { games.append((i, j, 0)); games.append((i, j, 1)) }
+    }
+    print("Throw labels: \(games.count) games, \(sampleRate)% of decisions, \(setup.trios.count) teams")
+
+    final class Out: @unchecked Sendable {   // guarded by `lock`
+        var samples: [ThrowSample] = []
+        var rollouts = 0
+        var nondeterministic = 0
+        let lock = NSLock()
+    }
+    let out = Out()
+    let started = Date()
+    parallelPerform(iterations: games.count) { k in
+        let (ti, tj, side) = games[k]
+        let opponent = opponents[k % opponents.count]
+        let bias = biases[(k / opponents.count) % biases.count]
+        // Plays the game with the labelled side's k-th throw decision forced (nil: none), recording each decision.
+        func run(force: (call: Int, action: ThrowObservation.Action)?,
+                 record: ((Int, [Double], [ThrowObservation.Action], ThrowObservation.Action) -> Void)?) -> Int? {
+            var call = 0
+            let labelled: BlindPlayer = { b, i, v in
+                let me = b.pokemon[i]
+                let legal = ThrowObservation.legal(me)
+                guard legal.count > 1 else { return base(b, i, v) }
+                defer { call += 1 }
+                if let force, force.call == call { return chargedAction(b, i, ThrowObservation.moveIndex(force.action, me)) }
+                let chosen = base(b, i, v)
+                if let record {
+                    let index = chosen?.type == .charged ? chosen?.value : nil
+                    let action = legal.first { ThrowObservation.moveIndex($0, me) == index } ?? .hold
+                    record(call, ThrowObservation.capture(me: me, view: v), legal, action)
+                }
+                return chosen
+            }
+            let r = side == 0
+                ? playBlind(setup, ti, tj, labelled, opponent, bias: bias, shieldNet: shieldNet, switchNet: switchNet)
+                : playBlind(setup, ti, tj, opponent, labelled, bias: bias, shieldNet: shieldNet, switchNet: switchNet)
+            return r.map { side == 0 ? $0 : 1000 - $0 }
+        }
+        var decisions: [(call: Int, x: [Double], legal: [ThrowObservation.Action], chosen: ThrowObservation.Action)] = []
+        guard let baseRating = run(force: nil, record: { decisions.append(($0, $1, $2, $3)) }) else { return }
+        var rng = SplitMix64(state: seed &+ UInt64(k) &* 0x9E37)
+        var samples: [ThrowSample] = [], rollouts = 0
+        // Replays must be deterministic for the labels to mean anything: forcing the base's own choice must give
+        // the base game back (spot-checked on every 20th game).
+        if k % 20 == 0, let d = decisions.first, run(force: (d.call, d.chosen), record: nil) != baseRating {
+            out.lock.withLock { out.nondeterministic += 1 }
+        }
+        let key = "\(trioKey(setup.trios[ti])) vs \(trioKey(setup.trios[tj]))"
+        for d in decisions where Int(rng.next(below: 100)) < sampleRate {
+            var v: [Int] = []
+            for a in d.legal {
+                if a == d.chosen { v.append(baseRating); continue }
+                rollouts += 1
+                v.append(run(force: (d.call, a), record: nil) ?? baseRating)
+            }
+            samples.append(ThrowSample(g: key, x: d.x, legal: d.legal.map(\.rawValue), v: v, c: d.chosen.rawValue))
+        }
+        out.lock.withLock { out.samples += samples; out.rollouts += rollouts }
+    }
+    let path = stringFlag("--out") ?? "\(outDir)/throw_dataset.jsonl"
+    let encoder = JSONEncoder()
+    var text = ""
+    for sample in out.samples { text += String(decoding: try encoder.encode(sample), as: UTF8.self) + "\n" }
+    try text.write(toFile: path, atomically: true, encoding: .utf8)
+    // How much is at stake per decision: best minus worst action.
+    let stakes = out.samples.map { ($0.v.max() ?? 0) - ($0.v.min() ?? 0) }
+    let real = stakes.filter { $0 >= 25 }.count
+    print(String(format: "%d decisions (%d rollouts) in %.0fs → %@; %d%% with stakes ≥ 25 rating",
+                 out.samples.count, out.rollouts, Date().timeIntervalSince(started), path,
+                 100 * real / max(stakes.count, 1)))
+    print("replay check: \(out.nondeterministic) of \(games.count / 20 + 1) spot checks differed")
+    let featurePath = "\(outDir)/throw_meta.json"
+    try JSONSerialization.data(withJSONObject: ["featureNames": ThrowObservation.featureNames]).write(to: URL(fileURLWithPath: featurePath))
+    exit(0)
+}
+
+// MARK: - --throw-rank: do learned throws change which teams come out on top?
+
+// Every pair of N teams, both ways round, once with the engine's throws on both sides and once with the learned
+// chain (`--throw-chain`) on both; each team's mean rating per mode; rank correlation and top-k overlap.
+if CommandLine.arguments.contains("--throw-rank") {
+    let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
+    let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
+    let setup = makeBlindSetup(teamCount: flagValue("--throw-rank", default: 80), seed: UInt64(flagValue("--seed", default: 4242)),
+                               offMeta: flagValue("--offmeta", default: 0))
+    // The two players compared (registry names): `--rank-a` (default engine), `--rank-b` (default chain).
+    let registry = blindPlayerRegistry()
+    func player(_ flag: String, _ def: String) -> (name: String, play: BlindPlayer?) {
+        let name = stringFlag(flag) ?? def
+        guard let p = registry.first(where: { $0.name == name }) else { print("no player \(name)"); exit(1) }
+        return p
+    }
+    let pa = player("--rank-a", "engine"), pb = player("--rank-b", "chain")
+    print("ranking under \(pa.name) vs under \(pb.name)")
+    let bias = flagValue("--bias", default: 25)
+    let n = setup.trios.count
+    func scores(_ player: BlindPlayer?) -> [Double] {
+        final class Acc: @unchecked Sendable { var sum: [Double]; var games: [Int]; let lock = NSLock()
+            init(_ n: Int) { sum = Array(repeating: 0, count: n); games = Array(repeating: 0, count: n) } }
+        let acc = Acc(n)
+        var pairs: [(Int, Int)] = []
+        for i in 0..<n { for j in 0..<n where j != i { pairs.append((i, j)) } }
+        parallelPerform(iterations: pairs.count) { k in
+            let (i, j) = pairs[k]
+            guard let r = playBlind(setup, i, j, player, player, bias: bias, shieldNet: shieldNet, switchNet: switchNet) else { return }
+            acc.lock.withLock {
+                acc.sum[i] += Double(r); acc.games[i] += 1
+                acc.sum[j] += Double(1000 - r); acc.games[j] += 1
+            }
+        }
+        return (0..<n).map { acc.sum[$0] / Double(max(acc.games[$0], 1)) }
+    }
+    let started = Date()
+    let engine = scores(pa.play)
+    let t1 = Date().timeIntervalSince(started)
+    let net = scores(pb.play)
+    let t2 = Date().timeIntervalSince(started) - t1
+    func ranks(_ x: [Double]) -> [Double] {
+        var r = [Double](repeating: 0, count: x.count)
+        for (rank, i) in x.indices.sorted(by: { x[$0] > x[$1] }).enumerated() { r[i] = Double(rank) }
+        return r
+    }
+    let re = ranks(engine), rn = ranks(net)
+    let d2 = zip(re, rn).map { ($0 - $1) * ($0 - $1) }.reduce(0, +)
+    let spearman = 1 - 6 * d2 / Double(n * (n * n - 1))
+    for k in [5, 10, 20] where k < n {
+        let topE = Set(engine.indices.sorted { engine[$0] > engine[$1] }.prefix(k))
+        let topN = Set(net.indices.sorted { net[$0] > net[$1] }.prefix(k))
+        print("top \(k) overlap: \(topE.intersection(topN).count)/\(k)")
+    }
+    print(String(format: "%d teams: Spearman %.3f · time engine %.1fs, learned %.1fs (×%.2f)", n, spearman, t1, t2, t2 / max(t1, 0.001)))
+    let biggest = engine.indices.sorted { abs(re[$0] - rn[$0]) > abs(re[$1] - rn[$1]) }.prefix(6)
+    for i in biggest {
+        print(String(format: "  %@: rank %d → %d (rating %.0f → %.0f)", trioKey(setup.trios[i]), Int(re[i]) + 1, Int(rn[i]) + 1, engine[i], net[i]))
+    }
+    exit(0)
+}
+
+// MARK: - --blind-league: players that only see what the screen shows
+
+// Every player plays with the same learned shield + switch nets; they differ in how they throw. "engine" is the
+// classic all-seeing battle AI; the others see the opponent as believed (`ThreeVThreeBattle.blindPlayers`): its
+// thrown charged moves plus the meta's moveset for the rest, its energy off by `--bias`. Round robin over random
+// teams, both seats. Prints each pairing's win rate and mean rating, and each player's average.
+if CommandLine.arguments.contains("--blind-league") {
+    let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
+    let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
+    let teamCount = flagValue("--blind-league", default: 30)
+    let seed = UInt64(flagValue("--seed", default: 777))
+    let bias = flagValue("--bias", default: 0)
+    let offMeta = flagValue("--offmeta", default: 0)   // % of team members with a non-meta charged move
+    let setup = makeBlindSetup(teamCount: teamCount, seed: seed, offMeta: offMeta)
+    let trios = setup.trios
+    let players = blindPlayerRegistry()
+    let only = stringFlag("--players").map { Set($0.split(separator: ",").map(String.init)) }
+    let active = players.indices.filter { only?.contains(players[$0].name) ?? true }
+
+    var pairs: [(Int, Int)] = []
+    for i in 0..<trios.count { for j in (i + 1)..<trios.count { pairs.append((i, j)) } }
+    print("Blind league: \(active.map { players[$0].name }.joined(separator: ", ")) · \(trios.count) teams, \(pairs.count) pairings × 2 seats · energy bias \(bias) · off-meta \(offMeta)%")
+
+    // Rating for player p (seat A) vs q (seat B) on teams (ti, tj).
+    func play(_ ti: Int, _ tj: Int, _ p: Int, _ q: Int) -> Int? {
+        playBlind(setup, ti, tj, players[p].play, players[q].play, bias: bias, shieldNet: shieldNet, switchNet: switchNet)
+    }
+
+    final class Tally: @unchecked Sendable {   // guarded by `lock`
+        var wins: [[Double]], rating: [[Double]], games: [[Int]]
+        let lock = NSLock()
+        init(_ n: Int) {
+            wins = Array(repeating: Array(repeating: 0, count: n), count: n)
+            rating = wins; games = Array(repeating: Array(repeating: 0, count: n), count: n)
+        }
+    }
+    let n = players.count, tally = Tally(n)
+    var matchups: [(Int, Int)] = []
+    for x in active.indices { for y in active.indices where y > x { matchups.append((active[x], active[y])) } }
+    let started = Date()
+    for (p, q) in matchups {
+        parallelPerform(iterations: pairs.count) { k in
+            let (ti, tj) = pairs[k]
+            // Both seats, and both team assignments: p plays each team once from each side.
+            for (x, y, ta, tb) in [(p, q, ti, tj), (q, p, ti, tj), (p, q, tj, ti), (q, p, tj, ti)] {
+                guard let r = play(ta, tb, x, y) else { continue }
+                let rp = x == p ? r : 1000 - r
+                tally.lock.withLock {
+                    tally.games[p][q] += 1
+                    tally.rating[p][q] += Double(rp)
+                    tally.wins[p][q] += rp > 500 ? 1 : (rp == 500 ? 0.5 : 0)
+                }
+            }
+        }
+        let g = Double(max(tally.games[p][q], 1))
+        print(String(format: "  %-13@ vs %-13@  win %5.1f%%  rating %6.1f  (%d games)",
+                      players[p].name, players[q].name, 100 * tally.wins[p][q] / g, tally.rating[p][q] / g, tally.games[p][q]))
+    }
+    print("\nAverage over its pairings (win rate, rating):")
+    var rows: [(String, Double, Double)] = []
+    for p in active {
+        var w = 0.0, r = 0.0, g = 0.0
+        for q in active where q != p {
+            let (a, b) = p < q ? (p, q) : (q, p)
+            let games = Double(tally.games[a][b]); guard games > 0 else { continue }
+            let wr = tally.wins[a][b] / games, rr = tally.rating[a][b] / games
+            w += p < q ? wr : 1 - wr; r += p < q ? rr : 1000 - rr; g += 1
+        }
+        rows.append((players[p].name, 100 * w / max(g, 1), r / max(g, 1)))
+    }
+    for row in rows.sorted(by: { $0.1 > $1.1 }) { print(String(format: "  %-13@ %5.1f%%  %6.1f", row.0, row.1, row.2)) }
+    print(String(format: "(%.0fs)", Date().timeIntervalSince(started)))
+    exit(0)
+}
+
 // MARK: - --lead-eval: is choosing your lead by expected value worth it?
 
 // Leads are picked blind in GBL (no revealed info), so a team's best lead is
@@ -780,7 +1345,7 @@ if CommandLine.arguments.contains("--lead-eval") {
     for iteration in 0..<2 {
         nonisolated(unsafe) var newBest = bestLead
         let current = bestLead
-        DispatchQueue.concurrentPerform(iterations: trios.count) { t in
+        parallelPerform(iterations: trios.count) { t in
             var rng = SplitMix64(state: seed ^ UInt64(t) &* 0x9E37_79B9)
             var sums = [0.0, 0.0, 0.0]
             var counted = 0
@@ -855,7 +1420,7 @@ if CommandLine.arguments.contains("--faint-diag") {
     }
     let acc = Acc()
     let lock = NSLock()
-    DispatchQueue.concurrentPerform(iterations: n) { i in
+    parallelPerform(iterations: n) { i in
         let local = Acc()
         for j in 0..<n where j != i {
             for side in 0...1 {
@@ -968,7 +1533,7 @@ if CommandLine.arguments.contains("--skill-gap") {
         nonisolated(unsafe) var rates = [Double](repeating: 0, count: n)
         nonisolated(unsafe) var diffs = 0
         nonisolated(unsafe) let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: cores * 4) { c in
+        parallelPerform(iterations: cores * 4) { c in
             var team = c
             while team < n {
                 var total = 0.0, games = 0.0
@@ -1058,7 +1623,7 @@ if CommandLine.arguments.contains("--switch-diag") {
         nonisolated(unsafe) var total = 0.0
         nonisolated(unsafe) var games = 0.0
         nonisolated(unsafe) let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: n) { i in
+        parallelPerform(iterations: n) { i in
             var t = 0.0, g = 0.0
             for j in 0..<n where j != i {
                 for xSide in 0...1 {
@@ -1141,7 +1706,7 @@ if CommandLine.arguments.contains("--skill-noise") {
     for (k, eps) in epsilons.enumerated() {
         nonisolated(unsafe) var rates = [Double](repeating: 0, count: n)
         nonisolated(unsafe) let lock = NSLock()
-        DispatchQueue.concurrentPerform(iterations: cores * 4) { c in
+        parallelPerform(iterations: cores * 4) { c in
             var team = c
             while team < n {
                 var total = 0.0, games = 0.0
@@ -1213,7 +1778,6 @@ if CommandLine.arguments.contains("--skill-noise") {
 // Faint replacements are split out too (net pick vs the built-in best-matchup).
 if CommandLine.arguments.contains("--switch-kinds") {
     ThreeVThreeBattle.ratesCarriedState = CommandLine.arguments.contains("--carried")
-    ThreeVThreeBattle.switchTempoFastMoves = flagValue("--tempo", default: 3)
     let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
     let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
     let trios = buildTrios(count: flagValue("--switch-kinds", default: 120), seed: UInt64(flagValue("--seed", default: 424242)))
@@ -1254,7 +1818,7 @@ if CommandLine.arguments.contains("--switch-kinds") {
             nonisolated(unsafe) var total = 0.0
             nonisolated(unsafe) var games = 0.0
             nonisolated(unsafe) let lock = NSLock()
-            DispatchQueue.concurrentPerform(iterations: n) { i in
+            parallelPerform(iterations: n) { i in
                 var t = 0.0, g = 0.0
                 for j in 0..<n where j != i {
                     for side in 0...1 {
@@ -1300,7 +1864,7 @@ if CommandLine.arguments.contains("--teamrank") {
         let cores = ProcessInfo.processInfo.activeProcessorCount
         let chunks = cores * 4
         nonisolated(unsafe) var results = [[(Int, Int, Double)]](repeating: [], count: chunks)
-        DispatchQueue.concurrentPerform(iterations: chunks) { c in
+        parallelPerform(iterations: chunks) { c in
             var local: [(Int, Int, Double)] = []
             var k = c
             while k < pairs.count {
@@ -1393,6 +1957,11 @@ if CommandLine.arguments.contains("--teamrank") {
     for (k, i) in (0..<n).sorted(by: { rateA[$0] > rateA[$1] }).prefix(5).enumerated() {
         print(String(format: "  %2d. %.3f  %@", k + 1, rateA[i], trioKey(trios[i])))
     }
+    // TEAMRANK_DUMP=path: every team's raw round-robin win rate under AI play, for comparing runs.
+    if let path = ProcessInfo.processInfo.environment["TEAMRANK_DUMP"] {
+        try (0..<n).map { String(format: "%.4f\t%@", rateA[$0], trioKey(trios[$0])) }.joined(separator: "\n")
+            .write(toFile: path, atomically: true, encoding: .utf8)
+    }
     exit(0)
 }
 
@@ -1479,7 +2048,7 @@ if CommandLine.arguments.contains("--selfplay-batch") {
     nonisolated(unsafe) var chunkOut = [[Transition]](repeating: [], count: chunks)
 
     let t0 = ContinuousClock.now
-    DispatchQueue.concurrentPerform(iterations: chunks) { c in
+    parallelPerform(iterations: chunks) { c in
         var local: [Transition] = []
         var rng = SplitMix64(state: seed &* 0x9E37_79B9_7F4A_7C15 &+ UInt64(c))
         var g = c
@@ -1554,7 +2123,7 @@ let chunkCount = cores * 4
 nonisolated(unsafe) var chunkSamples = [[Sample]](repeating: [], count: chunkCount)
 
 let start = ContinuousClock.now
-DispatchQueue.concurrentPerform(iterations: chunkCount) { c in
+parallelPerform(iterations: chunkCount) { c in
     var local: [Sample] = []
     var k = c
     while k < pairs.count {

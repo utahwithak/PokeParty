@@ -18,6 +18,9 @@ nonisolated struct ShieldReadingFilter: Sendable {
 
     /// How long a lower reading must hold before it's believed.
     static let dropHold: TimeInterval = 1.5
+    /// …when a "BLOCKED!" label has just been on screen: independent proof a shield was used, so
+    /// the header isn't merely dimmed.
+    static let confirmedDropHold: TimeInterval = 0.3
     /// …when both sides appear to drop at once.
     static let simultaneousDropHold: TimeInterval = 4
     /// How long a first reading, or a rise at the start of a battle, must hold.
@@ -34,7 +37,7 @@ nonisolated struct ShieldReadingFilter: Sendable {
 
     /// Feeds one frame's header reading (nil when the header wasn't readable)
     /// and returns the counts to trust: yours, theirs.
-    mutating func update(_ reading: BattleHeaderReading?, now: TimeInterval) -> (mine: Int?, theirs: Int?) {
+    mutating func update(_ reading: BattleHeaderReading?, now: TimeInterval, blockedRecently: Bool = false) -> (mine: Int?, theirs: Int?) {
         guard let reading else { return (trusted[0], trusted[1]) }
         let values = [reading.myShields, reading.opponentShields]
         let fresh = reading.myAlive == 3 && reading.opponentAlive == 3
@@ -58,7 +61,7 @@ nonisolated struct ShieldReadingFilter: Sendable {
             guard let candidate = pending[side] else { continue }
             let hold: TimeInterval
             if let current = trusted[side], candidate.value < current {
-                hold = simultaneous ? Self.simultaneousDropHold : Self.dropHold
+                hold = simultaneous ? Self.simultaneousDropHold : (blockedRecently ? Self.confirmedDropHold : Self.dropHold)
             } else {
                 hold = Self.settleHold
             }

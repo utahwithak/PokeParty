@@ -101,11 +101,15 @@ nonisolated enum BattleHeaderReader {
         func shields(_ colors: [IconColor]) -> Int {
             colors.filter { $0.distance(to: shieldColor) <= shieldTolerance }.count
         }
+        let myAlive = mine.filter { $0 == .alive }.count, opponentAlive = theirs.filter { $0 == .alive }.count
+        // A battle ends the moment one side runs out, so both sides fully fainted isn't a
+        // battle: it's a dark menu or the dimmed result screen.
+        guard myAlive > 0 || opponentAlive > 0 else { return nil }
         return BattleHeaderReading(
             myShields: shields(samples.myShields),
             opponentShields: shields(samples.opponentShields),
-            myAlive: mine.filter { $0 == .alive }.count,
-            opponentAlive: theirs.filter { $0 == .alive }.count)
+            myAlive: myAlive,
+            opponentAlive: opponentAlive)
     }
 
     /// How far (as a fraction of the frame's height) the header sits from where
@@ -151,8 +155,9 @@ nonisolated enum BattleHeaderReader {
 // MARK: - Effectiveness flash
 
 /// "SUPER EFFECTIVE!" / "NOT VERY EFFECTIVE…" — the floating label that appears
-/// above your active Pokémon's HP bar when an opposing fast move hits it.
-/// Neutral hits show nothing.
+/// above the HP bar of whichever Pokémon a hit landed on. Neutral hits show nothing.
+/// (The same words sit permanently under a charged-move button, saying how that
+/// move does against the opponent — that's a `MoveEffect`, not a hit.)
 nonisolated enum EffectivenessFlash: String, Codable, Equatable, Sendable {
     case superEffective
     case notVeryEffective
@@ -166,6 +171,204 @@ nonisolated enum EffectivenessFlash: String, Codable, Equatable, Sendable {
             if letters.contains("SUPEREFF") || letters.contains("SUPEREFFECTIVE") { return .superEffective }
         }
         return nil
+    }
+}
+
+/// The effectiveness label under one of your charged-move buttons ("FLAMETHROWER" /
+/// "SUPER EFFECTIVE"): how that move fares against the opponent's active Pokémon.
+/// It stays up for as long as it applies, so it says nothing about a hit.
+nonisolated struct MoveEffect: Codable, Equatable, Sendable {
+    var effect: EffectivenessFlash
+    /// How far across the screen the label was (0 left … 1 right); it sits under its button.
+    var x: Double
+
+    /// Which button: 0 for the left one, 1 for the right.
+    var slot: Int { x < 0.5 ? 0 : 1 }
+}
+
+/// A charged move's name under its button ("ROCK SLIDE"). Seen whenever the buttons are showing,
+/// ready or not, so it says which move is on which button.
+nonisolated struct MoveLabel: Codable, Equatable, Sendable {
+    var name: String
+    /// How far across the screen the label was (0 left … 1 right).
+    var x: Double
+
+    /// Which button: 0 for the left one (or the only one, centred, for a Pokémon with one
+    /// charged move), 1 for the right.
+    var slot: Int { x > 0.6 ? 1 : 0 }
+
+    /// Where its button's centre is across the screen: buttons sit at fixed spots
+    /// (0.31 / 0.69, or 0.5 alone), so the label's OCR jitter is snapped away.
+    var buttonX: Double { x < 0.4 ? 0.31 : (x > 0.6 ? 0.69 : 0.5) }
+
+    /// Whether an OCR line in the button band looks like a move name: names are in capitals
+    /// (the forced-switch prompt's Pokémon names and question aren't), and a garbled
+    /// "SUPER EFFECTIVE" that the effect parser missed, "NOT NOW" or a menu's "CANCEL" isn't one.
+    static func isMoveName(_ text: String) -> Bool {
+        let letters = text.filter(\.isLetter)
+        guard letters.count >= 4 else { return false }
+        let upper = letters.filter(\.isUppercase).count
+        let key = letters.uppercased()
+        // Menu buttons in capitals share the band on the screens around a battle.
+        return Double(upper) / Double(letters.count) >= 0.7 && !key.contains("EFFECTIVE")
+            && !["NOTNOW", "CANCEL", "DONE"].contains(key)
+    }
+}
+
+// MARK: - Battle start
+
+/// The countdown that opens a battle: big "3", "2", "1" and then "GO".
+nonisolated enum BattleStartText {
+    /// Whether the closing "GO" is on screen — a large word in the middle of the
+    /// screen. (The digits before it are single glyphs Vision doesn't return.)
+    static func isGo(_ lines: [ScreenLine]) -> Bool {
+        lines.contains { $0.text.uppercased().filter(\.isLetter) == "GO" && (0.35...0.65).contains($0.y) }
+    }
+}
+
+// MARK: - Forced switch prompt
+
+/// One choice in the "Switch in a new Pokémon?" prompt.
+nonisolated struct SwitchOption: Codable, Equatable, Sendable {
+    /// The name the game shows (a nickname, if it has one) — the same text as the header's.
+    var name: String
+    var cp: Int?
+    /// How far across the screen the option was (0 left … 1 right): where to tap.
+    var x: Double
+}
+
+/// The prompt that comes up after a faint: pick the next Pokémon before the countdown ends.
+nonisolated struct SwitchPrompt: Codable, Equatable, Sendable {
+    var options: [SwitchOption]
+    /// The countdown shown in the circle at the top, when it could be read.
+    var secondsLeft: Int?
+}
+
+nonisolated enum SwitchPromptText {
+    /// Where the options sit: portraits, then CP, then the name, in the bottom quarter of the screen.
+    static func parse(_ lines: [ScreenLine]) -> SwitchPrompt? {
+        guard lines.contains(where: { $0.text.uppercased().filter(\.isLetter).contains("SWITCHINANEW") }) else { return nil }
+        var cps: [(x: Double, cp: Int)] = []
+        var names: [(x: Double, name: String)] = []
+        // The panel slides up from the bottom edge, so early frames have its text at y ≈ 0.98.
+        for line in lines where line.y > 0.70 && line.y <= 1.0 {
+            let letters = line.text.filter(\.isLetter).uppercased(), digits = line.text.filter(\.isNumber)
+            if letters.contains("SWITCH") || letters.contains("POK") { continue }
+            if (3...4).contains(digits.count), letters.count <= 3 || letters.hasPrefix("CP"), let cp = Int(digits) {
+                cps.append((line.x ?? 0.5, cp))
+            } else if letters.count >= 3 {
+                names.append((line.x ?? 0.5, line.text.trimmingCharacters(in: .whitespaces)))
+            }
+        }
+        let options = names.sorted { $0.x < $1.x }.map { name in
+            SwitchOption(name: name.name, cp: cps.min { abs($0.x - name.x) < abs($1.x - name.x) }?.cp, x: name.x)
+        }
+        // The countdown: a one- or two-digit number in the circle between the header panels.
+        let seconds = lines.first {
+            $0.y > 0.05 && $0.y < 0.18 && ($0.x ?? 0.5) > 0.35 && ($0.x ?? 0.5) < 0.65
+                && $0.text.count <= 2 && Int($0.text) != nil
+        }.flatMap { Int($0.text) }
+        return SwitchPrompt(options: options, secondsLeft: seconds)
+    }
+}
+
+// MARK: - Shield prompt
+
+/// What the game shows while the opponent throws a charged move at you.
+nonisolated enum ShieldPrompt: String, Codable, Equatable, Sendable {
+    /// The "Attack incoming!" banner at the top, about 1.5 s before you're asked.
+    case incoming
+    /// "Attack incoming! Use a Protect Shield?" with the shield icon and "NOT NOW": decide now.
+    case offer
+    /// "No Protect Shields remaining!": the move will land.
+    case noneLeft
+}
+
+nonisolated enum ShieldPromptText {
+    /// Where to tap to shield: the lilac shield icon's centre (fractions of the screen).
+    static let shieldButton = (x: 0.50, y: 0.82)
+    /// "NOT NOW", under the icon.
+    static let notNowButton = (x: 0.50, y: 0.949)
+
+    static func parse(_ lines: [ScreenLine]) -> ShieldPrompt? {
+        var found: ShieldPrompt?
+        for line in lines {
+            let letters = line.text.uppercased().filter(\.isLetter)
+            if letters.contains("REMAINING"), letters.contains("SHIELD") { return .noneLeft }
+            // OCR often clips the start ("incoming! Use a Protect Shield?"); "NOT NOW" is only on this panel.
+            if (letters.contains("PROTECTSHIELD") && line.y > 0.6) || (letters == "NOTNOW" && line.y > 0.9) {
+                found = .offer
+            } else if found == nil, letters.contains("INCOMING") || letters.contains("TACKINC"), line.y < 0.4 {
+                found = .incoming
+            }
+        }
+        return found
+    }
+}
+
+// MARK: - Party select
+
+/// One Pokémon on the party-select card.
+nonisolated struct PartyMember: Codable, Equatable, Sendable {
+    /// The name the game shows (a nickname, if it has one; digits in it are real, "Reshiram16").
+    var name: String
+    var cp: Int?
+    /// How far across the screen the name was (0 left … 1 right).
+    var x: Double
+}
+
+/// The "CHOOSE YOUR PARTY" screen before a battle: the party shown, left to right. That order is
+/// the party order the battle's switch cards and forced-switch prompt use; the leftmost leads.
+nonisolated struct PartyScreen: Codable, Equatable, Sendable {
+    /// The party's title ("New Party", "Lucky"); swiping the carousel shows another party.
+    var title: String?
+    /// The names read, left to right — sometimes fewer than three when OCR misses one.
+    var members: [PartyMember]
+    /// Where "USE THIS PARTY" was read (fractions of the screen), when it was — the button that starts the battle.
+    var useButtonX: Double?
+    var useButtonY: Double?
+}
+
+nonisolated enum PartySelectText {
+    /// Where the three names sit, roughly (fractions of the screen's width); the carousel moves them a little.
+    static let slotX = [0.23, 0.50, 0.76]
+
+    static func parse(_ lines: [ScreenLine]) -> PartyScreen? {
+        let keys = lines.map { $0.text.uppercased().filter(\.isLetter) }
+        // "CHOOSE YOUR PARTY" sometimes reads as "CHOOSE 4497 PARTY"; the button is the other anchor.
+        guard keys.contains(where: { $0.contains("USETHISPARTY") || ($0.hasPrefix("CHOOSE") && $0.hasSuffix("PARTY")) })
+        else { return nil }
+        var cps: [(x: Double, y: Double, cp: Int)] = []
+        var members: [PartyMember] = []
+        for line in lines {
+            let letters = line.text.filter(\.isLetter).uppercased(), digits = line.text.filter(\.isNumber)
+            let x = line.x ?? 0.5
+            if letters.hasPrefix("CP"), (3...4).contains(digits.count), let cp = Int(digits) {
+                cps.append((x, line.y, cp))
+            } else if (0.76...0.84).contains(line.y), (0.1...0.9).contains(x), letters.count >= 2,
+                      !letters.contains("PARTY") {
+                members.append(PartyMember(name: line.text.trimmingCharacters(in: .whitespaces), x: x))
+            }
+        }
+        // The CP sits above its portrait, about 0.11 above the name.
+        for index in members.indices {
+            let member = members[index]
+            members[index].cp = cps.filter { member.x - 0.08 < $0.x && $0.x < member.x + 0.08 && $0.y < 0.79 }
+                .min { abs($0.x - member.x) < abs($1.x - member.x) }?.cp
+        }
+        let title = lines.first { (0.57...0.62).contains($0.y) && !$0.text.uppercased().contains("TAP TO") }?.text
+        let use = lines.first { $0.text.uppercased().filter(\.isLetter).contains("USETHISPARTY") }
+        return PartyScreen(title: title, members: members.sorted { $0.x < $1.x }, useButtonX: use.map { $0.x ?? 0.5 }, useButtonY: use?.y)
+    }
+
+    /// Which party slot (0, 1, 2) each name is in: by order when all three were read, else by position.
+    static func slots(_ screen: PartyScreen) -> [(slot: Int, member: PartyMember)] {
+        if screen.members.count == 3 { return screen.members.enumerated().map { ($0.offset, $0.element) } }
+        return screen.members.compactMap { member in
+            guard let slot = slotX.indices.min(by: { abs(slotX[$0] - member.x) < abs(slotX[$1] - member.x) }),
+                  abs(slotX[slot] - member.x) < 0.07 else { return nil }
+            return (slot, member)
+        }
     }
 }
 
@@ -211,6 +414,7 @@ nonisolated enum FaintedMessage {
     static func editDistance(_ a: String, _ b: String) -> Int {
         let a = Array(a), b = Array(b)
         guard !a.isEmpty else { return b.count }
+        guard !b.isEmpty else { return a.count }
         var previous = Array(0...b.count)
         for i in 1...a.count {
             var current = [i] + Array(repeating: 0, count: b.count)
@@ -247,10 +451,23 @@ nonisolated enum BattleResultText {
 
 /// What one OCR pass over the battle screen found.
 nonisolated struct BattleText: Equatable, Sendable {
+    /// A hit's effectiveness label. Labels in the move-button band don't count.
     var flash: EffectivenessFlash?
-    /// How far down the screen the effectiveness label was (0 top … 1 bottom).
+    /// How far down the screen the hit label was (0 top … 1 bottom).
     /// It floats over the Pokémon that was hit: upper half is the opponent.
     var flashY: Double?
+    /// Labels under your charged-move buttons, left to right.
+    var moveEffects: [MoveEffect]
+    /// The charged moves' names under the buttons, left to right.
+    var moveNames: [MoveLabel]
+    /// The countdown's "GO" is showing.
+    var go: Bool
+    /// The "Switch in a new Pokémon?" prompt, when it's up.
+    var switchPrompt: SwitchPrompt?
+    /// The party-select screen, when it's up.
+    var partyScreen: PartyScreen?
+    /// The shield prompt, while the opponent's charged move is coming.
+    var shieldPrompt: ShieldPrompt?
     /// Names from any "<name> fainted" messages.
     var fainted: [String]
     /// "YOU WIN!" / "Good Effort" on the result screen.
@@ -271,6 +488,9 @@ nonisolated final class BattleTextReader {
     /// Text shorter than this fraction of the frame's height isn't a label or
     /// banner. Scenery texture reads as tiny "text".
     static let minimumTextHeight: Float = 0.012
+    /// Text this far down the screen (fraction of its height) is on a charged-move
+    /// button; the move names sit at about 0.95 and their effectiveness labels at 0.97.
+    static let moveButtonTop = 0.88
 
     private let request: VNRecognizeTextRequest = {
         let request = VNRecognizeTextRequest()
@@ -288,17 +508,34 @@ nonisolated final class BattleTextReader {
             guard (try? handler.perform([request])) != nil else { return }
             for observation in request.results ?? [] {
                 guard let candidate = observation.topCandidates(1).first,
-                      candidate.confidence >= Self.minimumConfidence,
-                      !lines.contains(where: { $0.text == candidate.string }) else { continue }
+                      candidate.confidence >= Self.minimumConfidence else { continue }
                 // Vision's origin is the bottom-left; the screen reads from the top.
-                lines.append(ScreenLine(text: candidate.string, y: 1 - observation.boundingBox.midY))
+                let y = 1 - observation.boundingBox.midY, x = observation.boundingBox.midX
+                // The same text twice is one line, unless it's in two places (both buttons can say "SUPER EFFECTIVE").
+                guard !lines.contains(where: {
+                    $0.text == candidate.string && abs($0.y - y) < 0.03 && abs(($0.x ?? 0) - x) < 0.05
+                }) else { continue }
+                lines.append(ScreenLine(text: candidate.string, y: y, x: x))
             }
         }
         lines.sort { $0.y < $1.y }
         let text = lines.map(\.text)
+        let aboveButtons = lines.filter { $0.y < Self.moveButtonTop }
+        let moveEffects = lines.filter { $0.y >= Self.moveButtonTop }.compactMap { line in
+            EffectivenessFlash.parse([line.text]).map { MoveEffect(effect: $0, x: line.x ?? 0.5) }
+        }.sorted { $0.x < $1.x }
         return BattleText(
-            flash: EffectivenessFlash.parse(text),
-            flashY: lines.first { EffectivenessFlash.parse([$0.text]) != nil }?.y,
+            flash: EffectivenessFlash.parse(aboveButtons.map(\.text)),
+            flashY: aboveButtons.first { EffectivenessFlash.parse([$0.text]) != nil }?.y,
+            moveEffects: moveEffects,
+            moveNames: lines.filter {
+                // Other text shares the band ("NOT NOW", the forced prompt's names): see `isMoveName`.
+                $0.y >= 0.92 && $0.y <= 0.985 && EffectivenessFlash.parse([$0.text]) == nil && MoveLabel.isMoveName($0.text)
+            }.map { MoveLabel(name: $0.text, x: $0.x ?? 0.5) }.sorted { $0.x < $1.x },
+            go: BattleStartText.isGo(lines),
+            switchPrompt: SwitchPromptText.parse(lines),
+            partyScreen: PartySelectText.parse(lines),
+            shieldPrompt: ShieldPromptText.parse(lines),
             fainted: FaintedMessage.names(from: text),
             result: BattleResultText.parse(text),
             screenLines: lines)

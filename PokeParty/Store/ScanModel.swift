@@ -94,6 +94,16 @@ final class ScanModel {
 
     func clearHistory() { history.removeAll() }
 
+    /// Forgets the current and pending readings, so the next frames are read
+    /// as a new Pokémon. Lets one model scan Pokémon after Pokémon without
+    /// rebuilding its name table each time (the Auto Trader's appraisals).
+    func resetReading() {
+        liveStatus = .idle
+        pendingReading = nil
+        pendingStreak = 0
+        missStreak = 0
+    }
+
     #if os(macOS)
     var isScanning: Bool { liveTask != nil }
     #endif
@@ -197,6 +207,8 @@ final class ScanModel {
     func stopScanning() {
         liveTask?.cancel()
         liveTask = nil
+        // Keep a found reading on screen, but drop the "scanning" spinner state.
+        if case .scanning = liveStatus { liveStatus = .idle }
     }
 
     /// Consumes frames from `ScreenScanner`'s stream until cancelled or a
@@ -344,13 +356,16 @@ final class ScanModel {
         let level = determinedLevel(store: store)
         let cpm = level.flatMap { IVCalculator.cpm(forLevel: $0) }
         var best: RankHit?
-        for pokemon in store.family(for: sid, excludingPreEvolutions: true) {
+        // Megas keep the owned Pokémon's IVs, so a rank-29 Mega Sableye in
+        // Great League counts as a Great League hit for the Sableye scanned.
+        for pokemon in store.familyIncludingMegas(for: sid, excludingPreEvolutions: true) {
             // The optimal-build rank below assumes the Pokémon could be
             // leveled down to whatever fits a league's cap — but a scan
             // reports an actual, fixed CP. Skip leagues the Pokémon is
             // really over cap for right now, mirroring the eligibility
-            // check IVLeagueGridView uses for its red-X cells.
-            let nowCP = cpm.map {
+            // check IVLeagueGridView uses for its red-X cells. Megas are
+            // exempt: they're scaled down to fit the league's cap.
+            let nowCP = pokemon.isMegaEvolution ? nil : cpm.map {
                 IVCalculator.cp(
                     baseAtk: pokemon.baseStats.atk, baseDef: pokemon.baseStats.def, baseHp: pokemon.baseStats.hp,
                     ivs: ivs, cpm: $0)

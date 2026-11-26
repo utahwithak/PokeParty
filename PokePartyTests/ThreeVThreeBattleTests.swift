@@ -184,6 +184,67 @@ private func team(_ prefix: String, atk: Double, def: Double, hp: Int) -> [Battl
         #expect(Array(log.result.entrancesB.prefix(2)) == [0, 2])
     }
 
+    @Test func carriedFastMoveResumesAsIfNeverStopped() {
+        // A 4-turn and a 3-turn fast move, so their cycles are out of step. A battle stopped mid-move and
+        // continued with the move under way carried over (and each side's cooldown) must play out exactly like
+        // one that never stopped — the move lands once, on time, with its energy.
+        func slow(_ id: String, type: String, turns: Int, gain: Int) -> BattlePokemon {
+            let fast = BattleMove(from: Move(moveId: "fast_" + id, name: id, type: type, power: 12, energy: 0,
+                                             energyGain: gain, cooldown: 500 * turns, turns: turns,
+                                             buffs: nil, buffTarget: nil, buffApplyChance: nil))
+            return BattlePokemon(speciesId: id, speciesName: id, types: [type], shadow: false,
+                                 stats: .init(atk: 120, def: 130, hp: 400), fastMove: fast,
+                                 chargedMoves: [makeMove("cm_" + id, type: type, power: 60, energy: 80, gain: 0)])
+        }
+        let a = slow("A", type: "electric", turns: 4, gain: 16), b = slow("B", type: "normal", turns: 3, gain: 10)
+
+        let whole = Battle(a, b)
+        whole.interruptCheck = { $0.time >= 9_000 }
+        whole.simulate()
+
+        let first = Battle(a, b)
+        first.interruptCheck = { $0.time >= 3_500 }
+        first.simulate()
+        let pending = [first.pendingFastMove(0), first.pendingFastMove(1)]
+        #expect(pending.contains { $0 != nil })   // stopped with a move under way
+        var a2 = a, b2 = b
+        a2.startHp = first.pokemon[0].hp; a2.startEnergy = first.pokemon[0].energy
+        b2.startHp = first.pokemon[1].hp; b2.startEnergy = first.pokemon[1].energy
+        let rest = Battle(a2, b2, startTime: first.time)
+        rest.carriedFastMove = pending.map { $0?.elapsedTurns }
+        rest.startCooldown = pending.map { $0?.cooldown ?? 0 }
+        rest.interruptCheck = { $0.time >= 9_000 }
+        rest.simulate()
+
+        #expect(rest.pokemon[0].hp == whole.pokemon[0].hp && rest.pokemon[1].hp == whole.pokemon[1].hp)
+        #expect(rest.pokemon[0].energy == whole.pokemon[0].energy && rest.pokemon[1].energy == whole.pokemon[1].energy)
+    }
+
+    @Test func startCooldownCostsATurn() {
+        // A side starting 1000 ms behind (a quick swap) acts on the second turn, not the first.
+        let a = makePoke("A", type: "water", atk: 120, def: 130, hp: 180)
+        let b = makePoke("B", type: "normal", atk: 120, def: 130, hp: 180)
+        let battle = Battle(a, b)
+        battle.startCooldown = [1000, 0]
+        battle.interruptCheck = { $0.turns > 1 }   // stop after the first turn
+        battle.simulate()
+        #expect(battle.pokemon[0].energy == 0)    // A lost the turn
+        #expect(battle.pokemon[1].energy == 4)    // B's 1-turn move landed
+    }
+
+    @Test func quickSwapAtTheStartCostsOneTurn() {
+        // The safe swap at turn 0 (Grass lead out for Water) is a quick swap: the Water loses one turn.
+        let teamA = [makePoke("A-grass", type: "grass", atk: 120, def: 110, hp: 150),
+                     makePoke("A-normal", type: "normal", atk: 130, def: 110, hp: 150),
+                     makePoke("A-water", type: "water", atk: 145, def: 115, hp: 160)]
+        let teamB = [makePoke("B-fire", type: "fire", atk: 150, def: 115, hp: 160),
+                     makePoke("B-rock", type: "rock", atk: 130, def: 110, hp: 150),
+                     makePoke("B-ice", type: "ice", atk: 130, def: 110, hp: 150)]
+        let log = ThreeVThreeBattle(teamA: teamA, teamB: teamB, voluntarySwitching: true).runRecorded()
+        #expect(log.segments.first?.voluntarySwitchSide == 0)
+        #expect(log.segments.first?.switchLostTurns == ThreeVThreeBattle.quickSwapTurns)
+    }
+
     @Test func interruptCheckStopsBattleMidFight() {
         // Two bulky, evenly matched mons: the battle runs long, so an interrupt at
         // 10s should stop it with both alive.

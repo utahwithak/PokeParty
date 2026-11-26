@@ -38,6 +38,11 @@ nonisolated enum BattleCoach {
         /// `myTeam` / `opponentRevealed`. Unlisted Pokémon are at full HP.
         var myHP: [Int: Double] = [:]
         var opponentHP: [Int: Double] = [:]
+        /// Energy banked (0…100) for Pokémon whose energy is known, by index into `myTeam` /
+        /// `opponentRevealed` — benched ones keep theirs, so a switch-in may come in charged.
+        /// Unlisted Pokémon have none.
+        var myEnergy: [Int: Int] = [:]
+        var opponentEnergy: [Int: Int] = [:]
 
         /// A stable hash of the situation (FNV-1a), used to seed the opponent-team
         /// sampling. The same situation then always draws the same teams, so the
@@ -61,6 +66,11 @@ nonisolated enum BattleCoach {
             for value in [myActive, myShields, opponentActive, opponentShields, opponentTeamSize] { mix(UInt64(value)) }
             mix(myHP)
             mix(opponentHP)
+            // Bucketed to tens, like HP to tenths, so a reading's jitter isn't a new situation.
+            for energy in [myEnergy, opponentEnergy] {
+                for key in energy.keys.sorted() { mix(UInt64(key)); mix(UInt64((energy[key] ?? 0) / 10)) }
+                mix(0xFD)
+            }
             return hash
         }
     }
@@ -123,7 +133,8 @@ nonisolated enum BattleCoach {
         movesById: [String: Move],
         samples: Int = BattleCoach.defaultSamples,
         seed: UInt64? = nil,
-        incumbent: Option.Action? = nil
+        incumbent: Option.Action? = nil,
+        nets: (shield: ShieldPolicyNet?, switch: SwitchPolicyNet?, farm: FarmPolicyNet?)? = nil
     ) async -> Advice? {
         guard let options = actions(for: state), samples > 0 else { return nil }
 
@@ -139,9 +150,10 @@ nonisolated enum BattleCoach {
             opponents.append(team)
         }
 
-        let shieldNet = ShieldPolicyNet.bundled
-        let switchNet = SwitchPolicyNet.bundled
-        let farmNet = FarmPolicyNet.bundled
+        // The bundled policies unless given (a CLI has no app bundle).
+        let shieldNet = nets.map(\.shield) ?? ShieldPolicyNet.bundled
+        let switchNet = nets.map(\.switch) ?? SwitchPolicyNet.bundled
+        let farmNet = nets.map(\.farm) ?? FarmPolicyNet.bundled
 
         // results[sample][option] = (winner score, rating)
         let results: [[(Double, Double)]] = await withTaskGroup(of: (Int, [(Double, Double)]).self) { group in
@@ -160,8 +172,12 @@ nonisolated enum BattleCoach {
                             voluntarySwitching: true,
                             learnedShieldNet: shieldNet)
                         battle.teamASwitchLockedAtStart = true
+                        // A switch option comes in on a quick swap: it loses that turn.
+                        battle.teamASwappingIn = option.action != .stay
                         battle.startingHpFractionA = state.myHP
                         battle.startingHpFractionB = state.opponentHP
+                        battle.startingEnergyA = state.myEnergy
+                        battle.startingEnergyB = state.opponentEnergy
                         if let switchNet { battle.switchDecisionHook = { switchNet.decide($0) } }
                         battle.applyFarmNet(farmNet)
                         let r = battle.run()

@@ -21,13 +21,13 @@ import Foundation
 nonisolated enum FarmObservation {
     /// The switch observation plus the proposed farm window (shared with
     /// rl/train_farm.py via metadata).
-    static let featureNames: [String] = SwitchObservation.featureNames + ["farm_window_frac"]
+    static let featureNames: [String] = SwitchObservation.baseFeatureNames + ["farm_window_frac"]
 
     /// Longest window the engine proposes (`ThreeVThreeBattle.maxFarmMs`).
     private static let maxWindowMs = 10_000.0
 
     static func capture(_ ctx: SwitchContext, window: Int) -> [Double] {
-        var x = SwitchObservation.capture(ctx)
+        var x = SwitchObservation.captureBase(ctx)
         x.append(min(Double(window) / maxWindowMs, 1))
         return x
     }

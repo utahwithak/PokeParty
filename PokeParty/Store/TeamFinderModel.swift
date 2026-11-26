@@ -297,9 +297,9 @@ final class TeamFinderModel {
     /// Use the learned farm-vs-switch policy: when a switch is on the table but
     /// the opponent can't punish us yet, bank energy with fast moves for a short
     /// window instead of switching immediately. Only matters with counterswap
-    /// simulation on. Default ON — measured +1.8 pts win rate / +18 mean rating
-    /// on held-out teams (ungated farming is a wash; the policy picks the moments).
-    var learnedFarming = true { didSet { persistSettings() } }
+    /// simulation on. Default OFF — under the 2026 swap rules the retrained net
+    /// almost never farms, so it only costs time (was +1.8 pts under the old rules).
+    var learnedFarming = false { didSet { persistSettings() } }
 
     /// How well the player is assumed to play (AI Optimizer). Anything below
     /// `.perfect` makes the player's own switch decisions fallible, so the search
@@ -321,6 +321,17 @@ final class TeamFinderModel {
             persistSettings()
         }
     }
+    /// How much the suggested-team lists favor bulky (or glassy) teams: −1
+    /// leans glassy, 0 keeps each method's own ranking, +1 weighs team bulk as
+    /// much as the method's score. Re-ranks results on display (see
+    /// `TeamFinderModel+Bulk.swift`), so it applies instantly, saved runs included.
+    var bulkPreference: Double = 0 { didSet { persistSettings() } }
+    static let bulkPreferenceRange = -1.0...1.0
+
+    /// Shared, display-only cache of team-member bulk — not observed, so
+    /// filling it while a view renders doesn't invalidate anything.
+    @ObservationIgnored var bulkCache: [String: Double] = [:]
+
     static let broadFieldSizeRange = 1000.0...10000.0
     static let broadFieldSizeStep = 1000.0
 
@@ -348,6 +359,7 @@ final class TeamFinderModel {
         var playSkill: PlaySkill?
         var broadFieldSize: Int
         var coreLimit: Int
+        var bulkPreference: Double?
     }
 
     private static let settingsKey = "teamFinderSettings"
@@ -373,7 +385,7 @@ final class TeamFinderModel {
             simulateCounterswaps: simulateCounterswaps, optimalShields: optimalShields,
             learnedShields: learnedShields, learnedSwitches: learnedSwitches,
             learnedFarming: learnedFarming, playSkill: playSkill, broadFieldSize: broadFieldSize,
-            coreLimit: coreLimit)
+            coreLimit: coreLimit, bulkPreference: bulkPreference)
         if let data = JSONFileStore.encode(settings) {
             UserDefaults.standard.set(data, forKey: Self.settingsKey)
         }
@@ -406,6 +418,7 @@ final class TeamFinderModel {
         playSkill = saved.playSkill ?? .perfect
         broadFieldSize = saved.broadFieldSize
         coreLimit = min(max(saved.coreLimit, 1), CoreLimit.totalCores)
+        bulkPreference = min(max(saved.bulkPreference ?? 0, -1), 1)
     }
 
     /// Completed runs, persisted across launches.
@@ -532,10 +545,16 @@ final class TeamFinderModel {
         }
     }
 
-    /// Shows a previously saved tournament in the leaderboard.
+    /// Shows a previously saved tournament in the leaderboard. Clears the
+    /// optimizer/graded results too — the results view shows those ahead of
+    /// `standings`, so leaving either set would hide the loaded tournament.
     func load(_ run: SavedTournament) {
         guard !isRunning else { return }
+        method = .tournament
         gradedTeams = nil
+        optimizerResults = nil
+        broadFieldResults = nil
+        broadFieldMessage = nil
         results = run.teams
         resultsFormat = run.format
         resultsPoolSize = run.poolSize

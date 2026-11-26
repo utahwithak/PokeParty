@@ -60,11 +60,10 @@ struct TempoCard: View {
     }
 }
 
-/// What the coach can't read off the screen yet: shields, who's out, who's fainted.
+/// What the coach can't read off the screen yet: the shields.
 struct CoachInputsPanel: View {
     @Bindable var coach: BattleCoachModel
     let team: [TeamMember]
-    let opponents: [TeamMember]
     let store: RankingsStore
     /// The phone is connected and feeding the coach.
     let detecting: Bool
@@ -93,9 +92,6 @@ struct CoachInputsPanel: View {
                 .buttonStyle(.plain)
                 .help("Show the shields, to correct them by hand")
                 if showManual { shieldRow }
-                // Always in reach: the screen's faint banner can be read late or against the
-                // wrong Pokémon, and a wrong faint skews the whole call.
-                whoIsOut
                 noteLabel
             }
             .padding(12)
@@ -124,34 +120,9 @@ struct CoachInputsPanel: View {
         }
     }
 
-    /// Both sides' Pokémon: tap one to make it the one on the field; the ✕ beside it
-    /// marks it fainted (↩ puts it back).
-    @ViewBuilder
-    private var whoIsOut: some View {
-        if !team.isEmpty {
-            HStack(spacing: 8) {
-                Text("You").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .frame(width: 36, alignment: .leading)
-                ForEach(Array(team.enumerated()), id: \.offset) { index, member in
-                    myChip(index: index, member: member)
-                }
-            }
-        }
-        if !opponents.isEmpty {
-            HStack(spacing: 8) {
-                Text("Them").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .frame(width: 36, alignment: .leading)
-                ForEach(Array(opponents.enumerated()), id: \.offset) { index, member in
-                    theirChip(index: index, member: member)
-                }
-            }
-        }
-    }
-
     private var inputs: some View {
         VStack(alignment: .leading, spacing: 12) {
             shieldRow
-            whoIsOut
             if coach.hasPhoneData {
                 Label("Shields, Pokémon left and your active Pokémon are coming from \(source).", systemImage: "iphone.gen3.radiowaves.left.and.right")
                     .font(.caption)
@@ -180,56 +151,6 @@ struct CoachInputsPanel: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 120)
-        }
-    }
-
-    /// Tap to make this Pokémon the active one; the ✕ (or the context menu) marks it fainted.
-    private func myChip(index: Int, member: TeamMember) -> some View {
-        let fainted = coach.inputs.fainted.contains(index)
-        return chip(store.name(forSpeciesId: member.speciesId),
-                    selected: coach.inputs.myActive == index && !fainted, fainted: fainted,
-                    select: { if !fainted { coach.inputs.myActive = index } },
-                    toggleFainted: {
-                        if fainted { coach.inputs.fainted.remove(index) } else { coach.inputs.fainted.insert(index) }
-                    })
-    }
-
-    /// Tap to make this the opponent on the field; the ✕ (or the context menu) marks it fainted.
-    private func theirChip(index: Int, member: TeamMember) -> some View {
-        let fainted = coach.inputs.opponentFainted.contains(index)
-        return chip(store.name(forSpeciesId: member.speciesId),
-                    selected: coach.inputs.opponentActive == index && !fainted, fainted: fainted,
-                    select: { if !fainted { coach.inputs.opponentActive = index } },
-                    toggleFainted: {
-                        if fainted { coach.inputs.opponentFainted.remove(index) } else { coach.inputs.opponentFainted.insert(index) }
-                    })
-    }
-
-    /// A Pokémon's chip: the name selects it, the button beside it flips its fainted mark.
-    private func chip(_ title: String, selected: Bool, fainted: Bool,
-                      select: @escaping () -> Void, toggleFainted: @escaping () -> Void) -> some View {
-        HStack(spacing: 6) {
-            Button(action: select) {
-                Text(title)
-                    .font(.caption.weight(.medium))
-                    .strikethrough(fainted)
-                    .lineLimit(1)
-            }
-            .buttonStyle(.plain)
-            Button(action: toggleFainted) {
-                Image(systemName: fainted ? "arrow.uturn.backward.circle.fill" : "xmark.circle")
-                    .foregroundStyle(fainted ? Color.green : Color.secondary)
-            }
-            .buttonStyle(.plain)
-            .help(fainted ? "Mark \(title) alive again" : "Mark \(title) fainted")
-        }
-        .padding(.leading, 10).padding(.trailing, 7)
-        .padding(.vertical, 5)
-        .background(selected ? Color.accentColor.opacity(0.28) : Color.primary.opacity(0.07), in: Capsule())
-        .overlay(Capsule().stroke(selected ? Color.accentColor : .clear, lineWidth: 1.5))
-        .opacity(fainted ? 0.55 : 1)
-        .contextMenu {
-            Button(fainted ? "Mark alive" : "Mark fainted", action: toggleFainted)
         }
     }
 }

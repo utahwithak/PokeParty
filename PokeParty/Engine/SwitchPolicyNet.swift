@@ -19,11 +19,17 @@ import Foundation
 
 nonisolated struct SwitchPolicyNet {
     private let mlp: PolicyMLP
+    /// How much higher (in logits) another action must score than the heuristic's suggestion to overrule it
+    /// (`SwitchContext.suggestion`); 0 = plain argmax. Tuned on held-out battles and stored in the weights file
+    /// ("overrideMargin").
+    let overrideMargin: Double
 
     typealias LoadError = PolicyMLP.LoadError
 
     init(contentsOf url: URL) throws {
         mlp = try PolicyMLP(contentsOf: url, expectedFeatures: SwitchObservation.featureNames)
+        let json = (try? JSONSerialization.jsonObject(with: Data(contentsOf: url))) as? [String: Any]
+        overrideMargin = json?["overrideMargin"] as? Double ?? 0
     }
 
     /// Raw action logits for one observation.
@@ -38,6 +44,11 @@ nonisolated struct SwitchPolicyNet {
         let z = logits(SwitchObservation.capture(ctx))
         var best = legal[0]
         for a in legal where z[a] > z[best] { best = a }
+        // Keep the heuristic's choice unless the net clearly prefers another.
+        if overrideMargin > 0, let choice = ctx.suggestion {
+            let suggested = choice.map { t in SwitchObservation.backups(ctx).firstIndex(of: t).map { $0 + 1 } } ?? 0
+            if let suggested, legal.contains(suggested), z[best] - z[suggested] < overrideMargin { best = suggested }
+        }
         return SwitchObservation.decision(for: best, ctx)
     }
 }

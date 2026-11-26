@@ -38,6 +38,9 @@ nonisolated struct SwitchContext {
     let time: Int                  // battle clock, ms
     let opponentLocked: Bool       // opponent just switched: on its switch timer
     let mandatory: Bool            // faint replacement: staying is not an option
+    /// The built-in heuristic's choice (team index; nil = stay), when it was worked out — the net learns when
+    /// to overrule it rather than rediscovering it from features too thin to rank the matchups.
+    var suggestion: Int?? = nil
 }
 
 nonisolated enum SwitchObservation {
@@ -70,7 +73,16 @@ nonisolated enum SwitchObservation {
     /// Slot 0 is the active mon; slots 1–2 the canonical backups (zeroed when
     /// absent). Damage estimates are the largest charged hit each way, normalised
     /// by the target's max HP — a sim-free proxy for matchup quality.
-    static let featureNames: [String] = {
+    static let featureNames: [String] = baseFeatureNames + matchupFeatureNames + ["sugg_stay", "sugg_b1", "sugg_b2"]
+
+    /// Per slot, the fast-move matchup with the opponent the base features miss (they only look at charged hits):
+    /// effectiveness each way, and fast damage per turn each way over the target's HP.
+    static let matchupFeatureNames: [String] = (0..<3).flatMap { s in
+        ["s\(s)_fast_eff_out", "s\(s)_fast_eff_in", "s\(s)_fast_dpt_out", "s\(s)_fast_dpt_in"]
+    }
+
+    /// The state features alone (also the farm net's, `FarmObservation`).
+    static let baseFeatureNames: [String] = {
         var names: [String] = []
         for s in 0..<3 {
             names += ["s\(s)_alive", "s\(s)_hp_frac", "s\(s)_energy",
@@ -84,9 +96,30 @@ nonisolated enum SwitchObservation {
     static var featureCount: Int { featureNames.count }
 
     static func capture(_ ctx: SwitchContext) -> [Double] {
+        var x = captureBase(ctx)
+        let b = backups(ctx)
+        for s in 0..<3 {
+            let index: Int? = s == 0 ? (ctx.fainted.contains(ctx.active) ? nil : ctx.active) : (s - 1 < b.count ? b[s - 1] : nil)
+            guard let index else { x += [0, 0, 0, 0]; continue }
+            x += fastMatchup(ctx.team[index], ctx.opponent)
+        }
+        // The heuristic's choice, one-hot in canonical action order (all zero when not worked out).
+        var suggested = [0.0, 0.0, 0.0]
+        if let choice = ctx.suggestion {
+            if let target = choice {
+                if let k = backups(ctx).firstIndex(of: target) { suggested[k + 1] = 1 }
+            } else {
+                suggested[0] = 1
+            }
+        }
+        x += suggested
+        return x
+    }
+
+    static func captureBase(_ ctx: SwitchContext) -> [Double] {
         // Pre-allocate full zeroed buffer — avoids append/resize overhead and
         // eliminates the [0,0,0,0,0] temporary arrays for absent slots.
-        var x = [Double](repeating: 0, count: featureCount)
+        var x = [Double](repeating: 0, count: baseFeatureNames.count)
         var i = 0
 
         fillSlot(&x, into: &i, ctx.team[ctx.active], ctx, alive: !ctx.fainted.contains(ctx.active))
@@ -109,6 +142,17 @@ nonisolated enum SwitchObservation {
         x[i] = ctx.opponentLocked ? 1 : 0;                                      i += 1
         x[i] = ctx.mandatory ? 1 : 0
         return x
+    }
+
+    /// Fast-move effectiveness each way (÷ 2.56, the most there is) and damage per turn each way over the
+    /// target's current HP (capped at 0.25 a turn → 1).
+    private static func fastMatchup(_ mon: BattlePokemon, _ opponent: BattlePokemon) -> [Double] {
+        let effOut = TypeChart.effectiveness(moveType: mon.fastMove.type, targetTypes: opponent.types)
+        let effIn = TypeChart.effectiveness(moveType: opponent.fastMove.type, targetTypes: mon.types)
+        let turnsOut = Double(max(mon.fastMove.cooldown / 500, 1)), turnsIn = Double(max(opponent.fastMove.cooldown / 500, 1))
+        let dptOut = Double(DamageCalculator.damage(mon, opponent, mon.fastMove)) / turnsOut / Double(carriedHp(opponent))
+        let dptIn = Double(DamageCalculator.damage(opponent, mon, opponent.fastMove)) / turnsIn / Double(carriedHp(mon))
+        return [effOut / 2.56, effIn / 2.56, min(dptOut / 0.25, 1), min(dptIn / 0.25, 1)]
     }
 
     private static func fillSlot(_ x: inout [Double], into i: inout Int,

@@ -33,6 +33,10 @@ final class BattleCoachModel {
         /// index. Kept after a Pokémon swaps out. Unlisted ones are assumed full.
         var myHP: [Int: Double] = [:]
         var opponentHP: [Int: Double] = [:]
+        /// Energy banked (0…100) on each Pokémon, by team / revealed-opponent index, when it's
+        /// known (read off the charged-move buttons; kept while benched). In steps of 5.
+        var myEnergy: [Int: Int] = [:]
+        var opponentEnergy: [Int: Int] = [:]
 
         /// The same state in the form the battle log reads.
         var observation: BattleObservation {
@@ -54,6 +58,12 @@ final class BattleCoachModel {
     }
 
     var inputs = Inputs()
+    /// The screen-reading bot's switch advice while Read Screen runs: `.some(name)` = switch to it, `.some(nil)` =
+    /// stay (or not advised yet), nil = no bot. A switch the coach calls is only passed on when the bot agrees — on
+    /// a 3v3 coin flip the two can pull opposite ways (Lapras into Shelgon: coach Hypno 24 vs stay 21, bot stay).
+    var botSwitchTarget: String?? = nil {
+        didSet { if botSwitchTarget != oldValue { lastNarrated = nil; narrate() } }
+    }
     private(set) var phase: Phase = .needsTeam
     private(set) var advice: BattleCoach.Advice?
     /// Opponent fast moves inferred from effectiveness labels, by species id.
@@ -160,6 +170,9 @@ final class BattleCoachModel {
         seenOpponentMoves = [:]
         tempo = TempoTracker()
         incomingThrow = nil
+        lastThrowAt = [:]
+        pendingShield = [:]
+        shieldReading = [:]
         staleFaints = Set(lastFaintMessages)
         myActiveEstablished = false
         opponentActiveEstablished = false
@@ -261,6 +274,66 @@ final class BattleCoachModel {
     // MARK: - Phone snapshots
 
     /// Applies a battle snapshot from the phone to the inputs.
+    /// Energy read for our Pokémon, each known by its charged moves (`EnergyTracker.energies`): matched
+    /// to team members by those moves' names, so a benched Pokémon's banked energy counts in a switch.
+    func setMyEnergy(_ readings: [(moves: [String], energy: Double)], team: [TeamMember], store: RankingsStore) {
+        var energy: [Int: Int] = [:]
+        for (index, member) in team.enumerated() {
+            let names = member.chargedMoveIds.compactMap { store.movesById[$0]?.name }
+            let best = readings.max { a, b in
+                a.moves.filter { m in names.contains { EnergyTracker.sameMove($0, m) } }.count
+                    < b.moves.filter { m in names.contains { EnergyTracker.sameMove($0, m) } }.count
+            }
+            guard let best, best.moves.contains(where: { m in names.contains { EnergyTracker.sameMove($0, m) } }) else { continue }
+            // Steps of 5: every fast move shouldn't re-run the coach.
+            energy[index] = Int(best.energy / 5) * 5
+        }
+        if inputs.myEnergy != energy { inputs.myEnergy = energy }
+    }
+
+    /// What the screen trackers see (Battle HUD → Read Screen): HP bars for both actives and our bench, and
+    /// which of ours is out by the charged moves on its buttons (nicknames can't fool that). HP in steps of
+    /// 0.05 so each fast move doesn't re-run the coach.
+    func setTracked(_ t: ShadowBattler.Tracked, team: [TeamMember], opponents: [TeamMember], store: RankingsStore) {
+        var updated = inputs
+        func stepped(_ hp: Double) -> Double { max(0.05, (hp * 20).rounded() / 20) }
+        func moves(of member: TeamMember) -> [String] { member.chargedMoveIds.compactMap { store.movesById[$0]?.name } }
+        func named(_ member: TeamMember, _ name: String) -> Bool {
+            let species = store.name(forSpeciesId: member.speciesId)
+            return ShadowBattler.samePokemon(String(species.prefix { $0 != "(" }), name)
+        }
+        // Ours: the member whose charged moves are on the buttons.
+        let overlap = team.map { m in moves(of: m).filter { name in t.myMoves.contains { EnergyTracker.sameMove($0, name) } }.count }
+        if let best = overlap.indices.max(by: { overlap[$0] < overlap[$1] }), overlap[best] > 0,
+           !updated.fainted.contains(best) {
+            updated.myActive = best
+            myActiveEstablished = true
+        }
+        if let hp = t.myHP, team.indices.contains(updated.myActive) { updated.myHP[updated.myActive] = stepped(hp) }
+        for (name, hp) in t.myBenchHP {
+            if let i = team.indices.first(where: { $0 != updated.myActive && named(team[$0], name) }) { updated.myHP[i] = stepped(hp) }
+        }
+        // Theirs: the slot whose species is the one the screen names.
+        if let name = t.opponentName, let hp = t.opponentHP,
+           let i = opponents.indices.first(where: { named(opponents[$0], name) }), i == updated.opponentActive {
+            updated.opponentHP[i] = stepped(hp)
+        }
+        if updated != inputs { inputs = updated }
+    }
+
+    /// The opponent model's energy estimates (`OpponentTracker`), matched to the revealed opponents by
+    /// species name. Its expected energy, in steps of 5 like ours.
+    func setOpponentEnergy(_ estimates: [OpponentTracker.Estimate], opponents: [TeamMember], store: RankingsStore) {
+        var energy: [Int: Int] = [:]
+        for (index, member) in opponents.enumerated() {
+            guard let name = store.pokemonById[member.speciesId]?.speciesName,
+                  let estimate = estimates.first(where: { SwitchTracker.matches(OpponentCatalog.key($0.name), OpponentCatalog.key(name)) })
+            else { continue }
+            energy[index] = Int(estimate.energy / 5) * 5
+        }
+        if inputs.opponentEnergy != energy { inputs.opponentEnergy = energy }
+    }
+
     func apply(_ snapshot: BattleSnapshot, team: [TeamMember], opponents: [TeamMember], store: RankingsStore) {
         hasPhoneData = true
         var updated = inputs
@@ -276,6 +349,8 @@ final class BattleCoachModel {
             updated.opponentFainted = []
             updated.myHP = [:]
             updated.opponentHP = [:]
+            updated.myEnergy = [:]
+            updated.opponentEnergy = [:]
             observedFastMoves = [:]
             // This block runs on every snapshot while both sides are still at three, so
             // the timers and the shield call are only cleared as the battle starts.
@@ -296,8 +371,16 @@ final class BattleCoachModel {
             applyFaint(named: name, to: &updated, snapshot: snapshot, team: team, opponents: opponents, store: store)
         }
 
-        if let value = snapshot.myShields { updated.myShields = value }
-        if let value = snapshot.opponentShields { updated.opponentShields = value }
+        // Header snapshots only go out when the header changes, so the last reading is kept
+        // and re-checked on every snapshot: a throw seen a moment later can confirm it.
+        if let value = snapshot.myShields { shieldReading[true] = value }
+        if let value = snapshot.opponentShields { shieldReading[false] = value }
+        if let value = shieldReading[true] {
+            updated.myShields = vetted(shields: value, current: updated.myShields, mine: true)
+        }
+        if let value = shieldReading[false] {
+            updated.opponentShields = vetted(shields: value, current: updated.opponentShields, mine: false)
+        }
         if let value = snapshot.opponentAlive { updated.opponentAlive = value }
 
         // Which of your Pokémon is out: by name, then type icons.
@@ -341,6 +424,36 @@ final class BattleCoachModel {
         // A move seen thrown changes the opponent we simulate; refresh picks it up.
         updateSeenMoves()
         trackTempo(team: team, opponents: opponents, store: store)
+    }
+
+    // MARK: - Shield readings
+
+    /// When each side (true = yours) last threw a charged move, as seen on screen.
+    private var lastThrowAt: [Bool: TimeInterval] = [:]
+    /// A shield only breaks when the other side throws a charged move at it.
+    private static let throwWindow: TimeInterval = 10
+    /// With no throw seen, a lower reading has to last this long to be believed.
+    private static let uncorroboratedHold: TimeInterval = 6
+    /// A lower shield reading waiting to be believed, by side (true = yours).
+    private var pendingShield: [Bool: (value: Int, since: TimeInterval)] = [:]
+    /// The latest shield count read off the header, by side (true = yours).
+    private var shieldReading: [Bool: Int] = [:]
+
+    /// The colour reading is easily fooled by the header dimming or animating, so a
+    /// drop is only believed when the other side has just thrown a charged move (a
+    /// shield can't break otherwise), or after it has held for a good while. It falls
+    /// one shield at a time, and rises only at the start of a battle.
+    private func vetted(shields value: Int, current: Int, mine: Bool) -> Int {
+        if value > current { return atFullTeams ? value : current }
+        guard value < current else { pendingShield[mine] = nil; return current }
+
+        let now = clock
+        if pendingShield[mine]?.value != value { pendingShield[mine] = (value, now) }
+        let since = pendingShield[mine]?.since ?? now
+        let thrown = lastThrowAt[!mine].map { now - $0 < Self.throwWindow } ?? false
+        guard thrown || now - since >= Self.uncorroboratedHold else { return current }
+        pendingShield[mine] = nil
+        return current - 1
     }
 
     // MARK: - Switch timers
@@ -453,10 +566,12 @@ final class BattleCoachModel {
 
         for match in ChargedMoveMatcher.matchBanners(text, mine: mine, theirs: theirs) {
             guard let owner = match.mine else { continue }
+            lastThrowAt[owner] = clock
             history.observeCharged(moveId: match.moveId, mine: owner, inputs.observation, team: team, opponents: opponents)
             if !owner { alertIncoming(moveId: match.moveId, team: team, opponents: opponents, store: store) }
         }
         if text.contains(where: ChargedMoveMatcher.isThrowRating) {
+            lastThrowAt[true] = clock
             history.observeCharged(moveId: nil, mine: true, inputs.observation, team: team, opponents: opponents)
         }
     }
@@ -635,6 +750,8 @@ final class BattleCoachModel {
                 opponentTeamSize: max(inputs.opponentAlive, opponentTeam.count))
             state.myHP = myHP
             state.opponentHP = opponentHP
+            for (position, original) in alive.enumerated() { state.myEnergy[position] = inputs.myEnergy[original] }
+            for (position, original) in opponentAlive.enumerated() { state.opponentEnergy[position] = inputs.opponentEnergy[original] }
             // The last tip for this same pairing carries over, so a close call
             // doesn't flip back and forth (see `BattleCoach.advice`).
             var standing: BattleCoach.Option.Action?
@@ -815,7 +932,9 @@ final class BattleCoachModel {
         }
 
         let call = advice.recommended
-        let key = "\(matchup)|\(call.action == .stay ? "stay" : call.pokemonName)"
+        // With the bot watching, a switch needs its agreement (names: species, as both sides use).
+        let vetoed = call.action != .stay && botSwitchTarget.map { $0 != call.pokemonName } == true
+        let key = "\(matchup)|\(call.action == .stay || vetoed ? "stay" : call.pokemonName)"
         guard key != lastNarrated else { return }
 
         let (team, opponents, store) = (narration.team, narration.opponents, narration.store)
@@ -826,8 +945,9 @@ final class BattleCoachModel {
             myName: myName, theirName: theirName,
             myShields: inputs.myShields, theirShields: inputs.opponentShields)
         context.lead = inLead ? leadPlan : nil
-        context.action = call.action
-        if call.action != .stay { context.switchName = call.pokemonName }
+        context.action = vetoed ? .stay : call.action
+        if call.action != .stay && !vetoed { context.switchName = call.pokemonName }
+        if vetoed { context.overruled = call.pokemonName }
         context.backup = advice.options.first { $0.action != .stay && $0.action != call.action }?.pokemonName
         if !inLead {
             context.bait = midInsight?.bait

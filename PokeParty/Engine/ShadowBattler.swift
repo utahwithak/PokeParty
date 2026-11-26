@@ -1,0 +1,1312 @@
+//
+//  ShadowBattler.swift
+//  PokeParty
+//
+//  Phase 4 of the practice battler (docs/PLAN_practice_battler.md): reads the
+//  battle through the switch, shield and energy trackers, decides what it would
+//  do at each choice the game offers, and logs that beside what the human did
+//  (from their clicks, or — with none, as in a recording made on the phone —
+//  from what the game shows next: the shield count, a "… used <move>!" banner,
+//  the next Pokémon in). No input is sent; the same code runs live and over a
+//  recording, so a policy change can be scored offline first.
+//
+//  Decisions are still simple and need no team or matchup knowledge: throw the
+//  moment a move is ready — the hardest hitter (base power × the game's
+//  effectiveness label), or, while the opponent has a shield, a cheaper ready
+//  move first as a called bait — shield while shields last, and take the first
+//  option after a faint. Voluntary switches aren't considered yet. Smarter calls
+//  (`ShieldPolicyNet`, `BattleCoach`) plug into `decide…` later.
+//
+//  Foundation only; times are seconds on any steady clock, clicks are fractions
+//  of the phone's screen (top-left origin).
+//
+
+import Foundation
+
+nonisolated struct ShadowBattler: Sendable {
+    /// One choice the game offered, what we'd have done, and what the human did.
+    struct Call: Equatable, Sendable {
+        enum Kind: String, Sendable { case charge, shield, forcedSwitch, `switch` }
+        var kind: Kind
+        /// When the choice came up (a move turned ready, the shield offer, the prompt).
+        var t: TimeInterval
+        var intended: String
+        /// Why, when the decision had one ("Hydro Cannon would faint you").
+        var reason: String?
+        /// A charge call that began as a hold: when the bot would have thrown after all, and why.
+        var botAt: TimeInterval?
+        var botReason: String?
+        /// For a charge call, the move it would throw (a bait or not); what the human threw is compared with it.
+        var move: String?
+        /// What the human did, once it's known; nil while open.
+        var human: String?
+        /// When the human acted (a tap); nil for "did nothing".
+        var humanAt: TimeInterval?
+        var agrees: Bool?
+
+        var line: String {
+            let delay = humanAt.map { String(format: " +%.2fs", $0 - t) } ?? ""
+            let verdict = agrees.map { $0 ? "agree" : "DIFFER" } ?? "open"
+            let later = botAt.map { String(format: ", then +%.2fs throw \(move ?? "?")", $0 - t) + (botReason.map { " (\($0))" } ?? "") } ?? ""
+            return String(format: "%7.2fs ", t) + "\(kind.rawValue): would \(intended)\(reason.map { " (\($0))" } ?? "")\(later); you \(human ?? "…")\(delay) · \(verdict)"
+        }
+    }
+
+    var switches = SwitchTracker()
+    var shields = ShieldTracker()
+    var energy: EnergyTracker
+    /// The opponent's fast move and energy, from timing and our HP bar (`OpponentTracker`).
+    var opponent: OpponentTracker
+    var hp = HPTracker()
+    /// What we'd do right now, for display ("Throw PSYSHOCK", "Shield", …); nil: just fast moves.
+    private(set) var intent: String?
+    /// Every call so far, oldest first.
+    private(set) var calls: [Call] = []
+
+    /// The open charge call's slot, so the human's tap can be matched to it.
+    private var chargeCall: (index: Int, slot: Int)?
+    /// A move thrown in this showing of the buttons: no new charge call until they hide, and its
+    /// cost comes off the energy then (the buttons still read full until they go).
+    private var thrownSlot: Int?
+    /// The shield call and which of the tracker's throws it's for.
+    private var shieldCall: (index: Int, throwIndex: Int)?
+    private var switchCall: Int?
+    /// A charge call whose buttons hid with no tap seen: what happened is read from what follows
+    /// (a shield prompt for us: their move came first; a "… used <move>!" banner: ours).
+    private var hiddenCharge: (index: Int, t: TimeInterval, ready: [EnergyTracker.Move], active: Int?, alive: Int?,
+                               energy: Double?)?
+    /// The opponent's throw hid the buttons of `hiddenCharge` (ours may still follow it, after a lost CMP tie).
+    private var theirsFirst = false
+    /// A forced-switch call whose prompt went with no tap seen: the next Pokémon in is the pick.
+    private var pickedAfter: (index: Int, t: TimeInterval, before: String?, options: [String])?
+    /// The forced prompt's options seen while it was up (the pick has to be one of them); cleared per prompt.
+    private var lastPromptOptions: [String] = []
+    /// The Pokémon out when the forced prompt came up (the one that fainted).
+    private var fainted: String?
+    private var myAlive: Int?
+    private var opponentAlive: Int?
+    /// The slots that were ready on the last update, for when the buttons have just gone.
+    private var readyAtHide: Set<Int> = []
+    /// The energy on the last update while the buttons showed (nil when only a floor was known).
+    private var energyAtHide: Double?
+
+    /// Less than this between a call and their throw, and the human couldn't have acted on it.
+    static let reactionTime: TimeInterval = 1.0
+    /// How long after the buttons hide a move banner is looked for.
+    static let outcomeWindow: TimeInterval = 3
+    /// A shield prompt this soon after the buttons hide means the opponent's move hid them.
+    static let theirThrowWindow: TimeInterval = 1.5
+    /// How long after the buttons hide to wait for them to be read again (for the energy drop).
+    static let energyWindow: TimeInterval = 20
+    /// How long after the forced prompt goes the new Pokémon's name is looked for.
+    static let pickWindow: TimeInterval = 6
+
+    /// Charged moves' base power by name (the same keys as `EnergyTracker.costs`).
+    var powers: [String: Int]
+    /// The effectiveness labels under the buttons ("SUPER EFFECTIVE"), by slot, as last read.
+    private(set) var effects: [Int: EffectivenessFlash] = [:]
+
+    /// Species, moves and damage for the opponent model; without it the model has no candidates.
+    let catalog: OpponentCatalog?
+    /// Labelled sprite prints for telling forms apart (`opponentSprite`); nil: sprites aren't used.
+    var formGallery: FormPrintGallery?
+    /// What the sprites did, per opponent name: prints kept as labels, and votes by form.
+    private(set) var spriteLabels: [String: Int] = [:]
+    private(set) var spriteVotes: [String: [String: Int]] = [:]
+    /// Labelled prints wait this long before going into the gallery, and are dropped if the opponent changes
+    /// first: the sprite changes before the name read does (195301: Keldeo's send-in at 59.3 s, name read 59.5 s;
+    /// 114050: Giratina on screen at 63.6 s, name read 65.1 s — 1.5 s wasn't enough).
+    static let labelSettle: TimeInterval = 2.5
+    private var pendingLabels: [(t: TimeInterval, print: [Float], form: String, name: String)] = []
+    /// When the battle's first opponent was first read (the countdown's still on), and how long that lasts.
+    private var leadSeenAt: TimeInterval?
+    static let countdown: TimeInterval = 3
+    /// Our team's fast moves by species name (from the advisor), for telling our effectiveness labels from theirs.
+    var myFastMoves: [String: String] = [:]
+    /// When an effectiveness label was last seen (a label stays up for a few frames: one per appearance).
+    private var lastLabelAt: TimeInterval = -100
+    /// Before the battle: when an opponent's send-in banner ("Go, Girafarig!") was read. The countdown follows it
+    /// ("3", "2", "1" aren't read by Vision), so fast moves are tapped from here — taps before "GO" do nothing,
+    /// and "GO" itself is read late or missed now and then (live 2026-11-24 the bot sat idle at the start).
+    private var sendInAt: TimeInterval?
+    /// Fast moves are tapped this long after an opponent's send-in banner while the battle isn't seen to start.
+    static let preStartTaps: TimeInterval = 8
+    /// Our HP-bar drops already passed to the opponent model, and whose they were.
+    private var dropsSeen = 0
+    private var hpFor: String?
+    private var throwsSeen = 0
+
+    init(costs: [String: Int] = [:], powers: [String: Int] = [:], catalog: OpponentCatalog? = nil) {
+        energy = EnergyTracker(costs: costs)
+        self.powers = powers
+        self.catalog = catalog
+        opponent = OpponentTracker(catalog: { name, clues in catalog?.species(name, clues: clues) })
+    }
+
+    // MARK: - Driving
+
+    /// One tap (or the charge-up stroke after it) the bot would make now. Screen fractions.
+    enum Action: Equatable, Sendable {
+        /// Tap open field: queues a fast move.
+        case fastMove
+        /// Tap a ready charged-move button; the charge-up minigame follows.
+        case charge(slot: Int, x: Double, move: String, undercharge: Bool = false)
+        case shield(Bool)
+        /// A forced-switch pick: the option under `x`.
+        case pick(x: Double, name: String)
+        /// A voluntary switch: tap the bench card (0 upper, 1 lower).
+        case switchTo(card: Int, name: String)
+
+        /// What it does, without where (a prompt option's x drifts between reads): for not repeating it.
+        var key: String {
+            switch self {
+            case .fastMove: "fast"
+            case .charge(let slot, _, _, _): "charge \(slot)"
+            case .shield(let shield): "shield \(shield)"
+            case .pick(_, let name): "pick \(name)"
+            case .switchTo(let card, _): "switch \(card)"
+            }
+        }
+
+        /// Where it taps (screen fractions, top-left origin).
+        var target: (x: Double, y: Double) {
+            switch self {
+            case .fastMove: ShadowBattler.fieldTap
+            case .charge(_, let x, _, _): (x, ChargedButtonReader.centreY)
+            case .shield(let shield): ShieldTracker.tapTarget(shield: shield)
+            case .pick(let x, _): (x, ShadowBattler.pickY)
+            case .switchTo(let card, _): (ShadowBattler.cardX, card == 0 ? ShadowBattler.cardY.upper : ShadowBattler.cardY.lower)
+            }
+        }
+    }
+
+    /// Open field for fast-move taps: clear of the buttons (y ≥ 0.85), the switch cards (x ≥ 0.84) and the header.
+    static let fieldTap = (x: 0.45, y: 0.5)
+    /// The forced prompt's portraits sit just above the names (y ≈ 0.915).
+    static let pickY = 0.87
+    /// Switch card centres (measured, plan "Switching").
+    static let cardX = 0.906
+    static let cardY = (upper: 0.608, lower: 0.698)
+    /// The shield offer is answered this long after it shows, and a throw waits this long after the buttons do.
+    static let offerSettle: TimeInterval = 0.35
+    static let buttonsSettle: TimeInterval = 0.4
+    /// The settle only matters this soon after one of ours came in (a switch, a pick, the lead). When the buttons
+    /// come back after a charged move the game takes a throw at once — and a Pokémon on its last hit can't wait:
+    /// live 2026-11-24 Crustle at 4% fainted to the fast move that landed in those 0.4 s.
+    static let settleAfterSwitch: TimeInterval = 3
+    /// From a frame to the game taking our tap: capture, reading, deciding and the tap (~0.15 s) add up to about a
+    /// turn. Throw calls are made for the opponent as they'll be then (`estimate(at: t + actionLag)`), so "they can
+    /// throw" trips a turn sooner — live 2026-11-24 a hold-then-bait called at the last safe moment lost the tap
+    /// to Golurk's Shadow Punch.
+    static let actionLag: TimeInterval = 0.5
+    /// A forced pick waits this long for the rollouts' choice, then takes the quick one.
+    static let pickWait: TimeInterval = 1.5
+    /// Effectiveness labels read less than this apart are the same label on consecutive frames.
+    static let labelGap: TimeInterval = 0.3
+
+    /// What the bot would do now, from the same decisions as the calls: a shield answer while the offer is up,
+    /// the forced pick, a throw, a switch, else fast moves while the buttons show. Nil: nothing to do (an
+    /// animation, the minigame, a menu, not in battle).
+    func plannedAction(at t: TimeInterval) -> Action? {
+        guard switches.inBattle else { return sendInAt.map { t - $0 <= Self.preStartTaps } ?? false ? .fastMove : nil }
+        // The shield answer once the offer has settled (its text is read before the icon takes taps).
+        if shields.awaitingDecision {
+            guard let offer = shields.throwsAtUs.last?.offerAt, t - offer >= Self.offerSettle else { return nil }
+            return .shield(decideShield().shield)
+        }
+        if let prompt = switches.prompt, !prompt.options.isEmpty {
+            guard let i = switchCall, calls[i].human == nil, calls[i].reason != nil || t - calls[i].t >= Self.pickWait,
+                  case let name = String(calls[i].intended.dropFirst("pick ".count)),
+                  // Someone already came in (the pick went, and the prompt is read on for a moment): no second pick.
+                  switches.activeName.map({ active in fainted.map { Self.samePokemon(active, $0) } ?? true }) ?? true,
+                  let option = prompt.options.first(where: { Self.samePokemon($0.name, name) })
+                      // The first option only when the pick's name wasn't read on the prompt at all — not when it
+                      // was and has gone (it's the one coming in; the option left is the wrong Pokémon).
+                      ?? (lastPromptOptions.contains { Self.samePokemon($0, name) } ? nil : prompt.options.first)
+            else { return nil }
+            return .pick(x: option.x, name: option.name)
+        }
+        // Fast moves need the battle view: the buttons read, or at least our HP bar just seen (the buttons' names
+        // can take a while to read).
+        guard thrownSlot == nil else { return nil }
+        guard !energy.moves.isEmpty else {
+            return t - hp.mine.lastSeen < 1 && shields.prompt == nil ? .fastMove : nil
+        }
+        // A throw: the advisor's move if it's ready, else (no advisor) the plain choice. Not in the buttons' first
+        // moments — after a switch they show before the game takes a throw (a snipe tapped then doesn't go).
+        let cameIn = [switches.lastVoluntarySwitch, switches.lastForcedSwitch, battleStartedAt].compactMap { $0 }.max()
+        let settle = cameIn.map { t - $0 < Self.settleAfterSwitch } ?? true ? Self.buttonsSettle : 0
+        if let directive = endgameDirective {
+            let current = situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t)
+            if let action = Self.winningAction(directive.call, position: directive.position,
+                                               current: current, age: t - directive.askedAt) {
+                switch action {
+                case .farm: return .fastMove
+                case .throwMove(let name):
+                    if energy.shownFor(at: t) >= settle,
+                       let move = energy.moves.first(where: { EnergyTracker.sameMove($0.name, name)
+                           && energy.isReady($0.slot) && energy.energyAllows($0.slot) }) {
+                        return .charge(slot: move.slot, x: move.x, move: move.name)
+                    }
+                    return nil
+                case .switchTo(let name):
+                    if switches.switchReadyIn(at: t) == 0, !switches.cardTapPending(at: t),
+                       let slot = switches.bench.first(where: { $0.name.map { Self.samePokemon($0, name) } ?? false })
+                           ?? switches.benchSlot(forSpecies: name) {
+                        return .switchTo(card: slot.card, name: slot.name ?? name)
+                    }
+                    return nil
+                }
+            }
+        }
+        if energy.shownFor(at: t) >= settle {
+            if let advice = throwAdvice {
+                if let name = advice.move,
+                   let move = energy.moves.first(where: { EnergyTracker.sameMove($0.name, name) && energy.isReady($0.slot)
+                       && energy.energyAllows($0.slot) }) {
+                    return .charge(slot: move.slot, x: move.x, move: move.name, undercharge: advice.undercharge)
+                }
+            } else if let (move, _) = decideThrow(), energy.energyAllows(move.slot) {
+                return .charge(slot: move.slot, x: move.x, move: move.name)
+            }
+        }
+        // A switch the advice wants, when the timer allows.
+        // Not again while a card tap waits to be read (it'd only be guarded, and taps stop meanwhile).
+        if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo,
+           switches.myAlive != 1,
+           switches.switchReadyIn(at: t) == 0, !switches.cardTapPending(at: t),
+           // By name; with one on the bench (names unknown without a party screen) it's that card.
+           let slot = switches.bench.first(where: { $0.name.map { Self.samePokemon($0, target) } ?? false })
+               ?? switches.benchSlot(forSpecies: target)
+               ?? (switches.bench.count == 1 ? switches.bench.first : nil) {
+            return .switchTo(card: slot.card, name: slot.name ?? target)
+        }
+        return .fastMove
+    }
+
+    /// The driver tapped a charged button but the buttons stayed up: the throw didn't go (not ready after all,
+    /// a missed tap). Forget it, so fast moves and the next decision carry on.
+    mutating func throwDidNotGo() {
+        // Its "ready" was wrong (a misread ring latches for the whole showing): it must be seen ready again.
+        if let slot = thrownSlot { energy.forgetReady(slot) }
+        thrownSlot = nil
+    }
+
+    /// What the trackers know that the HUD coach's inputs want (`BattleCoachModel.setTracked`).
+    struct Tracked: Equatable, Sendable {
+        /// Ours on the field: the header's name and the charged moves on its buttons (nicknames hide the species).
+        var myName: String?
+        var myMoves: [String]
+        var myHP: Double?
+        /// Benched HP by the roster's names (last bar while it was out, else the cards' median).
+        var myBenchHP: [String: Double]
+        var opponentName: String?
+        var opponentHP: Double?
+    }
+
+    var tracked: Tracked {
+        let s = situation(opponentEnergy: nil, at: nil)
+        var bench: [String: Double] = [:]
+        for (index, hp) in s.myBenchHP where s.myRoster.indices.contains(index) {
+            if let name = s.myRoster[index] { bench[name] = hp }
+        }
+        return Tracked(myName: switches.activeName, myMoves: s.myMoves, myHP: hp.mine.level, myBenchHP: bench,
+                       opponentName: opponent.active.map { opponent.pokemon[$0].name }, opponentHP: hp.theirs.level)
+    }
+
+    /// Opponents holding prey (Cramorant after Surf or Dive), by name: true = Arrokuda (caught above half HP),
+    /// false = Pikachu. An unshielded charged hit on one fires a counter at us (15% of our max HP + 1).
+    private(set) var preyHeld: [String: Bool] = [:]
+    /// Our last banner while one held prey: cleared once we know whether they shielded it.
+    private var ourHitOnPrey: (name: String, t: TimeInterval)?
+
+    private mutating func notePrey(user: String, move: String, at t: TimeInterval) {
+        let key = EnergyTracker.key(move)
+        if let a = opponent.active, SwitchTracker.matches(opponent.pokemon[a].name, user) {
+            // Their Surf / Dive: a catch (only Cramorant's counts — others' are just moves, and harmless to track).
+            if key == "SURF" || key == "DIVE", OpponentCatalog.key(opponent.pokemon[a].name).hasPrefix("cramorant") {
+                preyHeld[opponent.pokemon[a].name] = (hp.theirs.level ?? 1) > 0.5
+            }
+        } else if let mine = switches.activeName, Self.samePokemon(user, mine), let a = opponent.active,
+                  preyHeld[opponent.pokemon[a].name] != nil, ourHitOnPrey == nil {
+            ourHitOnPrey = (opponent.pokemon[a].name, t)
+        }
+    }
+
+    /// Our hit on a prey-holder: shielded (their count dropped around it) keeps the prey, else the counter fired.
+    private mutating func settlePrey(at t: TimeInterval) {
+        guard let hit = ourHitOnPrey, t - hit.t > 8 else { return }
+        if !shields.opponentShieldsUsed.contains(where: { abs($0 - hit.t) < 10 }) { preyHeld[hit.name] = nil }
+        ourHitOnPrey = nil
+    }
+
+    /// The opponent model's line for the opponent on the field ("Empoleon: Metal Sound 59% · energy ~35 (25–40)").
+    func opponentLine(at t: TimeInterval) -> String? { opponent.estimate(at: t)?.line }
+
+    /// The HUD's opponents. A hand-picked fast move is handed to the opponent model as certain.
+    private(set) var knownOpponents: [KnownOpponent] = []
+
+    mutating func setKnownOpponents(_ known: [KnownOpponent]) {
+        knownOpponents = known
+        opponent.knownFastMoves = Dictionary(
+            known.compactMap { k in k.fastConfirmed ? k.fastMoveName.map { (k.screenKey, $0) } : nil },
+            uniquingKeysWith: { a, _ in a })
+    }
+
+    /// The opponent on the field, by the name read off the screen (`OpponentStripReader`).
+    /// `cp` and `icons` (the header's) tell apart forms that share the name ("Kyurem").
+    /// A feature print of the opponent's sprite (`OpponentSprite`, a clean view). When the CP, icons or moves
+    /// seen already settled its form among those sharing the name, the print is a labelled example for the
+    /// gallery; when several still fit, it votes among them (`OpponentTracker.spriteVote`).
+    mutating func opponentSprite(_ print: [Float], at t: TimeInterval) {
+        guard let gallery = formGallery, let catalog, let a = opponent.active else { return }
+        commitLabels(before: t - Self.labelSettle)
+        // Not during the countdown: its frames show an empty field under their bar (114714: two "3" frames taken
+        // for Zygarde; the buttons already show then). After "GO" when it was read, else the lead's first
+        // `countdown` seconds.
+        if let start = battleStartedAt { guard t > start + 0.3 else { return } }
+        else if let lead = leadSeenAt, a == 0, t - lead < Self.countdown { return }
+        let p = opponent.pokemon[a]
+        var clues = p.clues
+        clues.seenMoves = p.seenMoves
+        clues.sprite = nil
+        clues.picked = nil
+        let fitting = catalog.fittingForms(p.name, clues: clues)
+        // Settled by the clues, or picked by hand among those still fitting: a labelled print.
+        let label = fitting.count == 1 ? fitting[0] : p.clues.picked.flatMap { fitting.contains($0) ? $0 : nil }
+        if let label {
+            pendingLabels.append((t, print, label, p.name))
+        } else if fitting.count > 1, let vote = gallery.vote(print, among: fitting) {
+            spriteVotes[p.name, default: [:]][vote.form, default: 0] += 1
+            opponent.spriteVote(vote.form, for: a)
+        }
+    }
+
+    /// Moves the labelled prints older than `cutoff` into the gallery.
+    private mutating func commitLabels(before cutoff: TimeInterval) {
+        guard let gallery = formGallery else { return }
+        while let first = pendingLabels.first, first.t <= cutoff {
+            pendingLabels.removeFirst()
+            if gallery.add(first.print, form: first.form) { spriteLabels[first.name, default: 0] += 1 }
+        }
+    }
+
+    /// The labelled prints still waiting go into the gallery (the battle's over: nothing more will come in).
+    mutating func commitPendingLabels() { commitLabels(before: .infinity) }
+
+    /// A form picked by hand in Opponent Check (species id), for the opponent shown as `screenName`.
+    mutating func formPicked(_ speciesId: String, screenName: String) {
+        opponent.formPicked(speciesId, screenName: screenName)
+    }
+
+    mutating func opponentSeen(_ name: String, cp: Int? = nil, icons: [IconColor] = [], at t: TimeInterval) {
+        let before = opponent.active, wasEmpty = opponent.pokemon.isEmpty
+        opponent.opponentIn(name, clues: OpponentCatalog.FormClues(cp: cp, icons: icons), at: t)
+        if wasEmpty, !opponent.pokemon.isEmpty { leadSeenAt = t }
+        // A new opponent: the prints just before its name read may already show it.
+        if opponent.active != before || (cp != nil && cp != opponent.active.flatMap({ opponent.pokemon[$0].clues.cp })) {
+            pendingLabels.removeAll { t - $0.t < Self.labelSettle }
+        }
+        if opponent.active != before {
+            hp.reset(.theirs)
+            opponentEnteredAt = t
+            if let a = opponent.active {
+                opponentBefore = (before, t)
+                tempo.setActive(.theirs, index: a, at: t)
+            }
+        }
+    }
+
+    /// Their switch timer (a swap by choice starts it, one after a faint doesn't), and who was out before the
+    /// latest change and when — a faint read just after the change belongs to that one.
+    private var tempo = TempoTracker()
+    private var opponentBefore: (index: Int?, at: TimeInterval)?
+    private var opponentFainted: Set<Int> = []
+
+    /// When "GO" showed (the battle clock's zero).
+    private var battleStartedAt: TimeInterval?
+    /// When their Pokémon on the field came in, and the latest update's time.
+    private var opponentEnteredAt: TimeInterval?
+    private var lastUpdate: TimeInterval = 0
+
+    // MARK: - Decisions
+
+    /// The move we'd throw now, of the ready ones: the hardest hitter going by base power and the
+    /// game's effectiveness label under its button (super effective ×1.6, not very ×0.625; STAB and
+    /// stats aren't known here). Within 10% of each other, the cheaper one; unknown power counts as equal.
+    ///
+    /// While the opponent still has a shield, a cheaper ready move than that is thrown first as a
+    /// bait (`bait` true): if they shield it, the harder one follows unshielded; if they don't, it
+    /// still lands. With no shields left there's nothing to bait, so the hardest hitter goes.
+    func decideThrow() -> (move: EnergyTracker.Move, bait: Bool)? {
+        let ready = energy.moves.filter { energy.isReady($0.slot) }
+        func hit(_ move: EnergyTracker.Move) -> Double {
+            let multiplier = switch effects[move.slot] {
+            case .superEffective: 1.6
+            case .notVeryEffective: 0.625
+            case nil: 1.0
+            }
+            return Double(powers[move.name] ?? 100) * multiplier
+        }
+        func cheaper(_ a: EnergyTracker.Move, _ b: EnergyTracker.Move) -> Bool { (a.cost ?? 0, a.slot) < (b.cost ?? 0, b.slot) }
+        guard let best = ready.map(hit).max(),
+              let nuke = ready.filter({ hit($0) >= best / 1.1 }).min(by: cheaper) else { return nil }
+        // Unread shields count as some left (the start of a battle).
+        if (shields.opponentShields ?? 2) > 0, let nukeCost = nuke.cost,
+           let bait = ready.filter({ ($0.cost ?? .max) < nukeCost }).min(by: cheaper) {
+            return (bait, true)
+        }
+        return (nuke, false)
+    }
+
+    /// What a shield or throw decision knows about the battle.
+    struct Situation: Sendable {
+        var opponent: String
+        /// The opponent's species with its form, as the opponent model resolved it ("Kyurem (White)" for "Kyurem").
+        var opponentForm: String?
+        /// For a shield: the most the opponent could have had before this throw. For a throw: their
+        /// expected energy now. Nil: not tracked.
+        var opponentEnergy: Double?
+        /// Seconds left in their current fast move (assumed phase; nil: not running / unknown).
+        var opponentCooldown: TimeInterval?
+        /// How long their Pokémon on the field has been in (nil: unknown).
+        var opponentInFor: TimeInterval?
+        /// Seconds until they can switch by choice again (0: they can now; `TempoTracker`).
+        var opponentSwitchIn: TimeInterval = 0
+        /// Seconds until we can switch by choice again (0: we can now; `SwitchTracker.switchReadyIn`).
+        var mySwitchIn: TimeInterval = 0
+        /// How long a charged move of ours has been ready (nil: none is).
+        var myReadyFor: TimeInterval?
+        /// Our energy (at least each ready move's cost) and the moves that are ready, by name.
+        var myEnergy: Double?
+        var myReady: [String] = []
+        /// Their believed fast move, and the charged moves seen from them this battle.
+        var opponentFastMove: String?
+        var opponentSeenMoves: [String]
+        /// Our Pokémon, by name and by the charged moves on its buttons (nicknames hide the species).
+        var myName: String?
+        var myMoves: [String]
+        var myShields: Int?
+        var opponentShields: Int?
+        /// HP as a share of the bar (nil: not read).
+        var myHP: Double?
+        var opponentHP: Double?
+
+        // The rest of both teams, for 3v3 rollouts.
+        /// Our party by party index (names as read; nil: not known), which have fainted, and the bench's
+        /// HP from the switch cards by party index.
+        var myRoster: [String?] = []
+        var myFainted: Set<Int> = []
+        /// How far ahead a throw call looks (`actionLag`): our fast moves that land before the tap does count.
+        var lookAhead: TimeInterval = 0
+        /// Our Pokémon left as the header shows it (nil: not read). Counts a faint the roster couldn't place.
+        var myAlive: Int?
+        /// Each side down to its last Pokémon (a 1v1 from here). By the header's count or the roster's faints:
+        /// live 2026-11-24 a faint was missed by the roster while the header said 1 left.
+        var isLastVsLast: Bool {
+            (myAlive == 1 || myFainted.count >= 2) && opponentAlive == 1
+        }
+        /// Search as soon as every surviving opponent has been revealed, including a known 3v3.
+        /// The advisor separately checks that the tracked HP / energy needed to build it are available.
+        var hasKnownRemainingTeam: Bool {
+            guard let alive = opponentAlive, alive > 0 else { return false }
+            return alive == 1 || opponents.filter { !$0.fainted && ($0.hp.map { $0 >= 0.02 } ?? true) }.count == alive
+        }
+        var myBenchHP: [Int: Double] = [:]
+        /// Energy banked per Pokémon, each known by its charged moves (`EnergyTracker.energies`).
+        var myEnergies: [(moves: [String], energy: Double)] = []
+        /// Opponents revealed so far, in order, and how many they have left.
+        var opponents: [OpponentState] = []
+        var opponentActive: Int?
+        var opponentAlive: Int?
+        /// The HUD's opponents (Opponent Check), for their exact movesets.
+        var knownOpponents: [KnownOpponent] = []
+        /// The forced-switch prompt's options (names as read): exactly who's left to pick from.
+        var promptOptions: [String] = []
+        /// Their Pokémon on the field holds prey (Cramorant): true Arrokuda, false Pikachu, nil none.
+        var opponentPrey: Bool?
+        /// Seconds since "GO", and how many charged moves they've thrown at us before this one (for the shield net).
+        var battleElapsed: TimeInterval?
+        var shieldOpportunity = 0
+    }
+
+    /// An opponent as the HUD's Opponent Check has it (picked, detected, or guessed from the rankings).
+    struct KnownOpponent: Codable, Sendable, Equatable {
+        var speciesId: String
+        var speciesName: String
+        var fastMoveId: String
+        var fastMoveName: String?
+        /// The fast move was picked by hand: trusted over the opponent model's inference.
+        var fastConfirmed: Bool
+        var chargedMoveIds: [String]
+        var shadow: Bool
+
+        /// The name the screen shows for it: the species without a form in brackets ("Gourgeist (Small)" → Gourgeist).
+        var screenKey: String { OpponentCatalog.key(String(speciesName.prefix { $0 != "(" })) }
+    }
+
+    /// One revealed opponent as the trackers see it.
+    struct OpponentState: Sendable, Equatable {
+        var name: String
+        /// Expected energy now, believed fast move, charged moves seen, last HP seen (nil: assume full).
+        var energy: Double
+        var fastMove: String?
+        var seenMoves: [String]
+        var hp: Double?
+        /// The species with its form, when the opponent model resolved one (see `Situation.opponentForm`).
+        var form: String? = nil
+        /// Seen to faint (the header's count dropped while it was out, or just after it went).
+        var fainted = false
+    }
+
+    struct ShieldAdvice: Equatable, Sendable {
+        var shield: Bool
+        var reason: String
+    }
+
+    /// A voluntary-switch decision: the Pokémon to switch to (species name), or nil to stay, and why.
+    struct SwitchAdvice: Equatable, Sendable {
+        var switchTo: String?
+        var reason: String
+    }
+
+    /// A throw decision: the move to throw now, or nil to hold (keep fast-moving), and why.
+    struct ThrowAdvice: Equatable, Sendable {
+        var move: String?
+        var reason: String
+        /// The move knocks them out even undercharged: stop the minigame at the first rating (NICE!), and
+        /// get back to fast moves (energy for the next one) sooner.
+        var undercharge = false
+    }
+
+    /// Decides a shield from the battle state (the HUD builds one from the team and the engine's shield
+    /// logic). Nil, or nil returned: the plain rule below.
+    var shieldAdvisor: (@Sendable (Situation) -> ShieldAdvice?)?
+    /// Decides throws from the battle state (the engine's battle AI); nil, or nil returned: `decideThrow`.
+    var throwAdvisor: (@Sendable (Situation) -> ThrowAdvice?)?
+    /// The latest throw advice while a move is ready, and when it was worked out.
+    private var throwAdvice: ThrowAdvice?
+    private var throwAdviceAt: TimeInterval = -100
+    /// Since when a charged move has been ready without a throw (the catch watch's extra fast moves count from it).
+    private var readySince: TimeInterval?
+    /// How often the throw advice is worked out again while a move is ready.
+    static let throwAdviceInterval: TimeInterval = 0.25
+    /// The advice for the throw it was asked about (the tracker's index), so it's worked out once.
+    private var shieldAdvice: (throwIndex: Int, advice: ShieldAdvice)?
+    /// Ask the host for 3v3 shield rollouts at each throw (`takeRolloutRequest` / `refineShield`).
+    var wantsShieldRollouts = false
+    /// A throw at us the host should roll out: its index in `shields.throwsAtUs`, and the state then.
+    private var rolloutRequest: (throwIndex: Int, situation: Situation)?
+    /// Rollout advice per throw, which beats the quick advisor's.
+    private var rolledShield: [Int: ShieldAdvice] = [:]
+    /// Ask the host for stay-or-switch advice while a switch is available (`takeSwitchRequest` / `refineSwitch`).
+    var wantsSwitchAdvice = false
+    /// How often the switch advice is asked for again while nothing changes.
+    static let switchAdviceInterval: TimeInterval = 5
+    /// How long a "switch" call waits for the human to switch.
+    static let switchCallWindow: TimeInterval = 10
+    private var switchRequest: (id: Int, situation: Situation)?
+    /// A forced pick for the host to work out: the call, the state, and who fainted.
+    private var pickRequest: (callIndex: Int, situation: Situation, fainted: String?)?
+    private var switchRequestsMade = 0
+    /// The matchup the last request was for, when, and whether one is still out.
+    private var switchAskedFor: (key: String, t: TimeInterval)?
+    private var switchInFlight = false
+    /// The latest switch advice, for the matchup it was worked out for.
+    private(set) var switchAdvice: (key: String, t: TimeInterval, advice: SwitchAdvice)?
+    /// Who the switch advice for the matchup on screen says to bring in; nil: stay, or not advised yet.
+    var adviceSwitchTarget: String? {
+        guard let switchAdvice, switchAdvice.key == matchupKey else { return nil }
+        return switchAdvice.advice.switchTo
+    }
+    /// Ask the host for the win con once their remaining team is known (`takeEndgameRequest` /
+    /// `refineEndgame`, `BattleAdvisor.endgame`).
+    var wantsEndgameAdvice = false
+    /// How often the win con is worked out again while the endgame lasts (a replay may ask more often).
+    static let endgameAdviceInterval: TimeInterval = 2
+    var endgameInterval = Self.endgameAdviceInterval
+    private var endgameRequest: (id: Int, situation: Situation)?
+    private var endgameRequestsMade = 0
+    private var endgameAskedAt: TimeInterval?
+    private var endgamePosition: EndgamePosition?
+    private var endgameDirective: (call: EndgameSolver.Call, position: EndgamePosition, askedAt: TimeInterval)?
+    private var endgameInFlight = false
+    /// The latest win con, and when it came back.
+    private(set) var endgameCall: (t: TimeInterval, call: EndgameSolver.Call)?
+    /// Each change of win con this battle, for the report.
+    private(set) var endgameLog: [(t: TimeInterval, call: EndgameSolver.Call)] = []
+
+    /// The open "switch to …" call, and the voluntary switch last seen.
+    private var voluntaryCall: Int?
+    private var lastVoluntarySeen: TimeInterval?
+    /// The last HP seen on each opponent (by name), kept while it's benched.
+    private var opponentLastHP: [String: Double] = [:]
+    /// The same for ours, by the header's name.
+    private var myLastHP: [String: Double] = [:]
+
+
+    /// Shield or not, and why. Without an advisor (or with no team to go on): shield while shields last.
+    func decideShield() -> ShieldAdvice {
+        if let rolled = rolledShield[shields.throwsAtUs.count - 1] { return rolled }
+        if let shieldAdvice, shieldAdvice.throwIndex == shields.throwsAtUs.count - 1 { return shieldAdvice.advice }
+        let left = shields.myShields ?? 0
+        return ShieldAdvice(shield: left > 0, reason: left > 0 ? "shields left" : "no shields left")
+    }
+
+    private mutating func adviseShield() {
+        let index = shields.throwsAtUs.count - 1
+        guard let shieldAdvisor, index >= 0, shieldAdvice?.throwIndex != index else { return }
+        if let advice = shieldAdvisor(situation(opponentEnergy: opponent.energyBeforeLastThrow(), at: nil)) {
+            shieldAdvice = (index, advice)
+        }
+    }
+
+    /// The matchup a switch decision is about: who's out on each side.
+    private var matchupKey: String {
+        // Our HP in tenths too: a switch can become right as ours runs low (the two-left doomed swap).
+        "\(switches.activeName ?? "?")|\(opponent.active.map { opponent.pokemon[$0].name } ?? "?")|\(hp.mine.level.map { Int($0 * 10) } ?? -1)"
+    }
+
+    /// A forced pick for the host to work out (`BattleAdvisor.forcedPick`), once per prompt.
+    mutating func takePickRequest() -> (callIndex: Int, situation: Situation, fainted: String?)? {
+        defer { pickRequest = nil }
+        return pickRequest
+    }
+
+    /// The host's forced pick: the open call takes it.
+    mutating func refinePick(_ advice: SwitchAdvice?, callIndex: Int) {
+        guard let advice, let target = advice.switchTo, calls.indices.contains(callIndex), calls[callIndex].human == nil else { return }
+        calls[callIndex].intended = "pick \(target)"
+        calls[callIndex].reason = advice.reason
+    }
+
+    /// A stay-or-switch question for the host, if one is due.
+    mutating func takeSwitchRequest() -> (id: Int, situation: Situation)? {
+        defer { switchRequest = nil }
+        return switchRequest
+    }
+
+    /// The host's stay-or-switch advice for request `id`. A "switch" opens a call (once per matchup).
+    mutating func refineSwitch(_ advice: SwitchAdvice?, id: Int, at t: TimeInterval) {
+        guard id == switchRequestsMade else { return }
+        switchInFlight = false
+        guard let advice, let asked = switchAskedFor, asked.key == matchupKey,
+              switches.myAlive != 1, switches.switchReadyIn(at: t) == 0 else { return }
+        switchAdvice = (asked.key, t, advice)
+        if let target = advice.switchTo, voluntaryCall == nil,
+           !calls.contains(where: { $0.kind == .switch && $0.human == nil }) {
+            calls.append(Call(kind: .switch, t: t, intended: "switch to \(target)", reason: advice.reason))
+            voluntaryCall = calls.count - 1
+        } else if advice.switchTo == nil, let i = voluntaryCall {
+            // It changed its mind before the human switched.
+            close(i, human: "stayed", at: nil, agrees: false)
+            voluntaryCall = nil
+        }
+    }
+
+    /// Asks for switch advice while a voluntary switch is possible, and scores the human's switches.
+    private mutating func trackSwitches(at t: TimeInterval) {
+        // A voluntary switch by the human: score it against the advice.
+        if let last = switches.lastVoluntarySwitch, last != lastVoluntarySeen {
+            lastVoluntarySeen = last
+            let into = switches.activeName ?? "?"
+            if let i = voluntaryCall {
+                let intended = String(calls[i].intended.dropFirst("switch to ".count))
+                close(i, human: "switched to \(into)", at: last, agrees: Self.samePokemon(intended, into))
+                voluntaryCall = nil
+            } else if let advice = switchAdvice, advice.advice.switchTo == nil, last - advice.t < Self.switchCallWindow,
+                      // Advice within a reaction time of the switch showing came after the tap (the header lags it).
+                      last - advice.t >= Self.reactionTime {
+                calls.append(Call(kind: .switch, t: advice.t, intended: "stay", reason: advice.advice.reason))
+                close(calls.count - 1, human: "switched to \(into)", at: last, agrees: false)
+            }
+            switchAdvice = nil
+        }
+        if let i = voluntaryCall, t - calls[i].t > Self.switchCallWindow {
+            close(i, human: "stayed", at: nil, agrees: false)
+            voluntaryCall = nil
+        }
+        // Ask while a switch is possible: buttons up, timer clear, someone on the bench, nothing else on screen.
+        guard wantsSwitchAdvice, !switchInFlight, switches.inBattle, !energy.moves.isEmpty,
+              switches.myAlive != 1,
+              switches.switchReadyIn(at: t) == 0, !switches.bench.isEmpty,
+              switches.prompt == nil, shields.prompt == nil else { return }
+        let key = matchupKey
+        if let asked = switchAskedFor, asked.key == key, t - asked.t < Self.switchAdviceInterval { return }
+        switchAskedFor = (key, t)
+        switchInFlight = true
+        switchRequestsMade += 1
+        switchRequest = (switchRequestsMade, situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t))
+    }
+
+    /// A win-con question for the host, if one is due.
+    mutating func takeEndgameRequest() -> (id: Int, situation: Situation)? {
+        defer { endgameRequest = nil }
+        return endgameRequest
+    }
+
+    /// The host's win con for request `id`.
+    mutating func refineEndgame(_ call: EndgameSolver.Call?, id: Int, at t: TimeInterval) {
+        guard id == endgameRequestsMade else { return }
+        endgameInFlight = false
+        let current = situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t)
+        guard let call, current.hasKnownRemainingTeam else { return }
+        endgameCall = (t, call)
+        if let position = endgamePosition, let askedAt = endgameAskedAt {
+            endgameDirective = (call, position, askedAt)
+        }
+        if endgameLog.last?.call != call { endgameLog.append((t, call)) }
+        // Let the driver act on a fresh result without waiting for the next periodic throw calculation.
+        throwAdviceAt = -100
+        adviseThrow(at: t)
+    }
+
+    /// Search immediately when the remaining team is known, and again when the inputs change.
+    private mutating func trackEndgame(at t: TimeInterval) {
+        let situation = situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t)
+        if !situation.hasKnownRemainingTeam {
+            endgameCall = nil
+            endgamePosition = nil
+            endgameDirective = nil
+        }
+        guard wantsEndgameAdvice, !endgameInFlight, situation.hasKnownRemainingTeam, switches.inBattle, !energy.moves.isEmpty,
+              switches.prompt == nil, shields.prompt == nil else { return }
+        let position = EndgamePosition(situation)
+        if let asked = endgameAskedAt, t - asked < endgameInterval, position == endgamePosition { return }
+        if position != endgamePosition {
+            endgameCall = nil
+            endgameDirective = nil
+        }
+        endgameAskedAt = t
+        endgameInFlight = true
+        endgameRequestsMade += 1
+        endgamePosition = position
+        endgameRequest = (endgameRequestsMade, situation)
+    }
+
+    /// A solver result describes one position, not a plan to keep executing as HP, energy or survivors change.
+    /// Exact observed values deliberately invalidate it on new evidence; timer buckets cover at most one turn.
+    struct EndgamePosition: Equatable {
+        var names: [String?]
+        var moves: [String]
+        var ready: [String]
+        var hp: [Double?]
+        var energy: [Double?]
+        var shields: [Int?]
+        var alive: [Int?]
+        var fainted: Set<Int>
+        var benchHP: [Int: Double]
+        var benchEnergy: [String: Int]
+        var switchTurns: [Int]
+        var knownOpponents: [KnownOpponent]
+        var opponentPrey: Bool?
+        var opponents: [OpponentState]
+        var opponentActive: Int?
+        var opponentFastTurns: Int?
+        var battleTurn: Int?
+
+        init(_ c: Situation) {
+            names = [c.myName, c.opponent, c.opponentForm] + c.myRoster
+            moves = c.myMoves + c.opponentSeenMoves + [c.opponentFastMove ?? ""]
+            ready = c.myReady
+            hp = [c.myHP, c.opponentHP]
+            energy = [c.myEnergy, c.opponentEnergy]
+            shields = [c.myShields, c.opponentShields]
+            alive = [c.myAlive, c.opponentAlive]
+            fainted = c.myFainted
+            benchHP = c.myBenchHP
+            benchEnergy = Dictionary(c.myEnergies.map { ($0.moves.sorted().joined(separator: "|"), Int($0.energy.rounded())) },
+                                     uniquingKeysWith: { a, _ in a })
+            switchTurns = [c.mySwitchIn, c.opponentSwitchIn].map { Int(ceil(max(0, $0) / 0.5)) }
+            knownOpponents = c.knownOpponents
+            opponentPrey = c.opponentPrey
+            opponents = c.opponents
+            opponentActive = c.opponentActive
+            opponentFastTurns = c.opponentCooldown.map { Int(ceil(max(0, $0) / 0.5)) }
+            battleTurn = c.battleElapsed.map { Int($0 / 0.5) }
+        }
+    }
+
+    static func winningAction(_ call: EndgameSolver.Call, position: EndgamePosition,
+                              current: Situation, age: TimeInterval) -> EndgameSolver.Directive? {
+        guard age >= 0, age <= 1.2, call.winnable == true, position == EndgamePosition(current) else { return nil }
+        return call.action
+    }
+
+    static func endgameThrow(_ call: EndgameSolver.Call, position: EndgamePosition,
+                             current: Situation, age: TimeInterval) -> String? {
+        guard age >= 0, age <= actionLag, call.winnable == true, position == EndgamePosition(current),
+              let move = call.requiredThrow, current.myReady.contains(where: { EnergyTracker.sameMove($0, move) }) else { return nil }
+        return move
+    }
+
+    /// The throw at us the host should roll out (once per throw), if any.
+    mutating func takeRolloutRequest() -> (throwIndex: Int, situation: Situation)? {
+        defer { rolloutRequest = nil }
+        return rolloutRequest
+    }
+
+    /// The host's 3v3 rollout advice for throw `throwIndex`: it replaces the quick call, and an open shield
+    /// call for that throw takes it.
+    mutating func refineShield(_ advice: ShieldAdvice, throwIndex: Int) {
+        rolledShield[throwIndex] = advice
+        if let call = shieldCall, call.throwIndex == throwIndex, calls[call.index].human == nil {
+            calls[call.index].intended = advice.shield ? "shield" : "not shield"
+            calls[call.index].reason = advice.reason
+        }
+    }
+
+    /// The opponent's HP on the field: its bar, else — one coming back in, its bar fading in under "Go, X!" — what it
+    /// had when it last went out. Nil only for one never read: assumed full. (Live 2026-11-24 a ~30% Ho-Oh back
+    /// in was taken as full, and Reshiram threw Draco Meteor into it.)
+    private func theirHP(_ name: String?) -> Double? {
+        hp.theirs.level ?? name.flatMap { opponentLastHP[$0] }
+    }
+
+    private func situation(opponentEnergy: Double?, at t: TimeInterval?) -> Situation {
+        let them = opponent.active.map { opponent.pokemon[$0] }
+        let ready = energy.moves.filter { energy.isReady($0.slot) }
+        let readyCost = ready.compactMap(\.cost).max().map(Double.init)
+        var s = Situation(
+            opponent: them?.name ?? "", opponentEnergy: opponentEnergy,
+            opponentCooldown: t.flatMap { opponent.fastMoveRemaining(at: $0) },
+            myEnergy: [energy.energy, readyCost].compactMap { $0 }.max(), myReady: ready.map(\.name),
+            opponentFastMove: them?.ranked.first?.move.name, opponentSeenMoves: them?.seenMoves ?? [],
+            myName: switches.activeName, myMoves: (energy.moves.isEmpty ? energy.lastMoves : energy.moves).map(\.name),
+            myShields: shields.myShields, opponentShields: shields.opponentShields,
+            myHP: hp.mine.level, opponentHP: theirHP(them?.name))
+        s.opponentForm = them?.species?.name
+        s.myRoster = switches.roster
+        s.myFainted = switches.fainted
+        s.myAlive = switches.myAlive
+        // A benched Pokémon's HP: its bar from when it was last out; one that hasn't been out is full. (The
+        // switch cards' HP reads are biased low — a full Blastoise read 0.34–0.66 — so they aren't used.)
+        s.myBenchHP = Dictionary(switches.bench.compactMap { slot in
+            slot.name.flatMap { name in myLastHP.first { SwitchTracker.matches($0.key, name) }?.value }.map { (slot.partyIndex, $0) }
+        }, uniquingKeysWith: { a, _ in a })
+        s.myEnergies = energy.energies
+        let at = t ?? 0
+        s.opponents = opponent.pokemon.indices.map { i in
+            let estimate = opponent.estimate(for: i, at: at)
+            let p = opponent.pokemon[i]
+            return OpponentState(name: p.name, energy: estimate.energy, fastMove: p.ranked.first?.move.name,
+                                 seenMoves: p.seenMoves, hp: i == opponent.active ? theirHP(p.name) : opponentLastHP[p.name],
+                                 form: p.species?.name, fainted: opponentFainted.contains(i))
+        }
+        s.opponentActive = opponent.active
+        s.opponentAlive = opponentAlive
+        s.knownOpponents = knownOpponents
+        s.opponentInFor = opponentEnteredAt.map { (t ?? lastUpdate) - $0 }
+        s.opponentSwitchIn = tempo.switchRemaining(.theirs, at: t ?? lastUpdate)
+        s.mySwitchIn = switches.switchReadyIn(at: t ?? lastUpdate)
+        s.myReadyFor = readySince.map { (t ?? lastUpdate) - $0 }
+        s.promptOptions = switches.prompt?.options.map(\.name) ?? []
+        s.opponentPrey = them.flatMap { preyHeld[$0.name] }
+        s.battleElapsed = battleStartedAt.map { (t ?? lastUpdate) - $0 }
+        s.shieldOpportunity = max(0, shields.throwsAtUs.count - 1)
+        return s
+    }
+
+    /// The throw advice, worked out again every `throwAdviceInterval` while a move is ready.
+    private mutating func adviseThrow(at t: TimeInterval) {
+        guard let throwAdvisor, thrownSlot == nil, energy.moves.contains(where: { energy.isReady($0.slot) }) else {
+            throwAdvice = nil
+            readySince = nil
+            return
+        }
+        if readySince == nil { readySince = t }
+        guard t - throwAdviceAt >= Self.throwAdviceInterval else { return }
+        throwAdviceAt = t
+        var situation = situation(opponentEnergy: opponent.estimate(at: t + Self.actionLag)?.energy, at: t)
+        situation.lookAhead = Self.actionLag
+        throwAdvice = throwAdvisor(situation)
+        if let directive = endgameDirective {
+            let current = self.situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t)
+            if let action = Self.winningAction(directive.call, position: directive.position,
+                                              current: current, age: t - directive.askedAt) {
+                let move: String? = if case .throwMove(let name) = action { name } else { nil }
+                throwAdvice = .init(move: move,
+                                    reason: String(localized: "win con: follow the winning continuation",
+                                                   comment: "Battle bot follows the current known-team search result"))
+                return
+            }
+            if let move = Self.endgameThrow(directive.call, position: directive.position, current: current, age: t - directive.askedAt) {
+                throwAdvice = .init(move: move, reason: "endgame: holding loses; \(move) keeps a winning line")
+            }
+        }
+    }
+
+    func decidePick(_ prompt: SwitchPrompt) -> SwitchOption? {
+        prompt.options.first
+    }
+
+    // MARK: - Input
+
+    mutating func apply(_ s: BattleSnapshot, at t: TimeInterval) {
+        noteSendIn(s, at: t)
+        // A label belongs to the button it sits under (a single move's button is centred).
+        if let labels = s.moveEffects {
+            effects = [:]
+            for label in labels {
+                let buttons = energy.moves.isEmpty ? ChargedButtonReader.centresX.enumerated().map { ($0.offset, $0.element) }
+                                                   : energy.moves.map { ($0.slot, $0.x) }
+                if let slot = buttons.min(by: { abs($0.1 - label.x) < abs($1.1 - label.x) })?.0 { effects[slot] = label.effect }
+            }
+        }
+        switches.apply(s, at: t)
+        shields.apply(s, at: t)
+        energy.apply(s, at: t)
+        _ = switches.takeNotes()
+        _ = shields.takeNotes()
+        _ = energy.takeNotes()
+        trackOpponent(s, at: t)
+        if let alive = s.myAlive { myAlive = alive }
+        resolveOutcomes(s, at: t)
+        update(at: t)
+    }
+
+    /// Before the battle: an opponent's "Go, X!" (not one of ours) starts the pre-start taps; a party screen, a
+    /// result or the battle starting ends them.
+    private mutating func noteSendIn(_ s: BattleSnapshot, at t: TimeInterval) {
+        if s.partyScreen != nil || s.result != nil || switches.inBattle { sendInAt = nil }
+        guard !switches.inBattle, s.partyScreen == nil, s.result == nil, let lines = s.screenText else { return }
+        for line in lines {
+            let text = line.text.trimmingCharacters(in: .whitespaces)
+            guard text.lowercased().hasPrefix("go,") else { continue }
+            let name = String(text.dropFirst(3)).trimmingCharacters(in: CharacterSet(charactersIn: " !."))
+            guard name.filter(\.isLetter).count >= 3,
+                  !switches.teamNames.contains(where: { Self.samePokemon($0, name) }),
+                  !switches.roster.contains(where: { $0.map { Self.samePokemon($0, name) } ?? false }) else { continue }
+            sendInAt = t
+        }
+    }
+
+    /// Feeds the opponent model: when fast moves run (our buttons show), their throws (a shield
+    /// prompt for us), move banners, and our HP-bar drops (their fast moves landing).
+    private mutating func trackOpponent(_ s: BattleSnapshot, at t: TimeInterval) {
+        if s.battleStarted == true {
+            battleStartedAt = t
+            opponent.reset()
+            tempo = TempoTracker()
+            opponentBefore = nil
+            opponentFainted = []
+            hp = HPTracker()
+            dropsSeen = 0
+            throwsSeen = 0
+            rolledShield = [:]
+            endgameCall = nil
+            endgameLog = []
+            endgameAskedAt = nil
+            endgamePosition = nil
+            endgameDirective = nil
+            endgameInFlight = false
+            endgameRequestsMade += 1
+            opponentLastHP = [:]
+            preyHeld = [:]
+            ourHitOnPrey = nil
+            myLastHP = [:]
+        }
+        opponent.setRunning(!energy.moves.isEmpty, at: t)
+        if shields.throwsAtUs.count < throwsSeen { throwsSeen = 0 }
+        while throwsSeen < shields.throwsAtUs.count {
+            opponent.opponentThrew(at: shields.throwsAtUs[throwsSeen].start)
+            if wantsShieldRollouts {
+                rolloutRequest = (throwsSeen, situation(opponentEnergy: opponent.energyBeforeLastThrow(), at: t))
+            }
+            throwsSeen += 1
+        }
+        if let alive = s.opponentAlive {
+            // A faint: the one out, or — read just after the change — the one it replaced (that swap was forced).
+            if let was = opponentAlive, alive < was {
+                let recent = opponentBefore.flatMap { t - $0.at <= TempoTracker.lateFaintWindow ? $0.index : nil }
+                if let fainted = recent ?? opponent.active {
+                    tempo.fainted(.theirs, index: fainted, at: t)
+                    opponentFainted.insert(fainted)
+                }
+                opponentBefore = nil
+            }
+            opponentAlive = alive
+        }
+        if let level = hp.theirs.level, let a = opponent.active { opponentLastHP[opponent.pokemon[a].name] = level }
+        // Under the name the bar belongs to (`hpFor`): the header may already show the next one in.
+        if let level = hp.mine.level, let name = hpFor { myLastHP[name] = level }
+        for line in s.screenText ?? [] {
+            guard let range = line.text.range(of: " used ", options: .caseInsensitive) else { continue }
+            let user = String(line.text[..<range.lowerBound])
+            let move = String(line.text[range.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "!. •"))
+            opponent.moveBanner(user: user, move: move, at: t)
+            notePrey(user: user, move: move, at: t)
+        }
+        // Our bar's drops belong to the Pokémon out; a new one starts afresh, and its damage shares with it.
+        if let name = switches.activeName, name != hpFor {
+            hpFor = name
+            hp.reset(.mine)
+            dropsSeen = 0
+            let catalog = catalog
+            opponent.mine = name
+            opponent.hitShare = { them, move in catalog?.hitShare(opponent: them, fastMove: move, mine: name) }
+            opponent.hitEffect = { them, move in catalog?.effectiveness(attacker: them, fastMove: move, defender: name) }
+            let ours = myFastMoves.first { Self.samePokemon($0.key, name) }?.value
+            opponent.ourEffect = { them in ours.flatMap { catalog?.effectiveness(attacker: name, fastMove: $0, defender: them) } }
+        }
+        if let flash = s.flash {
+            if t - lastLabelAt > Self.labelGap { opponent.effectivenessLabel(superEffective: flash == .superEffective, at: t) }
+            lastLabelAt = t
+        }
+        if let bars = s.hpBars {
+            hp.apply(bars, at: t)
+            if hp.mine.drops.count < dropsSeen { dropsSeen = 0 }
+            for drop in hp.mine.drops.dropFirst(dropsSeen) { opponent.ourDrop(drop.amount, at: drop.t) }
+            dropsSeen = hp.mine.drops.count
+        }
+        settlePrey(at: t)
+        opponent.tick(at: t)
+        _ = opponent.takeNotes()
+    }
+
+    /// Which of the ready moves went, from the energy once the buttons are back: it fell by about the
+    /// move's cost (a fast move or two may have landed since, so up to ~12 less). Nil until the energy
+    /// has been read again, or when the energy before wasn't known exactly.
+    private func thrownByEnergyDrop(_ ready: [EnergyTracker.Move], before: Double?) -> EnergyTracker.Move? {
+        guard let before, energy.estimatedAt != nil, let after = energy.energy,
+              energy.moves.allSatisfy({ move in ready.contains { $0.slot == move.slot && EnergyTracker.sameMove($0.name, move.name) } })
+        else { return nil }
+        let drop = before - after
+        let fits = ready.filter { move in move.cost.map { Double($0) >= drop - 2 && Double($0) <= drop + 14 } ?? false }
+        return fits.count == 1 ? fits.first : nil
+    }
+
+    /// Fills in what the human did when no tap was seen for it (a recording made on the phone, a
+    /// missed click), from what the game shows next.
+    private mutating func resolveOutcomes(_ s: BattleSnapshot, at t: TimeInterval) {
+        if let hidden = hiddenCharge {
+            let banner = (s.screenText ?? []).map(\.text).first { $0.lowercased().contains(" used ") }
+            let thrown = banner.flatMap { line in
+                let move = EnergyTracker.key(String(line[line.range(of: " used ", options: .caseInsensitive)!.upperBound...]))
+                return hidden.ready.first { EnergyTracker.sameMove($0.name, move) }
+            }
+            let index = hidden.index
+            // Their throw hides the buttons and brings the prompt within about a second; after ours the
+            // minigame and animation run for seconds first, so a prompt later than that is their next move.
+            if s.shieldPrompt == .incoming || s.shieldPrompt == .offer || s.shieldPrompt == .noneLeft,
+               t - hidden.t <= Self.theirThrowWindow, !theirsFirst {
+                // Their move hid the buttons. Either we didn't throw, or we did and lost the charged-move priority
+                // tie (CMP) — then ours still goes, after theirs: wait for its banner or the energy drop.
+                theirsFirst = true
+            } else if let thrown {
+                close(index, human: theirsFirst ? "threw \(thrown.name) after theirs (lost CMP)" : "threw \(thrown.name)",
+                      at: hidden.t, agrees: Self.same(calls[index].move, thrown.name))
+                hiddenCharge = nil
+                theirsFirst = false
+            } else if theirsFirst {
+                // Ours would follow their move's shield decision and animation (seconds): judge once the buttons
+                // are back, by the energy.
+                guard energy.estimatedAt != nil || t - hidden.t > Self.energyWindow else { return }
+                if let thrown = thrownByEnergyDrop(hidden.ready, before: hidden.energy) {
+                    close(index, human: "threw \(thrown.name) after theirs (lost CMP)", at: hidden.t,
+                          agrees: Self.same(calls[index].move, thrown.name))
+                } else {
+                    // A hold call agrees (the bot hadn't wanted to throw yet either). A throw call their move beat by
+                    // less than a reaction time wasn't the human's choice: unknown.
+                    let agrees: Bool? = calls[index].move == nil ? true : (hidden.t - (calls[index].botAt ?? calls[index].t) < Self.reactionTime ? nil : false)
+                    close(index, human: "held (their move came first)", at: nil, agrees: agrees)
+                }
+                hiddenCharge = nil
+                theirsFirst = false
+            } else if t - hidden.t > Self.outcomeWindow {
+                if switches.active != hidden.active {
+                    close(index, human: "switched instead", at: nil, agrees: false)
+                } else if let alive = myAlive, let before = hidden.alive, alive < before {
+                    close(index, human: "fainted first", at: nil, agrees: nil)
+                } else if hidden.ready.count == 1, let only = hidden.ready.first {
+                    // No banner read, but only one move could have gone.
+                    close(index, human: "threw \(only.name)", at: hidden.t, agrees: Self.same(calls[index].move, only.name))
+                } else if let thrown = thrownByEnergyDrop(hidden.ready, before: hidden.energy) {
+                    close(index, human: "threw \(thrown.name)", at: hidden.t, agrees: Self.same(calls[index].move, thrown.name))
+                } else if energy.estimatedAt == nil, t - hidden.t < Self.energyWindow {
+                    return      // wait for the buttons to be read again
+                } else {
+                    close(index, human: "threw (move not read)", at: nil, agrees: nil)
+                }
+                hiddenCharge = nil
+            }
+        }
+        // A shield call settles with the throw: our count dropped, or it didn't.
+        if let call = shieldCall, call.throwIndex < shields.throwsAtUs.count, shields.throwsAtUs[call.throwIndex].settled {
+            let item = shields.throwsAtUs[call.throwIndex]
+            let human = item.shielded ? "shielded" : "didn't shield"
+            close(call.index, human: human, at: item.shieldTapAt ?? item.notNowAt,
+                  agrees: calls[call.index].intended == (item.shielded ? "shield" : "not shield"))
+            shieldCall = nil
+        }
+        // A forced pick: the next Pokémon in.
+        // Every option seen while the prompt is up (the last reads, as the panel slides away, can miss one) — each
+        // spelling, so a misread first one ("erave er") doesn't hide the species name a pick is checked against.
+        for option in switches.prompt?.options ?? [] where !lastPromptOptions.contains(option.name) {
+            lastPromptOptions.append(option.name)
+        }
+        if let pick = pickedAfter {
+            // The next name in that's one of the options (the header shows other text mid-animation).
+            if let name = switches.activeName, !(pick.before.map { SwitchTracker.matches($0, name) } ?? false),
+               pick.options.isEmpty || pick.options.contains(where: { Self.samePokemon($0, name) }) {
+                let intended = calls[pick.index].intended.dropFirst("pick ".count)
+                close(pick.index, human: "picked \(name)", at: nil, agrees: Self.samePokemon(String(intended), name))
+                pickedAfter = nil
+            } else if t - pick.t > Self.pickWindow {
+                close(pick.index, human: "no pick seen", at: nil, agrees: nil)
+                pickedAfter = nil
+            }
+        }
+    }
+
+    /// A human tap on the phone's screen.
+    mutating func click(x: Double, y: Double, at t: TimeInterval) {
+        // A forced-switch pick: the option nearest the tap, in the panel at the bottom.
+        if let i = switchCall, let prompt = switches.prompt, y > 0.76, y < 0.96,
+           let option = prompt.options.min(by: { abs($0.x - x) < abs($1.x - x) }) {
+            close(i, human: "picked \(option.name)", at: t,
+                  agrees: Self.samePokemon(String(calls[i].intended.dropFirst("pick ".count)), option.name))
+            switchCall = nil
+            return
+        }
+        // Shield prompt: the icon or "NOT NOW".
+        if shields.prompt == .offer {
+            let icon = ShieldPromptText.shieldButton, notNow = ShieldPromptText.notNowButton
+            if abs(x - icon.x) < 0.12, abs(y - icon.y) < 0.055 {
+                shields.noteShieldTap(at: t)
+                if let call = shieldCall { close(call.index, human: "shielded", at: t, agrees: calls[call.index].intended == "shield"); shieldCall = nil }
+            } else if abs(x - notNow.x) < 0.15, abs(y - notNow.y) < 0.025 {
+                shields.noteNotNow(at: t)
+                if let call = shieldCall { close(call.index, human: "didn't shield", at: t, agrees: calls[call.index].intended == "not shield"); shieldCall = nil }
+            }
+            return
+        }
+        // A tap on a ready charged button throws it.
+        guard energy.showing(at: t), abs(y - ChargedButtonReader.centreY) < 0.045,
+              let move = energy.moves.min(by: { abs($0.x - x) < abs($1.x - x) }),
+              abs(move.x - x) < 0.0975, energy.isReady(move.slot) else { return }
+        guard thrownSlot == nil else { return }
+        if let call = chargeCall {
+            close(call.index, human: "threw \(move.name)", at: t, agrees: Self.same(calls[call.index].move, move.name))
+            chargeCall = nil
+        }
+        thrownSlot = move.slot
+    }
+
+    // MARK: - Calls
+
+    private mutating func update(at t: TimeInterval) {
+        lastUpdate = t
+        trackSwitches(at: t)
+        trackEndgame(at: t)
+        if let slot = thrownSlot, energy.moves.isEmpty {
+            energy.noteThrow(slot: slot)
+            thrownSlot = nil
+        }
+        adviseThrow(at: t)
+        // Charge: a move turned ready.
+        if chargeCall == nil, thrownSlot == nil, let (move, bait) = decideThrow() {
+            if let advice = throwAdvice {
+                calls.append(Call(kind: .charge, t: t, intended: advice.move.map { "throw \($0)" } ?? "hold",
+                                  reason: advice.reason, move: advice.move))
+            } else {
+                calls.append(Call(kind: .charge, t: t, intended: bait ? "bait with \(move.name)" : "throw \(move.name)", move: move.name))
+            }
+            chargeCall = (calls.count - 1, move.slot)
+        } else if let call = chargeCall, !energy.moves.isEmpty, calls[call.index].move == nil,
+                  let advice = throwAdvice, let move = advice.move {
+            // It held at first, and would throw now.
+            calls[call.index].move = move
+            calls[call.index].botAt = t
+            calls[call.index].botReason = advice.reason
+        } else if let call = chargeCall, energy.moves.isEmpty {
+            // The buttons went with no tap seen on a ready one: read what happened from what follows.
+            let ready = energy.lastMoves.filter { readyAtHide.contains($0.slot) }
+            hiddenCharge = (call.index, t, ready, switches.active, myAlive, energyAtHide)
+            theirsFirst = false
+            chargeCall = nil
+        }
+        readyAtHide = Set(energy.moves.map(\.slot).filter { energy.isReady($0) })
+        if !energy.moves.isEmpty { energyAtHide = energy.energyIsLowerBound ? nil : energy.energy }
+        // Shield: the offer is up.
+        if shieldCall == nil, shields.awaitingDecision, shields.throwsAtUs.last.map({ $0.offerAt != nil }) ?? false,
+           !calls.contains(where: { $0.kind == .shield && $0.t == shields.throwsAtUs.last?.offerAt }) {
+            let offer = shields.throwsAtUs.last?.offerAt ?? t
+            adviseShield()
+            let advice = decideShield()
+            calls.append(Call(kind: .shield, t: offer, intended: advice.shield ? "shield" : "not shield", reason: advice.reason))
+            shieldCall = (calls.count - 1, shields.throwsAtUs.count - 1)
+        }
+        // Forced switch: the prompt is up.
+        if switchCall == nil, let prompt = switches.prompt, !prompt.options.isEmpty,
+           !calls.contains(where: { $0.kind == .forcedSwitch && t - $0.t < 15 }),
+           let pick = decidePick(prompt) {
+            calls.append(Call(kind: .forcedSwitch, t: t, intended: "pick \(pick.name)"))
+            switchCall = calls.count - 1
+            fainted = switches.activeName
+            lastPromptOptions = prompt.options.map(\.name)
+            if wantsSwitchAdvice {
+                pickRequest = (calls.count - 1, situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t), fainted)
+            }
+        } else if let i = switchCall, switches.prompt == nil {
+            // Gone with no tap on an option seen: whoever comes in next was the pick (or the game's, when
+            // the countdown ran out).
+            pickedAfter = (i, t, fainted, lastPromptOptions)
+            switchCall = nil
+        }
+
+        if let advice = throwAdvice {
+            intent = (advice.move.map { "Throw \($0)" } ?? "Hold") + " — \(advice.reason)"
+        } else if thrownSlot == nil, let (move, bait) = decideThrow() {
+            intent = bait ? "Bait with \(move.name)" : "Throw \(move.name)"
+        } else if shields.awaitingDecision {
+            let advice = decideShield()
+            intent = (advice.shield ? "Shield" : "Don't shield") + " — \(advice.reason)"
+        } else if let i = switchCall, calls[i].reason != nil {
+            intent = "\(calls[i].intended.prefix(1).uppercased())\(calls[i].intended.dropFirst()) — \(calls[i].reason ?? "")"
+        } else if let prompt = switches.prompt, let pick = decidePick(prompt) {
+            intent = "Pick \(pick.name)"
+        } else if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo {
+            intent = "Switch to \(target) — \(advice.advice.reason)"
+        } else {
+            intent = nil
+        }
+    }
+
+    /// Whether two names are the same Pokémon: a species name vs a nickname that starts like it, or OCR slips.
+    static func samePokemon(_ a: String, _ b: String) -> Bool {
+        let ka = OpponentCatalog.key(a), kb = OpponentCatalog.key(b)
+        return SwitchTracker.matches(a, b) || (min(ka.count, kb.count) >= 4 && (ka.hasPrefix(kb) || kb.hasPrefix(ka)))
+    }
+
+    /// Whether a call's move is the one thrown (engine names vs button names: "Rock Wrecker" / "ROCKWRECKER").
+    private static func same(_ intended: String?, _ thrown: String) -> Bool {
+        intended.map { EnergyTracker.sameMove($0, thrown) } ?? false
+    }
+
+    private mutating func close(_ index: Int, human: String, at t: TimeInterval?, agrees: Bool?) {
+        calls[index].human = human
+        calls[index].humanAt = t
+        calls[index].agrees = agrees
+    }
+
+    // MARK: - Report
+
+    func report() -> String {
+        var text = "\nShadow calls (\(calls.count)):"
+        for kind in [Call.Kind.charge, .shield, .forcedSwitch, .switch] {
+            let these = calls.filter { $0.kind == kind }
+            let agree = these.filter { $0.agrees == true }.count, differ = these.filter { $0.agrees == false }.count
+            let delays = these.compactMap { call in call.agrees == true ? call.humanAt.map { $0 - call.t } : nil }.sorted()
+            let median = delays.isEmpty ? "—" : String(format: "%.2fs", delays[delays.count / 2])
+            text += "\n  \(kind.rawValue): \(agree) agree, \(differ) differ, \(these.count - agree - differ) unknown; human's median delay \(median)"
+        }
+        text += "\n" + calls.map { "  " + $0.line }.joined(separator: "\n") + "\n"
+        if !endgameLog.isEmpty {
+            text += "\nEndgame (\(endgameLog.count) changes of win con):\n"
+                + endgameLog.map { String(format: "  %7.2fs ", $0.t) + "\($0.call.text) [\($0.call.assumes)]"
+                    + ($0.call.energyNote.map { " — \($0)" } ?? "") }.joined(separator: "\n") + "\n"
+        }
+        return text
+    }
+}

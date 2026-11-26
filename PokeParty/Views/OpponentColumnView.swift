@@ -23,6 +23,8 @@ struct OpponentColumn: View {
     let isFainted: Bool
     let isLead: Bool
     let onActivate: () -> Void
+    /// Flips this opponent's fainted mark; nil hides the pill.
+    var onToggleFainted: (() -> Void)? = nil
     let onSetLead: () -> Void
     let onChange: (TeamMember?) -> Void
 
@@ -40,10 +42,6 @@ struct OpponentColumn: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .opacity(isFainted ? 0.4 : 1)
-        .overlay(alignment: .topTrailing) {
-            if isFainted { FaintedBadge().padding(8) }
-        }
         .contentShape(Rectangle())
         .onTapGesture(perform: onActivate)
     }
@@ -93,7 +91,11 @@ struct OpponentColumn: View {
                         if member.shadow || species.isShadow { ShadowBadge() }
                     }
                 }
+                .opacity(isFainted ? 0.6 : 1)
                 Spacer()
+                if let onToggleFainted {
+                    FaintedPill(isFainted: isFainted, action: onToggleFainted)
+                }
                 Button {
                     onChange(nil)
                 } label: {
@@ -103,29 +105,35 @@ struct OpponentColumn: View {
                 .buttonStyle(.plain)
                 .help("Clear this opponent")
             }
-            TypeBadgeRow(types: species.displayTypes)
-            variantChips(member: member, species: species)
-            Divider()
-            movesetEditor(member: member, species: species)
-            if species.isShadow || species.isShadowEligible || member.shadow {
-                Toggle("Shadow", isOn: Binding(
-                    get: { member.shadow },
-                    set: { var m = member; m.shadow = $0; onChange(m) }))
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .font(.caption)
+            Group {
+                TypeBadgeRow(types: species.displayTypes)
+                variantChips(member: member, species: species)
+                Divider()
+                movesetEditor(member: member, species: species)
+                if species.isShadow || species.isShadowEligible || member.shadow {
+                    Toggle("Shadow", isOn: Binding(
+                        get: { member.shadow },
+                        set: { var m = member; m.shadow = $0; onChange(m) }))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .font(.caption)
+                }
+                Divider()
+                Text("Your team")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                teamMatchups(opponent: species, opponentFastId: member.fastMoveId)
             }
-            Divider()
-            Text("Your team")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
-            teamMatchups(opponent: species, opponentFastId: member.fastMoveId)
+            // Dimmed when fainted, but only to ~60%: it still has to read at a glance.
+            .opacity(isFainted ? 0.6 : 1)
         }
         .padding(10)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+        .background(isFainted ? Color.red.opacity(0.1) : Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), lineWidth: 2)
+                .strokeBorder(isActive ? AnyShapeStyle(.tint)
+                              : isFainted ? AnyShapeStyle(Color.red.opacity(0.5)) : AnyShapeStyle(.clear),
+                              lineWidth: 2)
         )
     }
 

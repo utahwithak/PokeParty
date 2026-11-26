@@ -114,3 +114,23 @@ struct FaintedBadge: View {
             .background(Color.red.opacity(0.85), in: Capsule())
     }
 }
+
+/// Marks a Pokémon fainted, or alive again. Sits in the card header where the
+/// remove button would be.
+struct FaintedPill: View {
+    let isFainted: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(isFainted ? "FAINTED" : "Faint")
+                .font(.caption2.weight(.heavy))
+                .foregroundStyle(isFainted ? Color.white : Color.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(isFainted ? Color.red.opacity(0.85) : Color.primary.opacity(0.08), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(isFainted ? "Mark alive again" : "Mark fainted")
+    }
+}
