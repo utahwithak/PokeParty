@@ -6,6 +6,7 @@
 //  teams whose answers follow from the type chart and the role scores.
 //
 
+import BattleCore
 import Foundation
 import Testing
 @testable import PokeParty

@@ -5,6 +5,7 @@
 //  Created by Carl Wieland on 6/29/26.
 //
 
+import BattleCore
 import SwiftUI
 
 struct ContentView: View {

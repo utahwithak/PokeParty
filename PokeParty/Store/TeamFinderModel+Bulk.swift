@@ -8,6 +8,7 @@
 //  the Team Builder's measure — mean effective Def × HP, shadow Def included.
 //
 
+import BattleCore
 import Foundation
 
 extension TeamFinderModel {

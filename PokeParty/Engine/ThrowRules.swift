@@ -8,6 +8,7 @@
 //  play the same way.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum ThrowRules {
@@ -188,7 +189,7 @@ nonisolated enum ThrowRules {
 
     /// Whether the next fast move would push energy past the cap (100): holding then throws energy away.
     static func atCap(_ me: BattlePokemon) -> Bool {
-        me.fastMove.energyGain > 0 && me.energy + me.fastMove.energyGain > Int(EnergyTracker.maxEnergy)
+        me.fastMove.energyGain > 0 && me.energy + me.fastMove.energyGain > BattlePokemon.maxEnergy
             && me.chargedMoves.contains { $0.energy <= me.energy }
     }
 

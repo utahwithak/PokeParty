@@ -5,6 +5,7 @@
 //  Team Builder slot card and its Mega level picker.
 //
 
+import BattleCore
 import SwiftUI
 
 /// Also used by Battle HUD to show the team being coached.

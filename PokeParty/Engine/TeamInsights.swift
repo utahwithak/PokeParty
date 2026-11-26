@@ -9,6 +9,7 @@
 //     members from PvPoke's per-role ranking scores.
 //
 
+import BattleCore
 import Foundation
 
 // MARK: - Type weaknesses

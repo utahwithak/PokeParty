@@ -11,6 +11,7 @@
 //  `TeamBuilderDetailView`.
 //
 
+import BattleCore
 import StoreKit
 import SwiftUI
 

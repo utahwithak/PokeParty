@@ -9,6 +9,7 @@
 //  column (`MatchupSimulatorView`).
 //
 
+import BattleCore
 import SwiftUI
 
 struct MatchupDetailView: View {

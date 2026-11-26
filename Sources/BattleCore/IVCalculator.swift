@@ -10,24 +10,30 @@
 import Foundation
 
 /// A set of individual values (0–15 each).
-nonisolated struct IVs: Hashable, Codable {
-    var atk: Int
-    var def: Int
-    var hp: Int
+public nonisolated struct IVs: Hashable, Codable, Sendable {
+    public var atk: Int
+    public var def: Int
+    public var hp: Int
+
+    public init(atk: Int, def: Int, hp: Int) {
+        self.atk = atk
+        self.def = def
+        self.hp = hp
+    }
 }
 
 /// A league/format for IV ranking, identified by its CP cap.
-nonisolated enum CheckLeague: Int, CaseIterable, Identifiable {
+public nonisolated enum CheckLeague: Int, CaseIterable, Identifiable, Sendable {
     case little = 500
     case great = 1500
     case ultra = 2500
     case master = 10000
 
-    var id: Int { rawValue }
-    var cap: Int { rawValue }
+    public var id: Int { rawValue }
+    public var cap: Int { rawValue }
 
     /// Short label used in the results grid header.
-    var short: String {
+    public var short: String {
         switch self {
         case .little: "LL"
         case .great: "GL"
@@ -36,7 +42,7 @@ nonisolated enum CheckLeague: Int, CaseIterable, Identifiable {
         }
     }
 
-    var title: String {
+    public var title: String {
         switch self {
         case .little: "Little"
         case .great: "Great"
@@ -46,11 +52,11 @@ nonisolated enum CheckLeague: Int, CaseIterable, Identifiable {
     }
 }
 
-nonisolated enum IVCalculator {
+public nonisolated enum IVCalculator: Sendable {
 
     /// Combat Power Multipliers indexed by `(level - 1) * 2`, i.e. half-level
     /// steps from level 1 to 54.5. Verbatim from PvPoke's Pokemon.js.
-    static let cpms: [Double] = [
+    public static let cpms: [Double] = [
         0.0939999967813491, 0.135137430784308, 0.166397869586944, 0.192650914456886,
         0.215732470154762, 0.236572655026622, 0.255720049142837, 0.273530381100769,
         0.290249884128570, 0.306057381335773, 0.321087598800659, 0.335445032295077,
@@ -82,35 +88,50 @@ nonisolated enum IVCalculator {
     ]
 
     /// The default maximum level (no Best Buddy boost).
-    static let defaultLevelCap: Double = 50
+    public static let defaultLevelCap: Double = 50
 
     /// A single IV combination realized at its optimal level under a CP cap.
-    struct Combo: Hashable {
-        let ivs: IVs
-        let level: Double
-        let cp: Int
-        let statProduct: Double
+    public struct Combo: Hashable, Sendable {
+        public let ivs: IVs
+        public let level: Double
+        public let cp: Int
+        public let statProduct: Double
+
+        public init(ivs: IVs, level: Double, cp: Int, statProduct: Double) {
+            self.ivs = ivs
+            self.level = level
+            self.cp = cp
+            self.statProduct = statProduct
+        }
     }
 
     /// The ranking of one IV combination within a league.
-    struct RankResult {
-        let rank: Int            // 1-based
-        let total: Int           // number of valid combinations
-        let percent: Double      // stat product as % of the #1 combination
-        let combo: Combo         // the queried combination
-        let best: Combo          // the #1 (highest stat product) combination
+    public struct RankResult: Sendable {
+        public let rank: Int            // 1-based
+        public let total: Int           // number of valid combinations
+        public let percent: Double      // stat product as % of the #1 combination
+        public let combo: Combo         // the queried combination
+        public let best: Combo          // the #1 (highest stat product) combination
+
+        public init(rank: Int, total: Int, percent: Double, combo: Combo, best: Combo) {
+            self.rank = rank
+            self.total = total
+            self.percent = percent
+            self.combo = combo
+            self.best = best
+        }
     }
 
     // MARK: - CP / stat product
 
-    static func cpm(forLevel level: Double) -> Double? {
+    public static func cpm(forLevel level: Double) -> Double? {
         let index = Int((level - 1) * 2)
         guard index >= 0, index < cpms.count else { return nil }
         return cpms[index]
     }
 
     /// PvPoke's CP formula. Minimum CP is 10.
-    static func cp(baseAtk: Int, baseDef: Int, baseHp: Int, ivs: IVs, cpm: Double) -> Int {
+    public static func cp(baseAtk: Int, baseDef: Int, baseHp: Int, ivs: IVs, cpm: Double) -> Int {
         let a = Double(baseAtk + ivs.atk)
         let d = Double(baseDef + ivs.def)
         let h = Double(baseHp + ivs.hp)
@@ -121,18 +142,26 @@ nonisolated enum IVCalculator {
     // MARK: - Optimal stats (fast path)
 
     /// The IV-optimal effective stats for a base line under a CP cap.
-    struct OptimalStats {
-        let atk: Double
-        let def: Double
-        let hp: Int
-        let level: Double
-        let cp: Int
+    public struct OptimalStats: Sendable {
+        public let atk: Double
+        public let def: Double
+        public let hp: Int
+        public let level: Double
+        public let cp: Int
+
+        public init(atk: Double, def: Double, hp: Int, level: Double, cp: Int) {
+            self.atk = atk
+            self.def = def
+            self.hp = hp
+            self.level = level
+            self.cp = cp
+        }
     }
 
     /// Finds the single highest-stat-product IV combination under `cpCap` without
     /// allocating or sorting (binary-searches the level for each of the 4096 IV
     /// spreads). Equivalent to `rankedCombos(...).first` but ~10× faster.
-    static func optimalStats(
+    public static func optimalStats(
         baseAtk: Int, baseDef: Int, baseHp: Int,
         cpCap: Int, levelCap: Double = defaultLevelCap
     ) -> OptimalStats? {
@@ -181,7 +210,7 @@ nonisolated enum IVCalculator {
 
     /// The highest CP achievable for a specific IV combination under `cpCap`.
     /// Returns nil if the Pokémon exceeds the cap at every level.
-    static func maxCP(
+    public static func maxCP(
         baseAtk: Int, baseDef: Int, baseHp: Int,
         ivs: IVs, cpCap: Int, levelCap: Double = defaultLevelCap
     ) -> Int? {
@@ -204,7 +233,7 @@ nonisolated enum IVCalculator {
     /// imply a level for a chosen IV spread — a quick sanity check that the
     /// spread is plausible (e.g. does the implied level roughly match what
     /// was read off the Pokémon's actual level on screen).
-    static func level(
+    public static func level(
         baseAtk: Int, baseDef: Int, baseHp: Int,
         ivs: IVs, targetCP: Int, levelCap: Double = defaultLevelCap
     ) -> Double? {
@@ -225,7 +254,7 @@ nonisolated enum IVCalculator {
     /// The effective battle stats for a specific IV combination at the highest
     /// legal level under `cpCap`. Returns nil if the Pokémon exceeds the cap at
     /// every level (e.g. a high-IV Mewtwo in Great League).
-    static func stats(
+    public static func stats(
         baseAtk: Int, baseDef: Int, baseHp: Int,
         ivs: IVs, cpCap: Int, levelCap: Double = defaultLevelCap
     ) -> (atk: Double, def: Double, hp: Int, level: Double)? {
@@ -258,7 +287,7 @@ nonisolated enum IVCalculator {
     /// Pokémon's level and IVs but swap base stats. Returns nil when no
     /// level/IV combination reproduces `stats` exactly or when the base HP
     /// differs (HP is carried over as-is, so it must not change).
-    static func stats(
+    public static func stats(
         _ stats: (atk: Double, def: Double, hp: Int),
         from: (atk: Int, def: Int, hp: Int),
         to: (atk: Int, def: Int, hp: Int)
@@ -286,7 +315,7 @@ nonisolated enum IVCalculator {
     /// Every valid IV combination for a base stat line under `cpCap`, each
     /// raised to the highest level that stays within the cap, sorted by stat
     /// product (best first).
-    static func rankedCombos(
+    public static func rankedCombos(
         baseAtk: Int,
         baseDef: Int,
         baseHp: Int,
@@ -346,7 +375,7 @@ nonisolated enum IVCalculator {
 
     /// Rank a specific IV combination within a league. Returns `nil` if the
     /// combination can't legally exist under the cap (e.g. too strong for Little League).
-    static func rank(
+    public static func rank(
         baseAtk: Int,
         baseDef: Int,
         baseHp: Int,
@@ -363,66 +392,6 @@ nonisolated enum IVCalculator {
         return RankResult(
             rank: index + 1,
             total: combos.count,
-            percent: combo.statProduct / best.statProduct * 100,
-            combo: combo,
-            best: best
-        )
-    }
-}
-
-/// MainActor-only memoization for `IVCalculator.rank`, which sweeps all 4096
-/// IV combinations per call — expensive enough that recomputing it for every
-/// cell on every SwiftUI re-render of a rank grid (e.g. while a live scan
-/// ticks every 1-2s) is wasted work whenever the inputs haven't changed.
-/// Safe to keep as simple mutable state because every caller is a SwiftUI
-/// view body (always MainActor); code that ranks off-main-actor (e.g.
-/// BenchView's background sort-cache task) calls `IVCalculator.rank` directly.
-@MainActor
-enum IVRankCache {
-    /// The full sorted table for one (base stats, cap, level cap), plus each
-    /// IV spread's position in it. Caching the table rather than single
-    /// results means a repeat species with *different* IVs — the common case
-    /// when scanning a box — skips the 4096-combo sweep entirely.
-    private struct Table {
-        let combos: [IVCalculator.Combo]
-        let indexByIVs: [IVs: Int]
-    }
-
-    private static var tables: [String: Table] = [:]
-
-    private static func table(
-        baseAtk: Int, baseDef: Int, baseHp: Int, cpCap: Int, levelCap: Double
-    ) -> Table {
-        let key = "\(baseAtk),\(baseDef),\(baseHp),\(cpCap),\(levelCap)"
-        if let cached = tables[key] { return cached }
-        let combos = IVCalculator.rankedCombos(
-            baseAtk: baseAtk, baseDef: baseDef, baseHp: baseHp, cpCap: cpCap, levelCap: levelCap)
-        var index: [IVs: Int] = [:]
-        index.reserveCapacity(combos.count)
-        for (i, combo) in combos.enumerated() { index[combo.ivs] = i }
-        let table = Table(combos: combos, indexByIVs: index)
-        tables[key] = table
-        return table
-    }
-
-    /// Cached `IVCalculator.rankedCombos` (default floor).
-    static func rankedCombos(
-        baseAtk: Int, baseDef: Int, baseHp: Int, cpCap: Int,
-        levelCap: Double = IVCalculator.defaultLevelCap
-    ) -> [IVCalculator.Combo] {
-        table(baseAtk: baseAtk, baseDef: baseDef, baseHp: baseHp, cpCap: cpCap, levelCap: levelCap).combos
-    }
-
-    static func rank(
-        baseAtk: Int, baseDef: Int, baseHp: Int, cpCap: Int, ivs: IVs,
-        levelCap: Double = IVCalculator.defaultLevelCap
-    ) -> IVCalculator.RankResult? {
-        let table = table(baseAtk: baseAtk, baseDef: baseDef, baseHp: baseHp, cpCap: cpCap, levelCap: levelCap)
-        guard let best = table.combos.first, let index = table.indexByIVs[ivs] else { return nil }
-        let combo = table.combos[index]
-        return IVCalculator.RankResult(
-            rank: index + 1,
-            total: table.combos.count,
             percent: combo.statProduct / best.statProduct * 100,
             combo: combo,
             best: best

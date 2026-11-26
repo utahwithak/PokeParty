@@ -1,5 +1,6 @@
+import BattleCore
 import Testing
-@testable import PokeParty
+@testable import BattleCore
 
 @Suite struct MatchupScenarioSolverTests {
     private let moves: [String: Move] = [

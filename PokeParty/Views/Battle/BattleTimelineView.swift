@@ -8,6 +8,7 @@
 //  residuals (HP / energy / shields) at that point. Reused by the 3v3 viewer (M7.5).
 //
 
+import BattleCore
 import SwiftUI
 
 /// Display info for one side of a battle.

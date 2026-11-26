@@ -5,6 +5,7 @@
 //  Team Finder results list and the locked-Pokémon picker.
 //
 
+import BattleCore
 import SwiftUI
 
 /// Detail column: the live tournament leaderboard (which doubles as the

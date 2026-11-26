@@ -8,11 +8,11 @@
 
 import Foundation
 
-nonisolated final class Battle {
-    private(set) var pokemon: [BattlePokemon]
-    private(set) var turns = 1
-    private(set) var time = 0
-    private(set) var queuedActions: [TimelineAction] = []
+public nonisolated final class Battle {
+    public private(set) var pokemon: [BattlePokemon]
+    public private(set) var turns = 1
+    public private(set) var time = 0
+    public private(set) var queuedActions: [TimelineAction] = []
 
     private let deltaTime = 500
     private let chargedMinigameTime = 10000
@@ -36,43 +36,43 @@ nonisolated final class Battle {
     /// n-th charged move this defender has faced while holding a shield — return
     /// true = shield, false = don't, nil = use the built-in heuristic. Lets a search
     /// drive shield timing instead of the greedy default.
-    var shieldOverride: ((Int, Int) -> Bool?)?
+    public var shieldOverride: ((Int, Int) -> Bool?)?
     /// How many shield opportunities each side has faced (readable after
     /// `simulate()` — ShieldSearch uses it to dedupe equivalent policies).
-    private(set) var shieldOpportunities = [0, 0]
+    public private(set) var shieldOpportunities = [0, 0]
 
     /// RL/data-collection hook: called at every shield opportunity, after the
     /// decision is final, with (defenderIndex, opportunityIndex, incoming move,
     /// decision). Note: the attacker's energy has already been debited for the
     /// move when this fires (observers should add `move.energy` back to see the
     /// pre-throw value).
-    var shieldDecisionObserver: ((Int, Int, BattleMove, Bool) -> Void)?
+    public var shieldDecisionObserver: ((Int, Int, BattleMove, Bool) -> Void)?
 
     /// Learned shield policy hook (RL milestone 1): like `shieldOverride` but also
     /// receives the incoming move so the policy can build its observation.
     /// Consulted only when `shieldOverride` doesn't force the decision;
     /// nil = fall through to the built-in heuristic.
-    var shieldPolicy: ((Int, Int, BattleMove) -> Bool?)?
+    public var shieldPolicy: ((Int, Int, BattleMove) -> Bool?)?
 
     /// M8.3(b) mid-battle switch hook. Called after each turn while both Pokémon
     /// are alive; return true to stop the simulation at this point (the 3v3
     /// orchestrator then performs a voluntary switch and continues in a new
     /// segment). `interrupted` reports whether the battle ended this way.
-    var interruptCheck: ((Battle) -> Bool)?
-    private(set) var interrupted = false
+    public var interruptCheck: ((Battle) -> Bool)?
+    public private(set) var interrupted = false
 
     /// Carried in from the segment before (3v3, see `ThreeVThreeBattle`), per side: a fast move under way when
     /// that segment stopped — turns since it started; it lands on whoever is in now, its energy to its user — and
     /// the milliseconds before the side may act (its cooldown at the start: 500 acts on the first turn, 1000
     /// on the second — a quick swap's lost turn).
-    var carriedFastMove: [Int?] = [nil, nil]
-    var startCooldown = [0, 0]
+    public var carriedFastMove: [Int?] = [nil, nil]
+    public var startCooldown = [0, 0]
     /// Whether the last turn played had a charged move: a swap at the end of the charged sequence is free.
-    private(set) var lastTurnHadChargedMove = false
+    public private(set) var lastTurnHadChargedMove = false
 
     /// Per side, the fast move under way when the battle stopped (turns since it started), and its cooldown —
     /// what `carriedFastMove` and `startCooldown` take to pick it up in the next segment.
-    func pendingFastMove(_ i: Int) -> (elapsedTurns: Int, cooldown: Int)? {
+    public func pendingFastMove(_ i: Int) -> (elapsedTurns: Int, cooldown: Int)? {
         guard let action = queuedActions.first(where: { $0.actor == i && $0.type == .fast }) else { return nil }
         return (turns - action.turn, pokemon[i].cooldown)
     }
@@ -80,16 +80,16 @@ nonisolated final class Battle {
     /// Farming: a side flagged here only throws fast moves (the AI's charged-move
     /// choices are downgraded to fast), banking energy while it waits out a bad
     /// matchup. The 3v3 orchestrator sets this for the duration of a farm window.
-    var holdChargedMoves = [false, false]
+    public var holdChargedMoves = [false, false]
 
     /// Per side: decides that side's action when it's free to act (charged move or fast), in place of the engine's
     /// `ActionLogic` — a player that sees only what the screen would show (rl/ blind players). Return nil for a
     /// fast move. Nil hook: `ActionLogic`.
-    var actionChooser: [((Battle, Int) -> TimelineAction?)?] = [nil, nil]
+    public var actionChooser: [((Battle, Int) -> TimelineAction?)?] = [nil, nil]
     /// Called with (attacker index, move) each time a move is used — what both players see on screen.
-    var moveObserver: ((Int, BattleMove) -> Void)?
+    public var moveObserver: ((Int, BattleMove) -> Void)?
 
-    init(_ a: BattlePokemon, _ b: BattlePokemon, startTime: Int = 0, record: Bool = false) {
+    public init(_ a: BattlePokemon, _ b: BattlePokemon, startTime: Int = 0, record: Bool = false) {
         var a = a
         var b = b
         a.index = 0
@@ -101,7 +101,7 @@ nonisolated final class Battle {
 
     // MARK: - Run
 
-    func simulate() {
+    public func simulate() {
         start()
         while pokemon[0].hp > 0 && pokemon[1].hp > 0 && time <= 240000 {
             step()
@@ -154,7 +154,7 @@ nonisolated final class Battle {
 
     /// The recorded timeline + end-state residuals. Call after `simulate()`.
     /// Only meaningful when the battle was created with `record: true`.
-    func makeLog() -> BattleLog {
+    public func makeLog() -> BattleLog {
         BattleLog(
             frames: frames,
             ratingA: battleRating(forIndex: 0), ratingB: battleRating(forIndex: 1),
@@ -492,7 +492,7 @@ nonisolated final class Battle {
     // MARK: - Result
 
     /// PvPoke's battle rating for `pokemon[index]` (0–1000, 500 = even).
-    func battleRating(forIndex index: Int) -> Int {
+    public func battleRating(forIndex index: Int) -> Int {
         let me = pokemon[index]
         let opp = pokemon[index == 0 ? 1 : 0]
         let healthRating = Double(me.hp) / Double(me.stats.hp)

@@ -9,6 +9,7 @@
 //  confirms each result is a true local optimum before accepting it.
 //
 
+import BattleCore
 import Foundation
 import Testing
 @testable import PokeParty

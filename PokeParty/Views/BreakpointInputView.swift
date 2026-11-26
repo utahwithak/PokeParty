@@ -6,6 +6,7 @@
 //  level. The analysis runs and renders in `BreakpointResultsView`.
 //
 
+import BattleCore
 import SwiftUI
 
 struct BreakpointInputView: View {

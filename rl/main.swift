@@ -20,6 +20,7 @@
 //        a candidate shield net vs the current one in 3v3s on held-out teams
 //
 
+import BattleCore
 import Foundation
 
 // MARK: - Parallelism

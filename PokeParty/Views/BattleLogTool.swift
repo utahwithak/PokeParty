@@ -7,6 +7,7 @@
 //  detail column). The Battle HUD keeps only the set in progress.
 //
 
+import BattleCore
 import SwiftUI
 
 /// Middle column: sessions (sets played within an hour of each other), each

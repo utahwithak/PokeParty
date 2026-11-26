@@ -12,21 +12,35 @@
 
 import Foundation
 
-nonisolated enum MatchupSimulator {
+public nonisolated enum MatchupSimulator: Sendable {
 
     /// A combatant specification drawn from the app's data.
-    struct Combatant {
-        let species: Pokemon
-        let shadow: Bool
-        let fastMoveId: String
-        let chargedMoveIds: [String]
+    public struct Combatant: Sendable {
+        public let species: Pokemon
+        public let shadow: Bool
+        public let fastMoveId: String
+        public let chargedMoveIds: [String]
         /// The player's mega level (1–4); nil uses the species default.
-        var megaLevel: Int? = nil
+        public var megaLevel: Int? = nil
+
+        public init(
+            species: Pokemon,
+            shadow: Bool,
+            fastMoveId: String,
+            chargedMoveIds: [String],
+            megaLevel: Int? = nil
+        ) {
+            self.species = species
+            self.shadow = shadow
+            self.fastMoveId = fastMoveId
+            self.chargedMoveIds = chargedMoveIds
+            self.megaLevel = megaLevel
+        }
     }
 
     /// The IV-optimal battle stats for a combatant at a CP cap (compute once).
     /// `levelCap` defaults to the species' own cap (50, or 52 for a super Mega in Master League).
-    static func optimalStats(for c: Combatant, cpCap: Int, levelCap: Double? = nil) -> BattlePokemon.Stats? {
+    public static func optimalStats(for c: Combatant, cpCap: Int, levelCap: Double? = nil) -> BattlePokemon.Stats? {
         let levelCap = levelCap ?? c.species.levelCap(megaLevel: c.megaLevel, isBestBuddy: false, cpCap: cpCap)
         let base = c.species.baseStats
         guard let s = IVCalculator.optimalStats(
@@ -38,7 +52,7 @@ nonisolated enum MatchupSimulator {
 
     /// Builds a battle-ready Pokémon from precomputed stats (cheap — no IV work).
     /// Each call makes fresh move/state objects, so it's safe to reuse stats.
-    static func makeBattlePokemon(
+    public static func makeBattlePokemon(
         _ c: Combatant,
         stats: BattlePokemon.Stats,
         movesById: [String: Move],
@@ -84,7 +98,7 @@ nonisolated enum MatchupSimulator {
 
     /// Runs a 1v1 between two prepared sides and returns each side's rating.
     /// `shieldNet` swaps the greedy shield heuristic for the learned policy.
-    static func rate(
+    public static func rate(
         _ a: Combatant, statsA: BattlePokemon.Stats,
         _ b: Combatant, statsB: BattlePokemon.Stats,
         movesById: [String: Move],
@@ -105,7 +119,7 @@ nonisolated enum MatchupSimulator {
     /// the same Pokémon (the ranker's N×N matrix, moveset selection) build
     /// each `BattlePokemon` once and reuse it here — `Battle` copies its
     /// inputs and `reset` re-derives all battle state, so reuse is safe.
-    static func rate(
+    public static func rate(
         prepared pa: BattlePokemon, _ pb: BattlePokemon
     ) -> (a: Int, b: Int) {
         let battle = Battle(pa, pb)
@@ -114,7 +128,7 @@ nonisolated enum MatchupSimulator {
     }
 
     /// Convenience: computes stats then rates (used in one-off simulations).
-    static func rate(
+    public static func rate(
         _ a: Combatant, _ b: Combatant,
         cpCap: Int, movesById: [String: Move],
         shieldsA: Int, shieldsB: Int, levelCap: Double = 50

@@ -17,26 +17,26 @@
 
 import Foundation
 
-nonisolated struct SwitchPolicyNet {
+public nonisolated struct SwitchPolicyNet: Sendable {
     private let mlp: PolicyMLP
     /// How much higher (in logits) another action must score than the heuristic's suggestion to overrule it
     /// (`SwitchContext.suggestion`); 0 = plain argmax. Tuned on held-out battles and stored in the weights file
     /// ("overrideMargin").
-    let overrideMargin: Double
+    public let overrideMargin: Double
 
-    typealias LoadError = PolicyMLP.LoadError
+    public typealias LoadError = PolicyMLP.LoadError
 
-    init(contentsOf url: URL) throws {
+    public init(contentsOf url: URL) throws {
         mlp = try PolicyMLP(contentsOf: url, expectedFeatures: SwitchObservation.featureNames)
         let json = (try? JSONSerialization.jsonObject(with: Data(contentsOf: url))) as? [String: Any]
         overrideMargin = json?["overrideMargin"] as? Double ?? 0
     }
 
     /// Raw action logits for one observation.
-    func logits(_ x: [Double]) -> [Double] { mlp.forward(x) }
+    public func logits(_ x: [Double]) -> [Double] { mlp.forward(x) }
 
     /// The policy's decision: highest-logit legal action for this context.
-    func decide(_ ctx: SwitchContext) -> SwitchDecision {
+    public func decide(_ ctx: SwitchContext) -> SwitchDecision {
         let legal = SwitchObservation.legalActions(ctx)
         guard legal.count > 1 else {
             return legal.first.map { SwitchObservation.decision(for: $0, ctx) } ?? .heuristic
@@ -54,10 +54,10 @@ nonisolated struct SwitchPolicyNet {
 }
 
 nonisolated extension SwitchPolicyNet {
-    /// The policy weights shipped with the app (nil when the resource is absent,
-    /// e.g. in the bench/rl CLI builds, or if the file fails validation).
-    static let bundled: SwitchPolicyNet? = {
-        guard let url = Bundle.main.url(forResource: "switch_policy", withExtension: "json")
+    /// The policy weights owned by BattleCore, available to app and CLI clients.
+    /// Nil if the resource is missing or fails feature/schema validation.
+    public static let bundled: SwitchPolicyNet? = {
+        guard let url = Bundle.module.url(forResource: "switch_policy", withExtension: "json")
         else { return nil }
         return try? SwitchPolicyNet(contentsOf: url)
     }()

@@ -27,6 +27,7 @@
 //     local optima are pooled, deduplicated, and ranked by meta score.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum TeamOptimizer {

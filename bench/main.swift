@@ -1,14 +1,15 @@
 //
 //  main.swift — standalone CPU baseline benchmark for the PokeParty battle engine.
 //
-//  Compiles the real engine sources with -O and measures the two TeamFinder hot
+//  Imports BattleCore and exercises the two TeamFinder hot
 //  paths exactly as the app runs them:
 //    1. Seeding: pairwise 1v1s via MatchupSimulator.rate (fresh BattlePokemon per battle)
 //    2. Round robin: 3v3 via ThreeVThreeBattle (.bestMatchup, greedy shields)
 //
-//  Usage: ./bench <data-dir>
+//  Usage: swift run -c release battle-bench bench/data (from the repository root)
 //
 
+import BattleCore
 import Foundation
 
 // MARK: - Data loading (mirrors DataService's decode, minus SwiftData)

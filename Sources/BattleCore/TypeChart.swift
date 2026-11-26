@@ -8,19 +8,19 @@
 import Foundation
 
 /// Damage multiplier constants (exactly as PvPoke defines them).
-nonisolated enum DamageMultiplier {
-    static let bonus = 1.2999999523162841796875
-    static let superEffective = 1.60000002384185791015625
-    static let resisted = 0.625
-    static let doubleResisted = 0.390625
-    static let stab = 1.2000000476837158203125
-    static let shadowAtk = 1.2
-    static let shadowDef = 0.83333331
+public nonisolated enum DamageMultiplier: Sendable {
+    public static let bonus = 1.2999999523162841796875
+    public static let superEffective = 1.60000002384185791015625
+    public static let resisted = 0.625
+    public static let doubleResisted = 0.390625
+    public static let stab = 1.2000000476837158203125
+    public static let shadowAtk = 1.2
+    public static let shadowDef = 0.83333331
 }
 
-nonisolated enum TypeChart {
+public nonisolated enum TypeChart: Sendable {
     /// Canonical type order for integer-indexed effectiveness lookups.
-    static let allTypes = ["normal", "fighting", "flying", "poison", "ground", "rock",
+    public static let allTypes = ["normal", "fighting", "flying", "poison", "ground", "rock",
                            "bug", "ghost", "steel", "fire", "water", "grass",
                            "electric", "psychic", "ice", "dragon", "dark", "fairy"]
 
@@ -28,13 +28,13 @@ nonisolated enum TypeChart {
         Dictionary(uniqueKeysWithValues: allTypes.enumerated().map { ($1, $0) })
 
     /// Index of a (lowercase) type name in `allTypes`, or -1 for unknown/"none".
-    static func index(of type: String) -> Int {
+    public static func index(of type: String) -> Int {
         indexByType[type] ?? indexByType[type.lowercased()] ?? -1
     }
 
     /// Flat 18×18 matrix: `matrix[moveType * 18 + defenderType]`, built once
     /// from `traits(for:)` so it stays byte-identical to the PvPoke port.
-    static let matrix: [Double] = {
+    public static let matrix: [Double] = {
         var m = [Double](repeating: 1, count: allTypes.count * allTypes.count)
         for (d, defender) in allTypes.enumerated() {
             let t = traits(for: defender)
@@ -51,14 +51,20 @@ nonisolated enum TypeChart {
         return m
     }()
 
-    struct Traits {
-        var weaknesses: Set<String> = []
-        var resistances: Set<String> = []
-        var immunities: Set<String> = []
+    public struct Traits: Sendable {
+        public var weaknesses: Set<String> = []
+        public var resistances: Set<String> = []
+        public var immunities: Set<String> = []
+
+        public init(weaknesses: Set<String> = [], resistances: Set<String> = [], immunities: Set<String> = []) {
+            self.weaknesses = weaknesses
+            self.resistances = resistances
+            self.immunities = immunities
+        }
     }
 
     /// Defensive traits for a given type (what it's weak/resistant/immune to).
-    static func traits(for type: String) -> Traits {
+    public static func traits(for type: String) -> Traits {
         switch type {
         case "normal": Traits(weaknesses: ["fighting"], immunities: ["ghost"])
         case "fighting": Traits(weaknesses: ["flying", "psychic", "fairy"], resistances: ["rock", "bug", "dark"])
@@ -83,7 +89,7 @@ nonisolated enum TypeChart {
     }
 
     /// Final type-effectiveness multiplier of a move type against defending types.
-    static func effectiveness(moveType: String, targetTypes: [String]) -> Double {
+    public static func effectiveness(moveType: String, targetTypes: [String]) -> Double {
         let a = index(of: moveType)
         guard a >= 0 else { return 1 }
         var effectiveness = 1.0

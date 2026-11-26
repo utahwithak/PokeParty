@@ -5,6 +5,7 @@
 //  Fetches PvPoke's static JSON data, backed by a persistent SwiftData cache.
 //
 
+import BattleCore
 import Foundation
 import SwiftData
 

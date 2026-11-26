@@ -10,6 +10,7 @@
 //  Pure: everything it needs is passed in, so the wording is testable.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum CoachNarrator {

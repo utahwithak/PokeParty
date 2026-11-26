@@ -36,6 +36,7 @@
 //  times are seconds on any steady clock.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated struct OpponentTracker: Sendable {

@@ -5,6 +5,7 @@
 //  The macOS sidebar: tools, core leagues, and any active limited cups.
 //
 
+import BattleCore
 import SwiftUI
 #if os(iOS)
 import UIKit

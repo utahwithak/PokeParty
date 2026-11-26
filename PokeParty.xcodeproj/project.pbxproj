@@ -6,6 +6,11 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		BC0000000000000000000001 /* BattleCore in Frameworks */ = {isa = PBXBuildFile; productRef = BC0000000000000000000011 /* BattleCore */; };
+		BC0000000000000000000002 /* BattleCore in Frameworks */ = {isa = PBXBuildFile; productRef = BC0000000000000000000012 /* BattleCore */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		8F94F9DF2FF2AC3700E64E14 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -67,6 +72,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BC0000000000000000000001 /* BattleCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -74,6 +80,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				BC0000000000000000000002 /* BattleCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -129,6 +136,7 @@
 			);
 			name = PokeParty;
 			packageProductDependencies = (
+				BC0000000000000000000011 /* BattleCore */,
 			);
 			productName = PokeParty;
 			productReference = 8F94F9D12FF2AC3700E64E14 /* PokeParty.app */;
@@ -152,6 +160,7 @@
 			);
 			name = PokePartyTests;
 			packageProductDependencies = (
+				BC0000000000000000000012 /* BattleCore */,
 			);
 			productName = PokePartyTests;
 			productReference = 8F94F9DE2FF2AC3700E64E14 /* PokePartyTests.xctest */;
@@ -214,6 +223,9 @@
 			minimizedProjectReferenceProxies = 1;
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 8F94F9D22FF2AC3700E64E14 /* Products */;
+			packageReferences = (
+				BC0000000000000000000020 /* XCLocalSwiftPackageReference "." */,
+			);
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -284,6 +296,24 @@
 			targetProxy = 8F94F9E92FF2AC3700E64E14 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		BC0000000000000000000020 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		BC0000000000000000000011 /* BattleCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BattleCore;
+		};
+		BC0000000000000000000012 /* BattleCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BattleCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		8F94F9F02FF2AC3700E64E14 /* Debug */ = {

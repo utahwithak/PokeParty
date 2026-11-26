@@ -10,6 +10,7 @@
 //  Cups are built lazily, the first time they're viewed in Local mode.
 //
 
+import BattleCore
 import Foundation
 import CryptoKit
 import SwiftUI

@@ -5,6 +5,7 @@
 //  Team Builder move picker and charge-bank bars.
 //
 
+import BattleCore
 import SwiftUI
 
 /// A compact menu to pick a move for a team slot, showing the current move's

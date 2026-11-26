@@ -14,6 +14,7 @@
 //  screen capture instead.
 //
 
+import BattleCore
 import Foundation
 import SwiftUI
 @preconcurrency import Vision

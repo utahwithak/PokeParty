@@ -6,6 +6,7 @@
 //  selected Pokémon's whole evolution family across LL / GL / UL / ML.
 //
 
+import BattleCore
 import SwiftUI
 
 struct RankCheckerResultsView: View {

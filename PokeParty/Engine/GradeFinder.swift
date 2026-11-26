@@ -18,6 +18,7 @@
 //  PvPoke grade goals).
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum GradeFinder {

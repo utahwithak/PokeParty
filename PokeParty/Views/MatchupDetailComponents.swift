@@ -5,6 +5,7 @@
 //  Row and card components for the matchup detail view.
 //
 
+import BattleCore
 import SwiftUI
 
 struct ScenarioStripRow: View {

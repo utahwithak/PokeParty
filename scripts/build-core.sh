@@ -1,0 +1,7 @@
+#!/bin/zsh
+# Print the release library's directory for legacy tools that still compile
+# app-specific sources with swiftc. Build output goes to stderr.
+set -e
+CORE_ROOT=$(cd "$(dirname "$0")/.." && pwd)
+swift build --package-path "$CORE_ROOT" -c release --product BattleCoreStatic >&2
+swift build --package-path "$CORE_ROOT" -c release --show-bin-path

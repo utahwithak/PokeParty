@@ -10,6 +10,7 @@
 //  filtered to the opposing leads this run actually generated.
 //
 
+import BattleCore
 import SwiftUI
 
 struct TeamMetaTestView: View {

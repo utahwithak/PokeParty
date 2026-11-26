@@ -7,6 +7,7 @@
 //  analysis does.
 //
 
+import BattleCore
 import Foundation
 import Testing
 @testable import PokeParty

@@ -14,6 +14,7 @@
 //  piece is an approximation for this first increment it is marked APPROX / TODO.
 //
 
+import BattleCore
 import Foundation
 
 // MARK: - Result types

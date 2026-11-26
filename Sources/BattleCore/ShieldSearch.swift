@@ -13,34 +13,63 @@
 
 import Foundation
 
-nonisolated enum ShieldSearch {
+public nonisolated enum ShieldSearch: Sendable {
 
     /// One distinct (A-policy, B-policy) outcome within a fixed shield-count matchup.
-    struct ScenarioItem: Sendable, Hashable {
-        let policyA: Set<Int>
-        let policyB: Set<Int>
-        let ratingA: Int
+    public struct ScenarioItem: Sendable, Hashable {
+        public let policyA: Set<Int>
+        public let policyB: Set<Int>
+        public let ratingA: Int
+
+        public init(policyA: Set<Int>, policyB: Set<Int>, ratingA: Int) {
+            self.policyA = policyA
+            self.policyB = policyB
+            self.ratingA = ratingA
+        }
     }
 
-    struct Solution: Sendable, Hashable {
+    public struct Solution: Sendable, Hashable {
         /// Game value: A's rating under optimal play (maximin / best response).
-        let ratingA: Int
+        public let ratingA: Int
         /// Which shield opportunities (0 = first charged move faced, …) each side shields.
-        let policyA: Set<Int>
-        let policyB: Set<Int>
+        public let policyA: Set<Int>
+        public let policyB: Set<Int>
 
         // Distribution across every distinct shield scenario (both sides' choices).
-        let scenarioWins: Int      // A wins (rating > 500)
-        let scenarioLosses: Int    // A loses (rating < 500)
-        let scenarioTies: Int      // even (rating == 500)
-        let scenarioCount: Int     // total distinct scenarios
-        let bestCaseA: Int         // A's best achievable rating
-        let worstCaseA: Int        // A's worst achievable rating
+        public let scenarioWins: Int      // A wins (rating > 500)
+        public let scenarioLosses: Int    // A loses (rating < 500)
+        public let scenarioTies: Int      // even (rating == 500)
+        public let scenarioCount: Int     // total distinct scenarios
+        public let bestCaseA: Int         // A's best achievable rating
+        public let worstCaseA: Int        // A's worst achievable rating
 
         /// Every distinct (A-policy, B-policy) outcome, best-for-A first.
-        let scenarios: [ScenarioItem]
+        public let scenarios: [ScenarioItem]
+        public var winRate: Double { scenarioCount > 0 ? Double(scenarioWins) / Double(scenarioCount) : 0 }
 
-        var winRate: Double { scenarioCount > 0 ? Double(scenarioWins) / Double(scenarioCount) : 0 }
+        public init(
+            ratingA: Int,
+            policyA: Set<Int>,
+            policyB: Set<Int>,
+            scenarioWins: Int,
+            scenarioLosses: Int,
+            scenarioTies: Int,
+            scenarioCount: Int,
+            bestCaseA: Int,
+            worstCaseA: Int,
+            scenarios: [ScenarioItem]
+        ) {
+            self.ratingA = ratingA
+            self.policyA = policyA
+            self.policyB = policyB
+            self.scenarioWins = scenarioWins
+            self.scenarioLosses = scenarioLosses
+            self.scenarioTies = scenarioTies
+            self.scenarioCount = scenarioCount
+            self.bestCaseA = bestCaseA
+            self.worstCaseA = worstCaseA
+            self.scenarios = scenarios
+        }
     }
 
     /// Candidate shield policies for a side: every subset of the first `shields + 2`
@@ -72,7 +101,7 @@ nonisolated enum ShieldSearch {
 
     /// Runs one 1v1 with fixed shield policies; returns A's rating and, if recording,
     /// the timeline.
-    static func play(
+    public static func play(
         _ a: MatchupSimulator.Combatant, statsA: BattlePokemon.Stats,
         _ b: MatchupSimulator.Combatant, statsB: BattlePokemon.Stats,
         movesById: [String: Move],
@@ -144,7 +173,7 @@ nonisolated enum ShieldSearch {
 
     /// Explores both sides' shield timings for a matchup and returns the game-optimal
     /// outcome + scenario distribution.
-    static func optimal(
+    public static func optimal(
         _ a: MatchupSimulator.Combatant, statsA: BattlePokemon.Stats,
         _ b: MatchupSimulator.Combatant, statsB: BattlePokemon.Stats,
         movesById: [String: Move],
@@ -159,7 +188,7 @@ nonisolated enum ShieldSearch {
     /// Optimal shield play + scenario distribution for a 1v1 starting from two live
     /// Pokémon's *current* carried state (used per 3v3 segment). Evaluates on clones
     /// and does not mutate the originals; uses each mon's `startingShields` as its pool.
-    static func optimalSolution(_ a: BattlePokemon, _ b: BattlePokemon) -> Solution {
+    public static func optimalSolution(_ a: BattlePokemon, _ b: BattlePokemon) -> Solution {
         solve(a: a, b: b,
               polA: policies(shields: a.startingShields),
               polB: policies(shields: b.startingShields))
@@ -215,7 +244,7 @@ nonisolated enum ShieldSearch {
     }
 
     /// Optimal shield play recorded for the timeline viewer.
-    static func optimalLog(
+    public static func optimalLog(
         _ a: MatchupSimulator.Combatant, statsA: BattlePokemon.Stats,
         _ b: MatchupSimulator.Combatant, statsB: BattlePokemon.Stats,
         movesById: [String: Move],

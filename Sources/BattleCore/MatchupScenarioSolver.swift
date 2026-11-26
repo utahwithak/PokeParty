@@ -7,19 +7,24 @@
 
 import Foundation
 
-nonisolated enum MatchupScenarioSolver {
-    typealias PreparedSide = (combatant: MatchupSimulator.Combatant, stats: BattlePokemon.Stats)
+public nonisolated enum MatchupScenarioSolver: Sendable {
+    public typealias PreparedSide = (combatant: MatchupSimulator.Combatant, stats: BattlePokemon.Stats)
 
-    struct Results: Sendable {
+    public struct Results: Sendable {
         /// Indexed [shieldsA][shieldsB], with both indices in 0...2.
-        let solutions: [[ShieldSearch.Solution]]
-        let logs: [[BattleLog]]
+        public let solutions: [[ShieldSearch.Solution]]
+        public let logs: [[BattleLog]]
+
+        public init(solutions: [[ShieldSearch.Solution]], logs: [[BattleLog]]) {
+            self.solutions = solutions
+            self.logs = logs
+        }
     }
 
     /// Each scenario gets optimal shield timing and a recorded battle under
     /// those policies. Cancellation discards the incomplete grid; callers must
     /// also check cancellation before publishing a completed result.
-    static func solve(a: PreparedSide, b: PreparedSide, movesById: [String: Move]) -> Results? {
+    public static func solve(a: PreparedSide, b: PreparedSide, movesById: [String: Move]) -> Results? {
         var solutions: [[ShieldSearch.Solution]] = []
         var logs: [[BattleLog]] = []
         for shieldsA in 0...2 {

@@ -6,6 +6,7 @@
 //  league chosen in the sidebar.
 //
 
+import BattleCore
 import SwiftUI
 
 /// How the rankings list is ordered — mirrors PvPoke's own ranking

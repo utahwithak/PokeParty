@@ -6,6 +6,7 @@
 //  controls live in the detail column.
 //
 
+import BattleCore
 import SwiftUI
 
 struct RankCheckerInputView: View {

@@ -1,23 +1,12 @@
 #!/bin/zsh
-# Builds the policy data generator against the real engine sources, the same
-# way bench/ is built (release, no app/UI code).
-#
-# Engine/ and Models/ are globbed so new engine files and model types are picked
-# up automatically (the engine pulls in more of Models/ over time — a hand-kept
-# list drifts). Services/ is NOT globbed: DataService/ScreenScanner/ResourceCache
-# are app code (networking, ScreenCaptureKit, Vision); only IVCalculator is pure.
+# Build the policy generator against the packaged simulation core and the
+# remaining app analyses. All shared battle mechanics come from BattleCore.
 set -e
 cd "$(dirname "$0")"
-
-# The practice battler's screen trackers and advisor (Engine/) read the app's screen readers (Services/,
-# Vision/CoreVideo) — not part of the battle engine, so left out.
+CORE_BIN=$(../scripts/build-core.sh)
 setopt extended_glob
 ENGINE=(../PokeParty/Engine/*.swift~*/(ShadowBattler|SwitchTracker|ShieldTracker|EnergyTracker|BattleAdvisor|OpponentTracker|OpponentCatalog|HPTracker).swift)
-swiftc -O -o generate \
-    main.swift \
-    "${ENGINE[@]}" \
-    ../PokeParty/Engine/Meta/*.swift \
-    ../PokeParty/Models/*.swift \
-    ../PokeParty/Services/IVCalculator.swift
-
+swiftc -O -I "$CORE_BIN" -I "$CORE_BIN/Modules" -L "$CORE_BIN" -lBattleCoreStatic -o generate \
+    main.swift "${ENGINE[@]}" ../PokeParty/Engine/Meta/*.swift ../PokeParty/Models/*.swift
+cp -R "$CORE_BIN/PokePartyCore_BattleCore.bundle" .
 echo "Built rl/generate"

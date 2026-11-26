@@ -19,6 +19,7 @@
 //  Foundation only; times are seconds on any steady clock, supplied by the caller.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated struct EnergyTracker: Sendable {
@@ -41,7 +42,7 @@ nonisolated struct EnergyTracker: Sendable {
     /// The buttons slide in for this long after they appear; their first readings are junk.
     static let settleTime: TimeInterval = 0.25
     /// The game's energy cap.
-    static let maxEnergy = 100.0
+    static let maxEnergy = Double(BattlePokemon.maxEnergy)
 
     /// Charged-move costs by name (letters only, upper case: "PSYSHOCK"). Names are matched
     /// fuzzily, since OCR mangles a letter now and then ("PSYSHOEK").

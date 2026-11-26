@@ -11,6 +11,7 @@
 //  a few percent stale at best.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum ThrowAlert {

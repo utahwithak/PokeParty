@@ -18,15 +18,15 @@
 
 import Foundation
 
-nonisolated struct ShieldPolicyNet {
+public nonisolated struct ShieldPolicyNet: Sendable {
     private let mlp: PolicyMLP
 
-    typealias LoadError = PolicyMLP.LoadError
+    public typealias LoadError = PolicyMLP.LoadError
 
     /// Trained with the 3v3 context features too (`ShieldObservation.contextNames`).
-    let usesContext: Bool
+    public let usesContext: Bool
 
-    init(contentsOf url: URL) throws {
+    public init(contentsOf url: URL) throws {
         if let mlp = try? PolicyMLP(contentsOf: url, expectedFeatures: ShieldObservation.featureNames + ShieldObservation.contextNames) {
             self.mlp = mlp
             usesContext = true
@@ -38,19 +38,19 @@ nonisolated struct ShieldPolicyNet {
 
     /// Raw score; > 0 means shield. `context` (`ShieldObservation.context`) is used by a net trained with it;
     /// without it, a 1v1 (nothing behind either side).
-    func logit(_ x: [Double], context: [Double]? = nil) -> Double {
+    public func logit(_ x: [Double], context: [Double]? = nil) -> Double {
         mlp.forward(usesContext ? x + (context ?? [0, 0, 0]) : x)[0]
     }
 
     /// The policy's shield decision for one observation.
-    func decide(_ x: [Double], context: [Double]? = nil) -> Bool { logit(x, context: context) > 0 }
+    public func decide(_ x: [Double], context: [Double]? = nil) -> Bool { logit(x, context: context) > 0 }
 }
 
 nonisolated extension ShieldPolicyNet {
-    /// The policy weights shipped with the app (nil when the resource is absent,
-    /// e.g. in the bench/rl CLI builds, or if the file fails validation).
-    static let bundled: ShieldPolicyNet? = {
-        guard let url = Bundle.main.url(forResource: "shield_policy", withExtension: "json")
+    /// The policy weights owned by BattleCore, available to app and CLI clients.
+    /// Nil if the resource is missing or fails feature/schema validation.
+    public static let bundled: ShieldPolicyNet? = {
+        guard let url = Bundle.module.url(forResource: "shield_policy", withExtension: "json")
         else { return nil }
         return try? ShieldPolicyNet(contentsOf: url)
     }()
@@ -60,7 +60,7 @@ nonisolated extension Battle {
     /// Drives both sides' shield decisions with the learned policy (a middle
     /// quality tier: near-ShieldSearch play at near-heuristic cost). Any
     /// `shieldOverride` still takes precedence.
-    func useLearnedShieldPolicy(_ net: ShieldPolicyNet) {
+    public func useLearnedShieldPolicy(_ net: ShieldPolicyNet) {
         shieldPolicy = { [unowned self] d, o, move in
             net.decide(ShieldObservation.capture(
                 battle: self, defenderIndex: d, opportunity: o, move: move))

@@ -21,6 +21,7 @@
 //  refinements on top of the core mechanic implemented here, not it.
 //
 
+import BattleCore
 import Foundation
 
 nonisolated enum Ranker {

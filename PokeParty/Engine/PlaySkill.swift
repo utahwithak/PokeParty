@@ -14,6 +14,7 @@
 //  normally. Shield play is left alone — it barely moves outcomes.
 //
 
+import BattleCore
 import Foundation
 
 /// How well the player is assumed to play when scoring teams.

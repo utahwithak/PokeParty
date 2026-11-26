@@ -14,6 +14,7 @@
 import AppKit
 import ApplicationServices
 import ScreenCaptureKit
+import BattleCore
 import SwiftUI
 
 enum BetaScanError: LocalizedError {

@@ -8,6 +8,7 @@
 //  battle is recorded so the timeline viewer can scrub through it.
 //
 
+import BattleCore
 import SwiftUI
 
 @MainActor

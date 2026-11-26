@@ -12,6 +12,7 @@
 //  including after a relaunch. Edits to an open saved team autosave to it.
 //
 
+import BattleCore
 import SwiftUI
 
 @MainActor

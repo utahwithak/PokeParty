@@ -26,14 +26,24 @@ private nonisolated struct BattleState {
     }
 }
 
-nonisolated enum ActionLogic {
+public nonisolated enum ActionLogic: Sendable {
 
-    struct ShieldDecision { var value: Bool; var shieldWeight: Int; var noShieldWeight: Int }
+    public struct ShieldDecision: Sendable {
+        public var value: Bool
+        public var shieldWeight: Int
+        public var noShieldWeight: Int
+
+        public init(value: Bool, shieldWeight: Int, noShieldWeight: Int) {
+            self.value = value
+            self.shieldWeight = shieldWeight
+            self.noShieldWeight = noShieldWeight
+        }
+    }
 
     private static let infinity = Int.max
 
     /// Returns the action this Pokémon should take this turn, or nil to throw a fast move.
-    static func decideAction(_ battle: Battle, _ poke: BattlePokemon, _ opponent: BattlePokemon) -> TimelineAction? {
+    public static func decideAction(_ battle: Battle, _ poke: BattlePokemon, _ opponent: BattlePokemon) -> TimelineAction? {
         let turns = battle.turns
         let winsCMP = poke.stats.atk >= opponent.stats.atk
         let oppFastDamage = DamageCalculator.damage(opponent, poke, opponent.fastMove)
@@ -538,7 +548,7 @@ nonisolated enum ActionLogic {
 
     // MARK: - Shielding decision
 
-    static func wouldShield(_ battle: Battle, _ attacker: BattlePokemon, _ defender: BattlePokemon, _ move: BattleMove) -> ShieldDecision {
+    public static func wouldShield(_ battle: Battle, _ attacker: BattlePokemon, _ defender: BattlePokemon, _ move: BattleMove) -> ShieldDecision {
         var attacker = attacker
         var defender = defender
         var move = move

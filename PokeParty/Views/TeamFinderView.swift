@@ -13,6 +13,7 @@
 //  simulation (shared by every method that fights battles) and advanced.
 //
 
+import BattleCore
 import SwiftUI
 
 /// Content column: configure and start a run, or reopen a saved one.

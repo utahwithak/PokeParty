@@ -7,6 +7,7 @@
 //  environment so no extra parameter threading is needed.
 //
 
+import BattleCore
 import SwiftUI
 import StoreKit
 

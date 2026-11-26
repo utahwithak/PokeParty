@@ -8,21 +8,24 @@
 
 import Foundation
 
-nonisolated struct BattlePokemon {
+public nonisolated struct BattlePokemon: Sendable {
+    /// The game's energy cap, shared by simulation and screen-based trackers.
+    public static let maxEnergy = 100
+
     /// The immutable per-species data, held by reference so copying a
     /// `BattlePokemon` (hot in the AI/battle loops) is one retain rather than
     /// one per String/array field.
-    final class Profile: Sendable {
-        let speciesId: String
-        let speciesName: String
-        let types: [String]
+    public final class Profile: Sendable {
+        public let speciesId: String
+        public let speciesName: String
+        public let types: [String]
         /// Indices of `types` in `TypeChart.allTypes` (excluding "none").
-        let typeIndices: [Int]
+        public let typeIndices: [Int]
         /// Effectiveness of each attacking type against this Pokémon, indexed
         /// by `TypeChart.allTypes` position.
-        let typeEffectiveness: [Double]
+        public let typeEffectiveness: [Double]
 
-        init(speciesId: String, speciesName: String, types: [String]) {
+        public init(speciesId: String, speciesName: String, types: [String]) {
             self.speciesId = speciesId
             self.speciesName = speciesName
             let lowered = types.map { $0.lowercased() }
@@ -39,97 +42,106 @@ nonisolated struct BattlePokemon {
     }
 
     private let profile: Profile
-    var speciesId: String { profile.speciesId }
-    var speciesName: String { profile.speciesName }
-    var types: [String] { profile.types }
-    var typeIndices: [Int] { profile.typeIndices }
-    let shadow: Bool
+    public var speciesId: String { profile.speciesId }
+    public var speciesName: String { profile.speciesName }
+    public var types: [String] { profile.types }
+    public var typeIndices: [Int] { profile.typeIndices }
+    public let shadow: Bool
     /// Has Mimikyu's Disguise (blocks one charged move).
-    let hasDisguise: Bool
+    public let hasDisguise: Bool
     /// Whether the Disguise is still up this battle.
-    var disguiseActive: Bool = false
+    public var disguiseActive: Bool = false
     /// Has Cramorant's Gulp Missile.
-    let hasGulpMissile: Bool
+    public let hasGulpMissile: Bool
     /// Which prey Cramorant is currently holding (set by using Surf/Dive,
     /// cleared after firing a counterattack or when the 3v3 orchestrator
     /// starts a fresh segment — Gulp Missile's form resets on switch-out).
-    enum GulpMissileForm { case none, gulping, gorging }
-    var gulpMissileForm: GulpMissileForm = .none
+    public enum GulpMissileForm: Sendable { case none, gulping, gorging }
+    public var gulpMissileForm: GulpMissileForm = .none
     /// Gulp Missile form carried into the next `reset()` — like `startHp`/
     /// `startStatBuffs`, this only changes on switch-out, not on every
     /// segment boundary the 3v3 orchestrator plays through.
-    var startGulpMissileForm: GulpMissileForm = .none
+    public var startGulpMissileForm: GulpMissileForm = .none
 
     // Permanent stats (effective at the chosen level/IVs).
-    struct Stats: Hashable, Sendable { var atk: Double; var def: Double; var hp: Int }
+    public struct Stats: Hashable, Sendable {
+        public var atk: Double
+        public var def: Double
+        public var hp: Int
+
+        public init(atk: Double, def: Double, hp: Int) {
+            self.atk = atk
+            self.def = def
+            self.hp = hp
+        }
+    }
     /// Current effective stats — changes only through a form shift.
-    private(set) var stats: Stats
+    public private(set) var stats: Stats
 
     /// An HP-triggered form shift (Minior's Shields Down): the Pokémon starts
     /// in the `initial` form and swaps to `shifted` once HP falls below
     /// `threshold` of max. HP is identical in both forms.
-    final class FormShift: Sendable {
-        let threshold: Double
+    public final class FormShift: Sendable {
+        public let threshold: Double
         /// Battle-clock time (ms) the transformation adds.
-        let animationTime: Int
-        let initial: Stats
-        let shifted: Stats
+        public let animationTime: Int
+        public let initial: Stats
+        public let shifted: Stats
 
-        init(threshold: Double, animationTime: Int, initial: Stats, shifted: Stats) {
+        public init(threshold: Double, animationTime: Int, initial: Stats, shifted: Stats) {
             self.threshold = threshold
             self.animationTime = animationTime
             self.initial = initial
             self.shifted = shifted
         }
     }
-    let formShift: FormShift?
+    public let formShift: FormShift?
     /// Whether the shift has happened this battle.
-    private(set) var formShifted = false
+    public private(set) var formShifted = false
     /// Form carried into the next `reset()` — PvPoke's `resetOnSwitch: false`,
     /// so a shifted Minior stays Core for the rest of the match.
-    var startFormShifted = false
+    public var startFormShifted = false
 
     // Moves — var so the engine can update scratch fields (damage, stab, dpe,
     // buffApplyMeter) in-place without allocating new objects.
-    var fastMove: BattleMove
+    public var fastMove: BattleMove
     /// All selected charged moves, in moveset order (the canonical index list).
-    var chargedMoves: [BattleMove]
+    public var chargedMoves: [BattleMove]
     /// Charged moves sorted/reordered for AI use (value copies of chargedMoves).
-    private(set) var activeChargedMoves: [BattleMove] = []
-    private(set) var fastestChargedMove: BattleMove?
-    private(set) var bestChargedMove: BattleMove?
+    public private(set) var activeChargedMoves: [BattleMove] = []
+    public private(set) var fastestChargedMove: BattleMove?
+    public private(set) var bestChargedMove: BattleMove?
 
     // Mutable battle state
-    var hp: Int = 0
-    var energy: Int = 0
-    var shields: Int = 0
-    var startingShields: Int = 0
-    var startEnergy: Int = 0
+    public var hp: Int = 0
+    public var energy: Int = 0
+    public var shields: Int = 0
+    public var startingShields: Int = 0
+    public var startEnergy: Int = 0
     /// Starting HP for the next `reset()`. 0 means "full HP" (the normal 1v1 case);
     /// the 3v3 orchestrator sets this to carry a Pokémon's remaining HP across
     /// battle segments when it stays in after an opponent faints.
-    var startHp: Int = 0
-    var statBuffs: [Int] = [0, 0]
-    var startStatBuffs: [Int] = [0, 0]
+    public var startHp: Int = 0
+    public var statBuffs: [Int] = [0, 0]
+    public var startStatBuffs: [Int] = [0, 0]
     /// Whether the Disguise was already busted in an earlier 3v3 segment — it
     /// blocks only one charged move per MATCH, not per 1v1 segment.
-    var startDisguiseConsumed = false
-    var cooldown: Int = 0           // ms remaining on fast-move
-    var hasActed: Bool = false
-    var index: Int = 0
-    var priority: Int = 0
-    enum FaintSource { case none, fast, charged }
-    var faintSource: FaintSource = .none
+    public var startDisguiseConsumed = false
+    public var cooldown: Int = 0           // ms remaining on fast-move
+    public var hasActed: Bool = false
+    public var index: Int = 0
+    public var priority: Int = 0
+    public enum FaintSource: Sendable { case none, fast, charged }
+    public var faintSource: FaintSource = .none
 
     // AI behavior flags
-    var baitShields: Int = 1        // 0 none, 1 selective, 2 always
-    var optimizeMoveTiming: Bool = true
-    var farmEnergy: Bool = false
+    public var baitShields: Int = 1        // 0 none, 1 selective, 2 always
+    public var optimizeMoveTiming: Bool = true
+    public var farmEnergy: Bool = false
+    public let shadowAtkMult: Double
+    public let shadowDefMult: Double
 
-    let shadowAtkMult: Double
-    let shadowDefMult: Double
-
-    init(speciesId: String, speciesName: String, types: [String], shadow: Bool,
+    public init(speciesId: String, speciesName: String, types: [String], shadow: Bool,
          hasDisguise: Bool = false, hasGulpMissile: Bool = false,
          stats: Stats, formShift: FormShift? = nil,
          fastMove: BattleMove, chargedMoves: [BattleMove]) {
@@ -149,7 +161,7 @@ nonisolated struct BattlePokemon {
 
     /// Effectiveness of an attacking type (`TypeChart.allTypes` index) against
     /// this Pokémon; -1 (unknown type) is neutral.
-    func typeEffectiveness(forTypeIndex index: Int) -> Double {
+    public func typeEffectiveness(forTypeIndex index: Int) -> Double {
         index >= 0 ? profile.typeEffectiveness[index] : 1
     }
 
@@ -157,7 +169,7 @@ nonisolated struct BattlePokemon {
 
     private static let buffDivisor = 4.0
 
-    func getStatBuffMultiplier(_ index: Int, useStart: Bool = false) -> Double {
+    public func getStatBuffMultiplier(_ index: Int, useStart: Bool = false) -> Double {
         let source = useStart ? startStatBuffs : statBuffs
         let stage = source[index]
         if stage > 0 {
@@ -167,7 +179,7 @@ nonisolated struct BattlePokemon {
         }
     }
 
-    func getEffectiveStat(_ index: Int, useStart: Bool = false) -> Double {
+    public func getEffectiveStat(_ index: Int, useStart: Bool = false) -> Double {
         var multiplier = getStatBuffMultiplier(index, useStart: useStart)
         if shadow {
             multiplier *= (index == 0) ? shadowAtkMult : shadowDefMult
@@ -175,7 +187,7 @@ nonisolated struct BattlePokemon {
         return (index == 0 ? stats.atk : stats.def) * multiplier
     }
 
-    mutating func applyStatBuffs(_ buffs: [Int]) {
+    public mutating func applyStatBuffs(_ buffs: [Int]) {
         for i in 0..<min(buffs.count, statBuffs.count) {
             statBuffs[i] = min(max(statBuffs[i] + buffs[i], -4), 4)
         }
@@ -188,12 +200,12 @@ nonisolated struct BattlePokemon {
     // MARK: - Move boost helper
 
     /// A guaranteed self-buffing charged move, used to "force throw" when farming.
-    func getBoostMove() -> BattleMove? {
+    public func getBoostMove() -> BattleMove? {
         chargedMoves.first { $0.buffApplyChance >= 0.5 && $0.selfBuffing && !$0.selfDebuffing }
     }
 
     /// Returns the index in `chargedMoves` that matches `move` by moveId.
-    func chargedMoveIndex(_ move: BattleMove) -> Int {
+    public func chargedMoveIndex(_ move: BattleMove) -> Int {
         chargedMoves.firstIndex(where: { $0.moveId == move.moveId }) ?? 0
     }
 
@@ -201,7 +213,7 @@ nonisolated struct BattlePokemon {
 
     /// Resets battle state from the start* fields and initializes move scratch
     /// values against `opponent`. Call before each 1v1 segment.
-    mutating func reset(opponent: BattlePokemon) {
+    public mutating func reset(opponent: BattlePokemon) {
         applyStartForm()
         hp = startHp > 0 ? min(startHp, stats.hp) : stats.hp
         energy = startEnergy
@@ -252,21 +264,21 @@ nonisolated struct BattlePokemon {
     /// Puts a form-shifting Pokémon into its carried-over starting form. The
     /// battle calls this on both sides before either `reset(opponent:)`, so
     /// each side's move damage is computed against the opponent's real stats.
-    mutating func applyStartForm() {
+    public mutating func applyStartForm() {
         guard let formShift else { return }
         formShifted = startFormShifted
         stats = formShifted ? formShift.shifted : formShift.initial
     }
 
     /// Whether HP has just fallen below the form-shift threshold.
-    var shouldShiftForm: Bool {
+    public var shouldShiftForm: Bool {
         guard let formShift, !formShifted, hp > 0 else { return false }
         return Double(hp) / Double(stats.hp) < formShift.threshold
     }
 
     /// Swaps to the shifted form and recomputes move damage/DPE against
     /// `opponent` with the new Attack/Defense.
-    mutating func shiftForm(opponent: BattlePokemon) {
+    public mutating func shiftForm(opponent: BattlePokemon) {
         guard let formShift, !formShifted else { return }
         formShifted = true
         stats = formShift.shifted
@@ -274,7 +286,7 @@ nonisolated struct BattlePokemon {
     }
 
     /// Recomputes move damage/DPE after the opponent's stats changed.
-    mutating func refreshMoves(opponent: BattlePokemon) {
+    public mutating func refreshMoves(opponent: BattlePokemon) {
         resetMoves(opponent: opponent)
     }
 
