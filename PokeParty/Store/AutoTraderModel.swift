@@ -688,23 +688,21 @@ final class AutoTraderModel {
         _ body: @escaping @Sendable @MainActor (Int, TradeDevice) async throws -> T
     ) async throws -> [T] {
         let devices = devices
-        let results = PerDeviceResults<T>()
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            for (index, device) in devices.enumerated() {
-                group.addTask { @MainActor in
-                    results.values[index] = try await body(index, device)
+        return try await withThrowingTaskGroup(of: (Int, T).self) { group in
+            for index in devices.indices {
+                let device = devices[index]
+                group.addTask {
+                    (index, try await body(index, device))
                 }
             }
-            // Throws the first error; leaving the group then cancels the other phone.
-            try await group.waitForAll()
+            // Collect Sendable results in the parent task, keeping device order independent of completion
+            // order. Rethrowing a child error here cancels the other phone's task.
+            var results: [Int: T] = [:]
+            for try await (index, result) in group {
+                results[index] = result
+            }
+            return devices.indices.compactMap { results[$0] }
         }
-        return devices.indices.compactMap { results.values[$0] }
-    }
-
-    /// Where `onEachDevice`'s phones leave their results.
-    @MainActor
-    private final class PerDeviceResults<T> {
-        var values: [Int: T] = [:]
     }
 
     /// Makes one trade, starting with both phones on the friend's profile

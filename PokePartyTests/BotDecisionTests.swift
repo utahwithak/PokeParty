@@ -230,11 +230,14 @@ import Testing
             Data(contentsOf: resources.appendingPathComponent("seed_rankings_10000.json")))
         let moves = Dictionary(master.moves.map { ($0.moveId, $0) }, uniquingKeysWith: { a, _ in a })
         func battler(_ id: String, fast: String, charged: [String], hp: Double, energy: Int) throws -> BattlePokemon {
-            let species = try #require(master.pokemon.first { $0.speciesId == id })
-            let stats = try #require(rankings.first { $0.speciesId == id }?.stats)
+            let matchingSpecies = master.pokemon.first { $0.speciesId == id }
+            let matchingStats = rankings.first { $0.speciesId == id }?.stats
+            let species = try #require(matchingSpecies)
+            let stats = try #require(matchingStats)
             let combatant = MatchupSimulator.Combatant(species: species, shadow: false, fastMoveId: fast, chargedMoveIds: charged)
-            var result = try #require(MatchupSimulator.makeBattlePokemon(combatant,
-                stats: .init(atk: stats.atk, def: stats.def, hp: Int(stats.hp)), movesById: moves, shields: 0))
+            let matchingBattler = MatchupSimulator.makeBattlePokemon(combatant,
+                stats: .init(atk: stats.atk, def: stats.def, hp: Int(stats.hp)), movesById: moves, shields: 0)
+            var result = try #require(matchingBattler)
             result.startHp = max(1, Int(Double(result.stats.hp) * hp))
             result.startEnergy = energy
             return result
