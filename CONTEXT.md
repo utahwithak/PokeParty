@@ -60,6 +60,19 @@ Recently reworked. Notable structure:
   so the user re-runs. Uses menu-style (not segmented) pickers in Lists to avoid
   macOS AttributeGraph cycles — see inline comments before touching those.
 
+## Simulation boundaries
+
+- `MatchupScenarioSolver` owns the 1v1 simulator's complete 3×3 shield-scenario
+  grid. It consumes prepared combatants, stats, and moves; it has no view or
+  store dependencies. `MatchupModel` owns selection, scheduling, and presentation.
+- Cancellable computation launched off an actor uses `runDetached`, which
+  forwards the caller's cancellation to its worker. Workers cooperate at
+  simulation boundaries; callers still check cancellation before publishing.
+  Independent persistence tasks may intentionally outlive their caller.
+- The next package boundary is the simulation and domain code. Screen-observation
+  values currently declared alongside readers must be separated before moving
+  the observation trackers. Policy resources also need explicit bundle ownership.
+
 ## Conventions
 
 - SwiftUI + Swift concurrency (async/await); **no Combine**. 4-space indent.

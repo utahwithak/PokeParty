@@ -165,10 +165,11 @@ nonisolated enum TeamAnalyzer {
         movesById: [String: Move],
         shields: Int = 1
     ) -> ThreatEntry? {
-        guard let candStats = stats(for: cand, cpCap: cpCap) else { return nil }
+        guard !Task.isCancelled, let candStats = stats(for: cand, cpCap: cpCap) else { return nil }
         var ratings: [Int] = []
         ratings.reserveCapacity(team.count)
         for (i, member) in team.enumerated() {
+            guard !Task.isCancelled else { return nil }
             let res = MatchupSimulator.rate(
                 cand.combatant, statsA: candStats,
                 member, statsB: teamStats[i],
@@ -176,7 +177,7 @@ nonisolated enum TeamAnalyzer {
                 shieldsA: shields, shieldsB: shields)
             ratings.append(res?.a ?? 500)   // res.a = candidate's rating
         }
-        guard !ratings.isEmpty else { return nil }
+        guard !Task.isCancelled, !ratings.isEmpty else { return nil }
         let avgRaw = ratings.reduce(0, +) / ratings.count
         let scores = ratings.map { softScore(Double($0), metaRelevant: cand.metaRelevant) }
         let matchupScore = scores.reduce(0, +) / Double(scores.count)
