@@ -301,10 +301,11 @@ nonisolated struct SwitchTracker: Sendable {
     /// With no party screen read (a rematch, or a recording started after it) the bench's names stay unknown
     /// until a prompt or a switch shows them, but the party is in the team's order: the unnamed slot where the
     /// team has `name`, as long as every name the roster does have sits where the team has it.
+    /// Headers omit forms ("Palkia" for "Palkia (Origin)"), so use the bot's species-name matcher.
     private func teamOrderSlot(forSpecies name: String) -> Int? {
-        guard teamNames.count == roster.count, let index = teamNames.firstIndex(where: { Self.matches($0, name) }),
+        guard teamNames.count == roster.count, let index = teamNames.firstIndex(where: { ShadowBattler.samePokemon($0, name) }),
               roster[index] == nil,
-              roster.indices.allSatisfy({ i in roster[i].map { Self.matches(teamNames[i], $0) } ?? true })
+              roster.indices.allSatisfy({ i in roster[i].map { ShadowBattler.samePokemon(teamNames[i], $0) } ?? true })
         else { return nil }
         return index
     }

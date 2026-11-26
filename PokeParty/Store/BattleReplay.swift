@@ -261,6 +261,9 @@ nonisolated enum BattleReplay {
         var switches = SwitchCheck(), shields = ShieldCheck(), energy = EnergyCheck(costs: chargedMoveCosts)
         var shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
         if let advisor { shadow.use(advisor) }
+        // ENDGAME_EVERY=<s>: ask for the win con this often (the live HUD: every 2 s); ENDGAME=off: never.
+        if let every = ProcessInfo.processInfo.environment["ENDGAME_EVERY"].flatMap(Double.init) { shadow.endgameInterval = every }
+        if ProcessInfo.processInfo.environment["ENDGAME"] == "off" { shadow.wantsEndgameAdvice = false }
         shadow.formGallery = formGallery
         switches.tracker.teamNames = shadow.switches.teamNames
         // What the HUD coach would be fed (`ShadowBattler.tracked`), every 10 s.
@@ -287,6 +290,29 @@ nonisolated enum BattleReplay {
                     print("\(BattleReplay.format(t)) switch advice vs \(situation.opponent): \(advice.map { "\($0.switchTo ?? "stay") — \($0.reason)" } ?? "none")")
                 }
                 shadow.refineSwitch(advice, id: request.id, at: t)
+            }
+            if let request = shadow.takeEndgameRequest() {
+                let call = advisor.endgame(request.situation)
+                // ENDGAME=1: each win con with the state it was worked out on; ENDGAME=2: and every choice, its
+                // line, and the replies that beat it.
+                if let level = ProcessInfo.processInfo.environment["ENDGAME"], level != "off" {
+                    print("\(BattleReplay.format(t)) endgame: \(call.map { "\($0.text) [\($0.assumes)]" + ($0.energyNote.map { " — \($0)" } ?? "") } ?? "none")")
+                    if let state = advisor.endgameState(request.situation) {
+                        print("    state: \(EndgameSolver.summary(state))")
+                        if level == "2" {
+                            let analysis = EndgameSolver.analyze(state)
+                            for o in analysis.options {
+                                let beaten = o.refutations.map { r in
+                                    (r.theyShield ? "shield, " : "") + (r.move.map { state.them.chargedMoves[$0].name } ?? "fast moves")
+                                }
+                                print("      \(EndgameSolver.describe(o.action, in: state)): \(o.outcome)"
+                                      + (analysis.lines[o.action].map { " — " + $0.joined(separator: " → ") } ?? "")
+                                      + (beaten.isEmpty ? "" : " — beaten by: " + beaten.joined(separator: "; ")))
+                            }
+                        }
+                    }
+                }
+                shadow.refineEndgame(call, id: request.id, at: t)
             }
         }
         // The taps: the recorded mouse clicks moved onto the phone's screen, or (`videoTaps`) the
@@ -403,13 +429,13 @@ nonisolated enum BattleReplay {
             let prior = p.candidates.max { $0.move.prior < $1.move.prior }?.move.name
             let cost = Double(item.cost ?? 0)
             let cells = zip(p.candidates, item.highs).map { c, high in
-                "\(c.move.name == best ? "*" : "")\(c.move.name) \(Int(high - cost))"
+                "\(c.move.name == best ? "*" : "")\(c.move.name) \((high - cost).isFinite ? String(Int(high - cost)) : "?")"
             }
             if item.cost != nil {
                 scored += 1
                 if let i = p.candidates.firstIndex(where: { $0.move.name == best }), i < item.highs.count {
                     if item.highs[i] >= cost { covered += 1 }
-                    surpluses.append(item.highs[i] - cost)
+                    if (item.highs[i] - cost).isFinite { surpluses.append(item.highs[i] - cost) }
                 }
                 if let i = p.candidates.firstIndex(where: { $0.move.name == prior }), i < item.highs.count, item.highs[i] >= cost { priorCovered += 1 }
             }
@@ -450,7 +476,7 @@ nonisolated enum BattleReplay {
         for duration in Set(model.dropPhases.map(\.duration)).sorted() where duration >= 1 {
             let phases = model.dropPhases.filter { $0.duration == duration }.map { $0.sinceResume.truncatingRemainder(dividingBy: duration) / duration }
             var bins = [Int](repeating: 0, count: 10)
-            for p in phases { bins[min(9, Int(p * 10))] += 1 }
+            for p in phases where p.isFinite { bins[min(9, Int((p < 0 ? p + 1 : p) * 10))] += 1 }
             text += String(format: "\n  phase %.1fs moves (%d drops, since resume mod duration, tenths): ", duration, phases.count)
                 + bins.map(String.init).joined(separator: " ")
         }
@@ -466,7 +492,7 @@ nonisolated enum BattleReplay {
         }
         text += "\n  drop gaps on a whole number of moves: \(fits) of \(gaps) (chance \(Int(chance.rounded())))"
         for p in model.pokemon {
-            let ranked = p.ranked.prefix(3).map { "\($0.move.name) \(Int(($0.probability * 100).rounded()))%" }
+            let ranked = p.ranked.prefix(3).map { "\($0.move.name) \($0.probability.isFinite ? String(Int(($0.probability * 100).rounded())) : "?")%" }
             text += "\n  \(p.name)\(p.species == nil ? " (species not found)" : ""): " + ranked.joined(separator: ", ")
                 + (p.seenMoves.isEmpty ? "" : " · threw " + p.seenMoves.joined(separator: ", "))
         }

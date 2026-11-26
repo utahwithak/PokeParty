@@ -189,7 +189,7 @@ private func makePoke(_ id: String, type: String, atk: Double, def: Double, hp: 
         let l = line(.win, mine: [("Surf", false)], theirs: [("Brave Bird", true), ("Fly", false)], farmed: true)
         let steps = LeadCoach.steps(for: l, opponent: "Talonflame")
         #expect(steps.first == "Farm down first — fast moves only, bank the energy.")
-        #expect(steps.contains("Shield their first Brave Bird, take the second Fly."))
+        #expect(steps.contains("Shield their first Brave Bird, tank the second Fly."))
         #expect(steps.contains("Throw Surf."))
         #expect(steps.last == "That wins the matchup.")
     }

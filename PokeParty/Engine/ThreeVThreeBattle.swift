@@ -159,6 +159,9 @@ nonisolated struct ThreeVThreeBattle {
     /// "switch" option has just paid for its swap. Off by default, which lets the
     /// finder's leads make a turn-0 safe swap.
     var teamASwitchLockedAtStart = false
+    /// Remaining cooldowns when resuming a live battle (ms). Nil keeps the simulation's normal start.
+    var startingSwitchCooldownA: Int?
+    var startingSwitchCooldownB: Int?
     /// Team A's lead is coming in on a quick swap (a coach weighing "switch now"): it loses the swap's turn
     /// before it can act (`quickSwapTurns`), while team B's active carries on.
     var teamASwappingIn = false
@@ -313,8 +316,9 @@ nonisolated struct ThreeVThreeBattle {
         var timedOut = false
         // Time of each side's last voluntary switch (for the switch timer). Start
         // off-cooldown so a turn-0 safe-swap is allowed.
-        var lastSwitchA = teamASwitchLockedAtStart ? 0 : -Self.switchTimerMs
-        var lastSwitchB = -Self.switchTimerMs
+        var lastSwitchA = startingSwitchCooldownA.map { max(0, $0) - Self.switchTimerMs }
+            ?? (teamASwitchLockedAtStart ? 0 : -Self.switchTimerMs)
+        var lastSwitchB = startingSwitchCooldownB.map { max(0, $0) - Self.switchTimerMs } ?? -Self.switchTimerMs
 
         // Safety bound: at most (all Pokémon faint) + 1 faint-ended segments, plus —
         // with voluntary switching — one interrupt-ended segment per switch-timer
@@ -980,7 +984,7 @@ nonisolated struct ThreeVThreeBattle {
     /// A fast move under way finishing between segments: its damage on `target` (floored at 1 HP rather than
     /// cascading into a faint replacement before the next segment), its energy to `attacker`. Uses each side's
     /// carried stat-buff stage — the state `Battle.reset` would load.
-    private static func land(fastMoveOf attacker: inout BattlePokemon, on target: inout BattlePokemon) {
+    static func land(fastMoveOf attacker: inout BattlePokemon, on target: inout BattlePokemon) {
         var a = attacker, d = target
         a.statBuffs = a.startStatBuffs
         d.statBuffs = d.startStatBuffs

@@ -122,6 +122,9 @@ struct ShadowCallCard: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
+            if source.isRunning, let call = source.endgameCall {
+                endgame(call)
+            }
             if let line = source.opponentLine {
                 instruction(line, icon: "eye.fill", color: .secondary)
             }
@@ -140,6 +143,19 @@ struct ShadowCallCard: View {
         .background(tint.opacity(source.shadowIntent == nil ? 0.06 : 0.16), in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(tint.opacity(0.35), lineWidth: source.shadowIntent == nil ? 0 : 1.5))
         .animation(.easeInOut(duration: 0.15), value: source.shadowIntent)
+    }
+
+    /// The win con against their last Pokémon: the line (green), none (red), or unclear; what it assumed under it.
+    private func endgame(_ call: EndgameSolver.Call) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            instruction(call.text,
+                        icon: call.winnable == true ? "flag.checkered" : call.winnable == false ? "flag.slash" : "questionmark.circle",
+                        color: call.winnable == true ? .green : call.winnable == false ? .red : .secondary)
+            Text(([call.assumes] + (call.energyNote.map { [$0] } ?? [])).joined(separator: " · "))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 26)
+        }
     }
 
     /// One line of advice with its icon, as the matchup coach's lines.

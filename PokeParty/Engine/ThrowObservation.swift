@@ -124,6 +124,8 @@ nonisolated struct LearnedThrow: Sendable {
     }()
 
     func decide(_ battle: Battle, me: BattlePokemon, view: BlindView, opponentEnergyKnown: Bool) -> ThrowRules.Call {
+        // These are deadlines, not value estimates. A net's optimistic hold cannot overrule them.
+        if let urgent = ThrowRules.urgentThrow(me, view.opponent) { return urgent }
         let call = ThrowRules.decide(battle, me: me, them: view.opponent, opponentEnergyKnown: opponentEnergyKnown)
         var legal = ThrowObservation.legal(me)
         // At the cap the rules' throw stands against a net's hold (`ThrowRules.spendAtCap`): it would waste energy.

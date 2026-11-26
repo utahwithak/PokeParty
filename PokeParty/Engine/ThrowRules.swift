@@ -110,6 +110,43 @@ nonisolated enum ThrowRules {
         return .init(move: now.name, reason: "you'd faint before \(target.name) (~\(Int(theirTime.rounded()))s vs \(Int(ourTime.rounded()))s)")
     }
 
+    /// A learned hold must not erase a reachable throw just before a faint. Use only the believed opponent,
+    /// and allow a safe fast-move finish; `decisionDelay` reserves time for the live reader and tap.
+    static func urgentThrow(_ me: BattlePokemon, _ them: BattlePokemon, decisionDelay: Double = 0) -> Call? {
+        let ready = me.chargedMoves.filter { $0.energy <= me.energy }
+        guard !ready.isEmpty else { return nil }
+        // A charged hit into Gulp Missile can itself faint us. Keep the existing catch rule in charge.
+        if them.gulpMissileForm != .none, them.shields == 0,
+           Int((0.15 * Double(me.stats.hp)).rounded(.down)) + 1 >= me.hp { return nil }
+        if let farm = farmDown(me, them), farm.move == nil { return nil }
+        if let race = koRace(me, them) { return race }
+        if let finish = finisherNow(me, them) { return finish }
+
+        let theirFast = max(1, DamageCalculator.damage(them, me, them.fastMove))
+        let theirTurn = Double(max(them.fastMove.cooldown, 500)) / 1000
+        var faintIn = ceil(Double(me.hp) / Double(theirFast)) * theirTurn
+        if me.shields == 0, them.fastMove.energyGain > 0 {
+            for move in them.chargedMoves {
+                let hits = max(0, ceil(Double(move.energy - them.energy) / Double(them.fastMove.energyGain)))
+                if hits * Double(theirFast) + Double(DamageCalculator.damage(them, me, move)) >= Double(me.hp) {
+                    faintIn = min(faintIn, hits * theirTurn)
+                }
+            }
+        }
+        let nextDecision = Double(max(me.fastMove.cooldown, 500)) / 1000 + max(0, decisionDelay)
+        guard faintIn <= nextDecision else { return nil }
+        let fastDamage = DamageCalculator.damage(me, them, me.fastMove)
+        if fastDamage > 0 {
+            let finishIn = ceil(Double(them.hp) / Double(fastDamage)) * Double(max(me.fastMove.cooldown, 500)) / 1000
+            if finishIn < faintIn { return nil }
+        }
+        let lethal = ready.filter { DamageCalculator.damage(me, them, $0) >= them.hp }
+            .min { $0.energy < $1.energy }
+        let strongest = ready.max { DamageCalculator.damage(me, them, $0) < DamageCalculator.damage(me, them, $1) }
+        guard let move = lethal ?? strongest else { return nil }
+        return .init(move: move.name, reason: "spend before fainting — another fast move risks losing the throw")
+    }
+
     /// Farm them down instead of throwing: our fast moves knock them out with a fast move to spare before
     /// their fast moves reach their cheapest charged move, and theirs can't knock us out meanwhile.
     static func farmDown(_ me: BattlePokemon, _ them: BattlePokemon) -> Call? {

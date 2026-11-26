@@ -416,8 +416,9 @@ nonisolated struct BattleAdvisor: Sendable {
         for (i, o) in c.opponents.enumerated() {
             let isActive = i == c.opponentActive
             // A benched one whose bar was last seen empty has fainted.
-            if !isActive, let hp = o.hp, hp < 0.02 { continue }
-            guard let p = isActive ? them : opponentPokemon(name: o.name, form: o.form, fastMove: o.fastMove, seenMoves: o.seenMoves, shields: c.opponentShields)
+            if !isActive, o.fainted || (o.hp.map { $0 < 0.02 } ?? false) { continue }
+            guard let p = isActive ? them : opponentPokemon(name: o.name, form: o.form, fastMove: o.fastMove, seenMoves: o.seenMoves,
+                                                           shields: c.opponentShields, known: c.knownOpponents)
             else { continue }
             if isActive { theirActive = revealed.count }
             if let hp = isActive ? c.opponentHP : o.hp { theirHP[revealed.count] = hp }
@@ -449,6 +450,9 @@ nonisolated struct BattleAdvisor: Sendable {
     /// (`ThreeVThreeBattle.quickSwapTurns`), as the engine's own switches pay. Slow; run it off the main
     /// thread. Nil when the state can't be set up.
     func switchAdvice(_ c: ShadowBattler.Situation) async -> ShadowBattler.SwitchAdvice? {
+        guard c.mySwitchIn <= 0 else { return nil }
+        // Preserve a winning alignment before considering emergency rules or speculative back-line rollouts.
+        if let winning = winningMatchup(c) { return winning }
         if let shredded = shreddedSwap(c) { return shredded }
         if let doomed = doomedSwap(c) { return doomed }
         guard let s = rolloutState(c), s.mine.count > 1,
@@ -456,7 +460,7 @@ nonisolated struct BattleAdvisor: Sendable {
         let myShields = c.myShields ?? 1, theirShields = c.opponentShields ?? 1
         let base = Line(team: s.mine, lead: s.myActive, myHP: s.myHP, myEnergy: s.myEnergy, myShields: myShields,
                         theirHP: s.theirHP, theirEnergy: s.theirEnergy, theirActive: s.theirActive,
-                        theirShields: theirShields, locked: true)
+                        theirShields: theirShields, locked: true, theirSwitchIn: Int(c.opponentSwitchIn * 1000))
         var stay = base
         stay.locked = true
         let stayScore = score(stay, against: fields)
@@ -473,6 +477,23 @@ nonisolated struct BattleAdvisor: Sendable {
             return .init(switchTo: nil, reason: "stay \(pct(stayScore))" + (best.map { " vs \($0.name) \(pct($0.score))" } ?? ""))
         }
         return .init(switchTo: best.name, reason: "\(best.name) \(pct(best.score)) vs stay \(pct(stayScore))")
+    }
+
+    /// Keep a matchup we can win from the tracked state, regardless of sampled back-line advantages.
+    private func winningMatchup(_ c: ShadowBattler.Situation) -> ShadowBattler.SwitchAdvice? {
+        guard let active = ourIndex(c), aliveMembers(c, active: active).count > 1,
+              var me = ourPokemon(c), var them = theirPokemon(c) else { return nil }
+        me.startHp = Self.hp(c.myHP, of: me)
+        them.startHp = Self.hp(c.opponentHP, of: them)
+        me.startEnergy = Int((c.myEnergy ?? 0).rounded())
+        them.startEnergy = Int((c.opponentEnergy ?? 0).rounded())
+        me.startingShields = c.myShields ?? 1
+        them.startingShields = c.opponentShields ?? 1
+        let battle = Battle(me, them)
+        battle.startCooldown[1] = c.opponentCooldown.map { Int(($0 / 0.5).rounded()) * 500 } ?? 0
+        battle.simulate()
+        guard battle.pokemon[0].hp > 0, battle.pokemon[1].hp <= 0 else { return nil }
+        return .init(switchTo: nil, reason: String(localized: "stay: winning the current matchup", comment: "Battle advice: keep the active Pokémon because it wins against the current opponent."))
     }
 
     /// Being shredded: their fast move hits ours super effectively, the 1v1 from here is lost badly, and someone on
@@ -572,7 +593,7 @@ nonisolated struct BattleAdvisor: Sendable {
         var revealed: [BattlePokemon] = [], theirHP: [Int: Double] = [:], theirEnergy: [Int: Int] = [:], theirActive = 0
         for (i, o) in c.opponents.enumerated() {
             let isActive = i == c.opponentActive
-            if !isActive, let hp = o.hp, hp < 0.02 { continue }
+            if !isActive, o.fainted || (o.hp.map { $0 < 0.02 } ?? false) { continue }
             guard let p = isActive ? them : opponentPokemon(name: o.name, form: o.form, fastMove: o.fastMove, seenMoves: o.seenMoves,
                                                              shields: c.opponentShields, known: c.knownOpponents) else { continue }
             if isActive { theirActive = revealed.count }
@@ -582,6 +603,23 @@ nonisolated struct BattleAdvisor: Sendable {
         }
         if revealed.isEmpty { revealed = [them] }
         guard mine.count > 1 else { return .init(switchTo: mine.first?.speciesName, reason: "only one left") }
+        if c.hasKnownRemainingTeam {
+            var pickSituation = c
+            pickSituation.myHP = myHP[0] ?? 1
+            pickSituation.myEnergy = Double(myEnergy[0] ?? 0)
+            let setup = RolloutState(mine: mine, myHP: myHP, myEnergy: myEnergy, myActive: 0, them: them,
+                                     revealed: revealed, theirHP: theirHP, theirEnergy: theirEnergy,
+                                     theirActive: theirActive, theirSize: revealed.count)
+            if var state = searchState(pickSituation, setup) {
+                state.mustPick = true
+                let analysis = EndgameSolver.analyze(state)
+                if let win = analysis.wins.first, case .switchTo(let j) = win.action {
+                    return .init(switchTo: state.mine[j].speciesName,
+                                 reason: String(localized: "win con: this replacement keeps a winning continuation",
+                                                comment: "Battle bot replacement advice from a search of the known teams"))
+                }
+            }
+        }
         guard let fields = sampleFields(c, revealed: revealed, size: max(revealed.count, min(3, c.opponentAlive ?? 3))) else { return nil }
         var scored: [(name: String, score: Double)] = []
         for j in mine.indices {
@@ -590,7 +628,7 @@ nonisolated struct BattleAdvisor: Sendable {
             // Swalot, then the switch call said Gastrodon a few seconds later.
             let line = Line(team: mine, lead: j, myHP: myHP, myEnergy: myEnergy, myShields: c.myShields ?? 0,
                             theirHP: theirHP, theirEnergy: theirEnergy, theirActive: theirActive, theirShields: c.opponentShields ?? 1,
-                            locked: true)
+                            locked: true, theirSwitchIn: Int(c.opponentSwitchIn * 1000))
             scored.append((mine[j].speciesName, score(line, against: fields)))
         }
         scored.sort { $0.score > $1.score }
@@ -606,6 +644,9 @@ nonisolated struct BattleAdvisor: Sendable {
     /// Nil when the state can't be set up (team / opponent unknown); then the quick call stands.
     func shieldByRollout(_ c: ShadowBattler.Situation) -> ShadowBattler.ShieldAdvice? {
         if let left = c.myShields, left <= 0 { return .init(shield: false, reason: "no shields left") }
+        // Search the actual remaining team first, including on neutral, nonlethal hits. The learned
+        // policy must not spend a shield that belongs to a proven farm-down / back-line continuation.
+        if let advice = winningShield(c) { return advice }
         // Last against last is a 1v1 the quick call solves outright (`endgameShield`); sampled games only add noise.
         if c.isLastVsLast { return nil }
         guard let state = rolloutState(c) else { return nil }
@@ -644,7 +685,8 @@ nonisolated struct BattleAdvisor: Sendable {
                 }
                 return score(Line(team: team, lead: lead, myHP: hp, myEnergy: energy, myShields: shields, myBuffs: myBuffs,
                                   theirHP: theirHP, theirEnergy: theirE, theirActive: theirActive,
-                                  theirShields: theirShields, theirBuffs: theirBuffs), against: fields)
+                                  theirShields: theirShields, theirBuffs: theirBuffs,
+                                  mySwitchIn: Int(c.mySwitchIn * 1000), theirSwitchIn: Int(c.opponentSwitchIn * 1000)), against: fields)
             }
 
             // Shielded: a chip of 1 HP, one shield fewer.
@@ -749,6 +791,9 @@ nonisolated struct BattleAdvisor: Sendable {
         var locked = false
         /// Our lead comes in on a quick swap: it loses the swap's turn (`ThreeVThreeBattle.quickSwapTurns`).
         var swappingIn = false
+        /// Remaining live switch cooldowns; shield comparisons must not invent an immediate escape.
+        var mySwitchIn: Int?
+        var theirSwitchIn: Int?
     }
 
     /// The line's blended score (wins + HP margin, as `BattleCoach.Option.score`), averaged over `fields`,
@@ -761,6 +806,8 @@ nonisolated struct BattleAdvisor: Sendable {
                 shieldsA: line.myShields, shieldsB: line.theirShields, switchPolicy: .bestMatchup,
                 optimalShields: false, voluntarySwitching: true, learnedShieldNet: shieldNet)
             battle.teamASwitchLockedAtStart = line.locked
+            battle.startingSwitchCooldownA = line.swappingIn ? nil : line.mySwitchIn
+            battle.startingSwitchCooldownB = line.theirSwitchIn
             battle.teamASwappingIn = line.swappingIn
             battle.startingHpFractionA = line.myHP
             battle.startingHpFractionB = line.theirHP
@@ -770,6 +817,7 @@ nonisolated struct BattleAdvisor: Sendable {
             battle.startingStatBuffsB = line.theirBuffs
             if let switchNet { battle.switchDecisionHook = { switchNet.decide($0) } }
             battle.applyFarmNet(farmNet)
+            battle.applyLearnedThrows(learnedThrow)
             let r = battle.run()
             let win: Double = switch r.winner { case .teamA: 1; case .tie: 0.5; case .teamB: 0 }
             let size = Double(max(line.team.count, fields[k].count))
@@ -791,7 +839,9 @@ nonisolated struct BattleAdvisor: Sendable {
         let faintedMembers = Set(c.myFainted.compactMap { slots[$0] })
         var alive = team.indices.filter { $0 == active || !faintedMembers.contains($0) }
         // Faints on a slot no member could be pinned to: drop from the end until the count fits.
-        let expected = 3 - c.myFainted.count
+        // The header can see a faint before the roster can assign it to a slot. All rollouts, not only the
+        // endgame display, must honor that count or they can spend a shield assuming a dead counter survives.
+        let expected = min(3 - c.myFainted.count, c.myAlive ?? 3)
         while alive.count > max(expected, 1), let drop = alive.last(where: { $0 != active }) { alive.removeAll { $0 == drop } }
         return alive
     }
@@ -873,6 +923,12 @@ nonisolated struct BattleAdvisor: Sendable {
         // Mid-move, in whole turns: the engine's timing logic works in 500 ms steps.
         them.cooldown = c.opponentCooldown.map { Int(($0 / 0.5).rounded()) * 500 } ?? 0
         let battle = Battle(me, them)
+        // The look-ahead energy above is useful for planning, but an emergency throw must be affordable now.
+        var current = me
+        current.energy = Int((c.myEnergy ?? 0).rounded())
+        if let urgent = ThrowRules.urgentThrow(current, them, decisionDelay: c.lookAhead) {
+            return .init(move: urgent.move, reason: urgent.reason)
+        }
         let call: ThrowRules.Call
         if let learnedThrow {
             // What a blind player knows (the nets were trained on it): the opponent as believed, the counts left.
@@ -883,7 +939,153 @@ nonisolated struct BattleAdvisor: Sendable {
         } else {
             call = ThrowRules.decide(battle, me: me, them: them, opponentEnergyKnown: c.opponentEnergy != nil)
         }
+        if call.move != nil, let farm = farmCatcher(c, me: me, them: them) { return farm }
+        if call.move != nil, let watch = catchWatch(c, me: me, them: them) { return watch }
         return .init(move: call.move, reason: call.reason, undercharge: call.undercharge)
+    }
+
+    /// Search the known remaining teams with their carried resources. Run off the main thread.
+    /// Nil when the remaining roster or the required current-state readings are unavailable.
+    func endgame(_ c: ShadowBattler.Situation, budget: Int = EndgameSolver.defaultBudget) -> EndgameSolver.Call? {
+        guard let state = endgameState(c) else { return nil }
+        let analysis = EndgameSolver.analyze(state, budget: budget)
+        // Do not delay a live directive for repeated energy-sensitivity searches.
+        return EndgameSolver.call(analysis, state: state)
+    }
+
+    /// The solver's state from the tracked one. Nil unless both HP bars have been read: a bar missed (after a
+    /// minigame) would otherwise count as full, and the search's answer is only as good as its HP.
+    func endgameState(_ c: ShadowBattler.Situation) -> EndgameSolver.State? {
+        guard let setup = rolloutState(c) else { return nil }
+        return searchState(c, setup)
+    }
+
+    private func searchState(_ c: ShadowBattler.Situation, _ setup: RolloutState) -> EndgameSolver.State? {
+        var s = setup
+        guard c.hasKnownRemainingTeam, c.myHP != nil, c.opponentHP != nil,
+              s.revealed.count == c.opponentAlive else { return nil }
+        if s.revealed.count > 1 {
+            guard c.myEnergy != nil, c.opponentEnergy != nil, c.myShields != nil, c.opponentShields != nil,
+                  s.revealed.indices.allSatisfy({ s.theirHP[$0] != nil }) else { return nil }
+        }
+        // The header's count beats the roster's faints (live 145629: a faint the roster missed left a fainted
+        // Gastrodon on the bench, and the search found wins through it). Drop from the end, as `aliveMembers` does.
+        if let alive = c.myAlive {
+            while s.mine.count > max(alive, 1), let drop = s.mine.indices.last(where: { $0 != s.myActive }) {
+                s.mine.remove(at: drop)
+                s.myHP = Self.shifted(s.myHP, removing: drop)
+                s.myEnergy = Self.shifted(s.myEnergy, removing: drop)
+                if drop < s.myActive { s.myActive -= 1 }
+            }
+        }
+        var mine = s.mine, hp: [Int] = []
+        for i in mine.indices {
+            mine[i].startEnergy = min(max(s.myEnergy[i] ?? 0, 0), 100)
+            mine[i].startStatBuffs = [0, 0]
+            let full = mine[i].stats.hp
+            let left = s.myHP[i].map { max(1, Int((min(max($0, 0), 1) * Double(full)).rounded())) } ?? full
+            mine[i].startHp = left
+            hp.append(left)
+        }
+        var them = s.them
+        let full = them.stats.hp
+        let theirHP = c.opponentHP.map { max(1, Int((min(max($0, 0), 1) * Double(full)).rounded())) } ?? full
+        them.startHp = theirHP
+        them.startEnergy = min(max(Int((c.opponentEnergy ?? s.theirEnergy[s.theirActive].map(Double.init) ?? 0).rounded()), 0), 100)
+        them.startStatBuffs = [0, 0]
+        var state = EndgameSolver.State(mine: mine, hp: hp, active: s.myActive, them: them, theirHP: theirHP,
+                                        myShields: c.myShields ?? 0, theirShields: c.opponentShields ?? 0)
+        state.switchUnlockAt = Int(c.mySwitchIn * 1000)
+        state.theirSwitchUnlockAt = Int(c.opponentSwitchIn * 1000)
+        for i in s.revealed.indices where i != s.theirActive {
+            var opponent = s.revealed[i]
+            opponent.startHp = Self.hp(s.theirHP[i], of: opponent)
+            opponent.startEnergy = min(max(s.theirEnergy[i] ?? 0, 0), 100)
+            state.theirBench.append(opponent)
+        }
+        state.time = Int((c.battleElapsed ?? 0) * 1000)
+        state.switchUnlockAt += state.time
+        state.theirSwitchUnlockAt += state.time
+        if let cooldown = c.opponentCooldown, cooldown > 0 {
+            let remaining = min(them.fastMove.cooldown, Int(ceil(cooldown / 0.5)) * 500)
+            state.carried[1] = .init(elapsedTurns: max(0, (them.fastMove.cooldown - remaining) / 500), cooldown: remaining)
+        }
+        return state
+    }
+
+    /// Unlike the net, this compares winning continuations with the same shield choice for every
+    /// candidate move. Never uses a future move banner to decide whether to shield now.
+    func winningShield(_ c: ShadowBattler.Situation, budget: Int = EndgameSolver.defaultBudget) -> ShadowBattler.ShieldAdvice? {
+        guard let state = endgameState(c), state.myShields > 0 else { return nil }
+        var me = state.mine[state.active], them = state.them
+        me.reset(opponent: them)
+        them.reset(opponent: me)
+        let incoming = incoming(them, me: me, c).moves
+        let indices = incoming.compactMap { move in state.them.chargedMoves.firstIndex(where: { $0.moveId == move.moveId }) }
+        let analysis = EndgameSolver.analyzeShield(state, moves: indices, budget: budget)
+        guard let shield = analysis.decision else { return nil }
+        return .init(shield: shield, reason: shield
+                     ? String(localized: "win con: shielding preserves a winning continuation", comment: "Battle bot shield advice from a search of the known teams")
+                     : String(localized: "win con: take the hit and keep the shield", comment: "Battle bot found a winning continuation without shielding"))
+    }
+
+    /// `values` keyed by team index with `index` taken out: the ones after it move down one.
+    private static func shifted<T>(_ values: [Int: T], removing index: Int) -> [Int: T] {
+        Dictionary(uniqueKeysWithValues: values.compactMap { k, v in k == index ? nil : (k > index ? k - 1 : k, v) })
+    }
+
+    /// A benched opponent at most this share of its HP is one they'd sacrifice to catch a charged move.
+    static let catchHP = 0.25
+    /// Our fast moves past the moment a throw became ready that the catch watch holds for.
+    static let catchFarmMoves = 2
+
+    /// The catcher came in (a nearly fainted one, just swapped in by choice): our fast moves finish it in
+    /// `catchFarmMoves`, so a charged move on it is the energy they swapped it in to waste — farm it, unless what it
+    /// can throw meanwhile (and its fast moves) would faint us. (ThrowRules' `finisherNow` throws the cheapest lethal
+    /// move whenever they can throw.)
+    private func farmCatcher(_ c: ShadowBattler.Situation, me: BattlePokemon, them: BattlePokemon) -> ShadowBattler.ThrowAdvice? {
+        guard let hp = c.opponentHP, hp <= Self.catchHP, (c.opponentAlive ?? 0) >= 2, c.opponentSwitchIn > 0,
+              let inFor = c.opponentInFor, inFor < 10, me.fastMove.cooldown > 0 else { return nil }
+        let ourFast = DamageCalculator.damage(me, them, me.fastMove)
+        guard ourFast > 0 else { return nil }
+        let moves = Int(ceil(Double(them.hp) / Double(ourFast)))
+        guard moves <= Self.catchFarmMoves else { return nil }
+        let window = Double(me.fastMove.cooldown * moves) / 1000
+        let hits = Int(ceil(window / (Double(max(them.fastMove.cooldown, 500)) / 1000)))
+        let fast = DamageCalculator.damage(them, me, them.fastMove) * hits
+        let worst = them.chargedMoves.filter { $0.energy <= them.energy + hits * them.fastMove.energyGain }
+            .map { me.shields > 0 ? 0 : DamageCalculator.damage(them, me, $0) }.max() ?? 0
+        guard fast + worst < me.hp else { return nil }
+        return .init(move: nil, reason: "farm the catcher: \(me.fastMove.name) KOs \(c.opponent) in \(moves), keep the charged move")
+    }
+
+    /// The catch: they've saved a nearly fainted Pokémon, have no shields, and sit on energy they could have
+    /// thrown — they're waiting for our throw to swap that one in and let it soak the move (live 115440: Gyarados
+    /// at 14% caught Melmetal's Dynamic Punch meant for Palkia; a sixth Thunder Shock would have hit it instead and
+    /// farmed it down). Throw in the middle of their fast move (they can't swap before it lands; never with a
+    /// one-turn move), else farm `catchFarmMoves` more fast moves first. Nil: no catch to watch for, or a hold
+    /// isn't safe.
+    private func catchWatch(_ c: ShadowBattler.Situation, me: BattlePokemon, them: BattlePokemon) -> ShadowBattler.ThrowAdvice? {
+        guard c.opponentShields == 0, c.opponentSwitchIn <= 0, (c.opponentAlive ?? 0) >= 2, let readyFor = c.myReadyFor,
+              let cheapest = them.chargedMoves.map(\.energy).min(), them.energy >= cheapest,
+              let catcher = c.opponents.indices.filter({ $0 != c.opponentActive && !c.opponents[$0].fainted })
+                  .compactMap({ i in c.opponents[i].hp.map { (name: c.opponents[i].name, hp: $0) } })
+                  .filter({ $0.hp > 0.02 && $0.hp <= Self.catchHP }).min(by: { $0.hp < $1.hp }) else { return nil }
+        let who = "\(catcher.name) (\(Int((catcher.hp * 100).rounded()))%) saved to catch"
+        // Mid-move: their move must still be running when the throw lands (`lookAhead` after the call).
+        if them.fastMove.cooldown >= 1000, let left = c.opponentCooldown, left >= c.lookAhead + 0.25 { return nil }
+        let window = Double(me.fastMove.cooldown) / 1000 * Double(Self.catchFarmMoves)
+        guard readyFor < window else { return nil }
+        // Only a hold they can't punish: their fast moves over the window, or (no shield left) a charged move
+        // they can afford by its end, mustn't faint us.
+        let theirFast = Double(max(them.fastMove.cooldown, 500)) / 1000
+        let hits = Int(ceil((window - readyFor) / theirFast))
+        if DamageCalculator.damage(them, me, them.fastMove) * hits >= me.hp { return nil }
+        if me.shields == 0, them.chargedMoves.contains(where: {
+            $0.energy <= them.energy + hits * them.fastMove.energyGain && DamageCalculator.damage(them, me, $0) >= me.hp
+        }) { return nil }
+        let left = max(1, Int(ceil((window - readyFor) / (Double(me.fastMove.cooldown) / 1000))))
+        return .init(move: nil, reason: "catch watch: \(who), no shields — farm \(left) more" + (them.fastMove.cooldown >= 1000 ? " or throw mid-\(them.fastMove.name)" : ""))
     }
 
     private static func hp(_ fraction: Double?, of pokemon: BattlePokemon) -> Int {
@@ -960,10 +1162,11 @@ nonisolated extension ShadowBattler {
     mutating func use(_ advisor: BattleAdvisor) {
         shieldAdvisor = { advisor.shield($0) }
         throwAdvisor = { advisor.charge($0) }
-        // The learned shield net (with its 3v3 context) decides shields on its own; measured without rollouts.
-        // With the learned net too: the rollouts only speak for KOs and likely super-effective hits (`shieldByRollout`).
-        wantsShieldRollouts = advisor.canRollOut
+        // Known-team shield search takes precedence over learned advice, including nonlethal hits,
+        // and needs no sampled meta pool. Unknown-team rollouts retain their existing scope.
+        wantsShieldRollouts = true
         wantsSwitchAdvice = advisor.canRollOut
+        wantsEndgameAdvice = true
         switches.teamNames = advisor.teamNames
         myFastMoves = advisor.teamFastMoves
         energy.fastMoves = advisor.teamFastMoveRates

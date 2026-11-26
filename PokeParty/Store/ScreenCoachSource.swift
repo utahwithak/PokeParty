@@ -49,6 +49,8 @@ final class ScreenCoachSource {
     private(set) var opponentLine: String?
     /// Who the bot would switch to in the matchup on screen (`ShadowBattler.adviceSwitchTarget`); nil: stay.
     private(set) var botSwitchTarget: String?
+    /// The win con once their remaining team is known (`ShadowBattler.endgameCall`).
+    private(set) var endgameCall: EndgameSolver.Call?
     /// Our Pokémon's energy as read off the buttons, each by its charged moves (see `EnergyTracker.energies`).
     @ObservationIgnored var onEnergy: (([(moves: [String], energy: Double)]) -> Void)?
     /// HP and who's out, as the trackers see them, for the HUD coach's inputs.
@@ -86,6 +88,7 @@ final class ScreenCoachSource {
         shadowIntent = nil
         shadowCalls = []
         opponentLine = nil
+        endgameCall = nil
         let charged = moves.filter { $0.energy > 0 }
         shadow = ShadowBattler(
             costs: Dictionary(charged.map { (EnergyTracker.key($0.name), $0.energy) }, uniquingKeysWith: { a, _ in a }),
@@ -133,6 +136,7 @@ final class ScreenCoachSource {
             shadow?.apply(snapshot, at: t - startUptime)
             rollOutShield()
             adviseSwitch(at: t - startUptime)
+            adviseEndgame()
             if driver.isDriving, shadow != nil, let reader = self.reader {
                 driver.step(&shadow!, snapshot: snapshot, reader: reader, at: t - startUptime)
             }
@@ -261,6 +265,19 @@ final class ScreenCoachSource {
         }
     }
 
+    /// Search the known remaining team (`BattleAdvisor.endgame`) in the background.
+    private func adviseEndgame() {
+        guard let advisor, let request = shadow?.takeEndgameRequest() else { return }
+        let situation = request.situation
+        Task { [weak self] in
+            // Detached: the search is CPU-bound and must stay off the main actor.
+            let call = await Task.detached(priority: .userInitiated) { advisor.endgame(situation) }.value
+            guard let self else { return }
+            shadow?.refineEndgame(call, id: request.id, at: ProcessInfo.processInfo.systemUptime - startUptime)
+            publish()
+        }
+    }
+
     // MARK: - Recording
 
     private func startClicks() async {
@@ -307,6 +324,7 @@ final class ScreenCoachSource {
         let line = shadow.opponentLine(at: ProcessInfo.processInfo.systemUptime - startUptime)
         if opponentLine != line { opponentLine = line }
         if botSwitchTarget != shadow.adviceSwitchTarget { botSwitchTarget = shadow.adviceSwitchTarget }
+        if endgameCall != shadow.endgameCall?.call { endgameCall = shadow.endgameCall?.call }
     }
 }
 

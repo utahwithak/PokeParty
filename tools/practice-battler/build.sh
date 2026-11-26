@@ -23,10 +23,10 @@ E=../../PokeParty/Engine M=../../PokeParty/Models
 # The opponent model's catalog needs the game-master models, the type chart and the IV math.
 OPPONENT=($E/OpponentTracker.swift $E/OpponentCatalog.swift $E/HPTracker.swift $E/TypeChart.swift $M/Pokemon.swift $M/Move.swift $M/RankingEntry.swift $S/IVCalculator.swift $S/OpponentNameMatcher.swift $S/OpponentSprite.swift $E/FormPrintGallery.swift $E/ChargeTiming.swift)
 # The shield advisor runs the battle engine's shield logic.
-ENGINE=($E/BattleAdvisor.swift $E/ThrowRules.swift $E/ThrowObservation.swift $E/ThrowAlert.swift $E/ActionLogic.swift $E/Battle.swift $E/BattlePokemon.swift $E/BattleMove.swift $E/DamageCalculator.swift $E/MatchupSimulator.swift $E/TimelineAction.swift $E/BattleLog.swift $E/ShieldPolicyNet.swift $E/PolicyMLP.swift $E/ShieldObservation.swift $E/ShieldSearch.swift
+ENGINE=($E/BattleAdvisor.swift $E/EndgameSolver.swift $E/ThrowRules.swift $E/ThrowObservation.swift $E/ThrowAlert.swift $E/ActionLogic.swift $E/Battle.swift $E/BattlePokemon.swift $E/BattleMove.swift $E/DamageCalculator.swift $E/MatchupSimulator.swift $E/TimelineAction.swift $E/BattleLog.swift $E/ShieldPolicyNet.swift $E/PolicyMLP.swift $E/ShieldObservation.swift $E/ShieldSearch.swift
         $E/ThreeVThreeBattle.swift $E/FarmPolicyNet.swift $E/SwitchPolicyNet.swift $E/SwitchObservation.swift $E/BattleCoach.swift
         $E/BackLineGuess.swift $E/TeamFinder.swift $E/MetaGame.swift $M/Team.swift $M/League.swift)
-swiftc -O -D BETA_SCAN -o bin/replay replay/main.swift replay/stub.swift ../../PokeParty/Store/BattleReplay.swift $E/SwitchTracker.swift $E/ShieldTracker.swift $E/EnergyTracker.swift $E/ShadowBattler.swift "${OPPONENT[@]}" "${ENGINE[@]}" "${READERS[@]}"
+swiftc -O -D BETA_SCAN -o bin/replay replay/main.swift replay/stub.swift ../../PokeParty/Store/BattleReplay.swift $E/SwitchTracker.swift $E/TempoTracker.swift $E/ShieldTracker.swift $E/EnergyTracker.swift $E/ShadowBattler.swift "${OPPONENT[@]}" "${ENGINE[@]}" "${READERS[@]}"
 swiftc -O -o bin/hud hud/main.swift replay/stub.swift "${READERS[@]}"
 swiftc -O -o bin/view view/main.swift $S/ScreenCrop.swift
 swiftc -O -o bin/buttons buttons/main.swift replay/stub.swift "${READERS[@]}"

@@ -236,6 +236,29 @@ nonisolated struct ShadowBattler: Sendable {
         // moments — after a switch they show before the game takes a throw (a snipe tapped then doesn't go).
         let cameIn = [switches.lastVoluntarySwitch, switches.lastForcedSwitch, battleStartedAt].compactMap { $0 }.max()
         let settle = cameIn.map { t - $0 < Self.settleAfterSwitch } ?? true ? Self.buttonsSettle : 0
+        if let directive = endgameDirective {
+            let current = situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t)
+            if let action = Self.winningAction(directive.call, position: directive.position,
+                                               current: current, age: t - directive.askedAt) {
+                switch action {
+                case .farm: return .fastMove
+                case .throwMove(let name):
+                    if energy.shownFor(at: t) >= settle,
+                       let move = energy.moves.first(where: { EnergyTracker.sameMove($0.name, name)
+                           && energy.isReady($0.slot) && energy.energyAllows($0.slot) }) {
+                        return .charge(slot: move.slot, x: move.x, move: move.name)
+                    }
+                    return nil
+                case .switchTo(let name):
+                    if switches.switchReadyIn(at: t) == 0, !switches.cardTapPending(at: t),
+                       let slot = switches.bench.first(where: { $0.name.map { Self.samePokemon($0, name) } ?? false })
+                           ?? switches.benchSlot(forSpecies: name) {
+                        return .switchTo(card: slot.card, name: slot.name ?? name)
+                    }
+                    return nil
+                }
+            }
+        }
         if energy.shownFor(at: t) >= settle {
             if let advice = throwAdvice {
                 if let name = advice.move,
@@ -250,6 +273,7 @@ nonisolated struct ShadowBattler: Sendable {
         // A switch the advice wants, when the timer allows.
         // Not again while a card tap waits to be read (it'd only be guarded, and taps stop meanwhile).
         if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo,
+           switches.myAlive != 1,
            switches.switchReadyIn(at: t) == 0, !switches.cardTapPending(at: t),
            // By name; with one on the bench (names unknown without a party screen) it's that card.
            let slot = switches.bench.first(where: { $0.name.map { Self.samePokemon($0, target) } ?? false })
@@ -383,8 +407,21 @@ nonisolated struct ShadowBattler: Sendable {
         if opponent.active != before || (cp != nil && cp != opponent.active.flatMap({ opponent.pokemon[$0].clues.cp })) {
             pendingLabels.removeAll { t - $0.t < Self.labelSettle }
         }
-        if opponent.active != before { hp.reset(.theirs); opponentEnteredAt = t }
+        if opponent.active != before {
+            hp.reset(.theirs)
+            opponentEnteredAt = t
+            if let a = opponent.active {
+                opponentBefore = (before, t)
+                tempo.setActive(.theirs, index: a, at: t)
+            }
+        }
     }
+
+    /// Their switch timer (a swap by choice starts it, one after a faint doesn't), and who was out before the
+    /// latest change and when — a faint read just after the change belongs to that one.
+    private var tempo = TempoTracker()
+    private var opponentBefore: (index: Int?, at: TimeInterval)?
+    private var opponentFainted: Set<Int> = []
 
     /// When "GO" showed (the battle clock's zero).
     private var battleStartedAt: TimeInterval?
@@ -434,6 +471,12 @@ nonisolated struct ShadowBattler: Sendable {
         var opponentCooldown: TimeInterval?
         /// How long their Pokémon on the field has been in (nil: unknown).
         var opponentInFor: TimeInterval?
+        /// Seconds until they can switch by choice again (0: they can now; `TempoTracker`).
+        var opponentSwitchIn: TimeInterval = 0
+        /// Seconds until we can switch by choice again (0: we can now; `SwitchTracker.switchReadyIn`).
+        var mySwitchIn: TimeInterval = 0
+        /// How long a charged move of ours has been ready (nil: none is).
+        var myReadyFor: TimeInterval?
         /// Our energy (at least each ready move's cost) and the moves that are ready, by name.
         var myEnergy: Double?
         var myReady: [String] = []
@@ -462,6 +505,12 @@ nonisolated struct ShadowBattler: Sendable {
         /// live 2026-11-24 a faint was missed by the roster while the header said 1 left.
         var isLastVsLast: Bool {
             (myAlive == 1 || myFainted.count >= 2) && opponentAlive == 1
+        }
+        /// Search as soon as every surviving opponent has been revealed, including a known 3v3.
+        /// The advisor separately checks that the tracked HP / energy needed to build it are available.
+        var hasKnownRemainingTeam: Bool {
+            guard let alive = opponentAlive, alive > 0 else { return false }
+            return alive == 1 || opponents.filter { !$0.fainted && ($0.hp.map { $0 >= 0.02 } ?? true) }.count == alive
         }
         var myBenchHP: [Int: Double] = [:]
         /// Energy banked per Pokémon, each known by its charged moves (`EnergyTracker.energies`).
@@ -497,7 +546,7 @@ nonisolated struct ShadowBattler: Sendable {
     }
 
     /// One revealed opponent as the trackers see it.
-    struct OpponentState: Sendable {
+    struct OpponentState: Sendable, Equatable {
         var name: String
         /// Expected energy now, believed fast move, charged moves seen, last HP seen (nil: assume full).
         var energy: Double
@@ -506,6 +555,8 @@ nonisolated struct ShadowBattler: Sendable {
         var hp: Double?
         /// The species with its form, when the opponent model resolved one (see `Situation.opponentForm`).
         var form: String? = nil
+        /// Seen to faint (the header's count dropped while it was out, or just after it went).
+        var fainted = false
     }
 
     struct ShieldAdvice: Equatable, Sendable {
@@ -536,6 +587,8 @@ nonisolated struct ShadowBattler: Sendable {
     /// The latest throw advice while a move is ready, and when it was worked out.
     private var throwAdvice: ThrowAdvice?
     private var throwAdviceAt: TimeInterval = -100
+    /// Since when a charged move has been ready without a throw (the catch watch's extra fast moves count from it).
+    private var readySince: TimeInterval?
     /// How often the throw advice is worked out again while a move is ready.
     static let throwAdviceInterval: TimeInterval = 0.25
     /// The advice for the throw it was asked about (the tracker's index), so it's worked out once.
@@ -566,6 +619,23 @@ nonisolated struct ShadowBattler: Sendable {
         guard let switchAdvice, switchAdvice.key == matchupKey else { return nil }
         return switchAdvice.advice.switchTo
     }
+    /// Ask the host for the win con once their remaining team is known (`takeEndgameRequest` /
+    /// `refineEndgame`, `BattleAdvisor.endgame`).
+    var wantsEndgameAdvice = false
+    /// How often the win con is worked out again while the endgame lasts (a replay may ask more often).
+    static let endgameAdviceInterval: TimeInterval = 2
+    var endgameInterval = Self.endgameAdviceInterval
+    private var endgameRequest: (id: Int, situation: Situation)?
+    private var endgameRequestsMade = 0
+    private var endgameAskedAt: TimeInterval?
+    private var endgamePosition: EndgamePosition?
+    private var endgameDirective: (call: EndgameSolver.Call, position: EndgamePosition, askedAt: TimeInterval)?
+    private var endgameInFlight = false
+    /// The latest win con, and when it came back.
+    private(set) var endgameCall: (t: TimeInterval, call: EndgameSolver.Call)?
+    /// Each change of win con this battle, for the report.
+    private(set) var endgameLog: [(t: TimeInterval, call: EndgameSolver.Call)] = []
+
     /// The open "switch to …" call, and the voluntary switch last seen.
     private var voluntaryCall: Int?
     private var lastVoluntarySeen: TimeInterval?
@@ -618,8 +688,10 @@ nonisolated struct ShadowBattler: Sendable {
 
     /// The host's stay-or-switch advice for request `id`. A "switch" opens a call (once per matchup).
     mutating func refineSwitch(_ advice: SwitchAdvice?, id: Int, at t: TimeInterval) {
+        guard id == switchRequestsMade else { return }
         switchInFlight = false
-        guard let advice, let asked = switchAskedFor, asked.key == matchupKey else { return }
+        guard let advice, let asked = switchAskedFor, asked.key == matchupKey,
+              switches.myAlive != 1, switches.switchReadyIn(at: t) == 0 else { return }
         switchAdvice = (asked.key, t, advice)
         if let target = advice.switchTo, voluntaryCall == nil,
            !calls.contains(where: { $0.kind == .switch && $0.human == nil }) {
@@ -656,6 +728,7 @@ nonisolated struct ShadowBattler: Sendable {
         }
         // Ask while a switch is possible: buttons up, timer clear, someone on the bench, nothing else on screen.
         guard wantsSwitchAdvice, !switchInFlight, switches.inBattle, !energy.moves.isEmpty,
+              switches.myAlive != 1,
               switches.switchReadyIn(at: t) == 0, !switches.bench.isEmpty,
               switches.prompt == nil, shields.prompt == nil else { return }
         let key = matchupKey
@@ -664,6 +737,107 @@ nonisolated struct ShadowBattler: Sendable {
         switchInFlight = true
         switchRequestsMade += 1
         switchRequest = (switchRequestsMade, situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t))
+    }
+
+    /// A win-con question for the host, if one is due.
+    mutating func takeEndgameRequest() -> (id: Int, situation: Situation)? {
+        defer { endgameRequest = nil }
+        return endgameRequest
+    }
+
+    /// The host's win con for request `id`.
+    mutating func refineEndgame(_ call: EndgameSolver.Call?, id: Int, at t: TimeInterval) {
+        guard id == endgameRequestsMade else { return }
+        endgameInFlight = false
+        let current = situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t)
+        guard let call, current.hasKnownRemainingTeam else { return }
+        endgameCall = (t, call)
+        if let position = endgamePosition, let askedAt = endgameAskedAt {
+            endgameDirective = (call, position, askedAt)
+        }
+        if endgameLog.last?.call != call { endgameLog.append((t, call)) }
+        // Let the driver act on a fresh result without waiting for the next periodic throw calculation.
+        throwAdviceAt = -100
+        adviseThrow(at: t)
+    }
+
+    /// Search immediately when the remaining team is known, and again when the inputs change.
+    private mutating func trackEndgame(at t: TimeInterval) {
+        let situation = situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t)
+        if !situation.hasKnownRemainingTeam {
+            endgameCall = nil
+            endgamePosition = nil
+            endgameDirective = nil
+        }
+        guard wantsEndgameAdvice, !endgameInFlight, situation.hasKnownRemainingTeam, switches.inBattle, !energy.moves.isEmpty,
+              switches.prompt == nil, shields.prompt == nil else { return }
+        let position = EndgamePosition(situation)
+        if let asked = endgameAskedAt, t - asked < endgameInterval, position == endgamePosition { return }
+        if position != endgamePosition {
+            endgameCall = nil
+            endgameDirective = nil
+        }
+        endgameAskedAt = t
+        endgameInFlight = true
+        endgameRequestsMade += 1
+        endgamePosition = position
+        endgameRequest = (endgameRequestsMade, situation)
+    }
+
+    /// A solver result describes one position, not a plan to keep executing as HP, energy or survivors change.
+    /// Exact observed values deliberately invalidate it on new evidence; timer buckets cover at most one turn.
+    struct EndgamePosition: Equatable {
+        var names: [String?]
+        var moves: [String]
+        var ready: [String]
+        var hp: [Double?]
+        var energy: [Double?]
+        var shields: [Int?]
+        var alive: [Int?]
+        var fainted: Set<Int>
+        var benchHP: [Int: Double]
+        var benchEnergy: [String: Int]
+        var switchTurns: [Int]
+        var knownOpponents: [KnownOpponent]
+        var opponentPrey: Bool?
+        var opponents: [OpponentState]
+        var opponentActive: Int?
+        var opponentFastTurns: Int?
+        var battleTurn: Int?
+
+        init(_ c: Situation) {
+            names = [c.myName, c.opponent, c.opponentForm] + c.myRoster
+            moves = c.myMoves + c.opponentSeenMoves + [c.opponentFastMove ?? ""]
+            ready = c.myReady
+            hp = [c.myHP, c.opponentHP]
+            energy = [c.myEnergy, c.opponentEnergy]
+            shields = [c.myShields, c.opponentShields]
+            alive = [c.myAlive, c.opponentAlive]
+            fainted = c.myFainted
+            benchHP = c.myBenchHP
+            benchEnergy = Dictionary(c.myEnergies.map { ($0.moves.sorted().joined(separator: "|"), Int($0.energy.rounded())) },
+                                     uniquingKeysWith: { a, _ in a })
+            switchTurns = [c.mySwitchIn, c.opponentSwitchIn].map { Int(ceil(max(0, $0) / 0.5)) }
+            knownOpponents = c.knownOpponents
+            opponentPrey = c.opponentPrey
+            opponents = c.opponents
+            opponentActive = c.opponentActive
+            opponentFastTurns = c.opponentCooldown.map { Int(ceil(max(0, $0) / 0.5)) }
+            battleTurn = c.battleElapsed.map { Int($0 / 0.5) }
+        }
+    }
+
+    static func winningAction(_ call: EndgameSolver.Call, position: EndgamePosition,
+                              current: Situation, age: TimeInterval) -> EndgameSolver.Directive? {
+        guard age >= 0, age <= 1.2, call.winnable == true, position == EndgamePosition(current) else { return nil }
+        return call.action
+    }
+
+    static func endgameThrow(_ call: EndgameSolver.Call, position: EndgamePosition,
+                             current: Situation, age: TimeInterval) -> String? {
+        guard age >= 0, age <= actionLag, call.winnable == true, position == EndgamePosition(current),
+              let move = call.requiredThrow, current.myReady.contains(where: { EnergyTracker.sameMove($0, move) }) else { return nil }
+        return move
     }
 
     /// The throw at us the host should roll out (once per throw), if any.
@@ -717,12 +891,15 @@ nonisolated struct ShadowBattler: Sendable {
             let p = opponent.pokemon[i]
             return OpponentState(name: p.name, energy: estimate.energy, fastMove: p.ranked.first?.move.name,
                                  seenMoves: p.seenMoves, hp: i == opponent.active ? theirHP(p.name) : opponentLastHP[p.name],
-                                 form: p.species?.name)
+                                 form: p.species?.name, fainted: opponentFainted.contains(i))
         }
         s.opponentActive = opponent.active
         s.opponentAlive = opponentAlive
         s.knownOpponents = knownOpponents
         s.opponentInFor = opponentEnteredAt.map { (t ?? lastUpdate) - $0 }
+        s.opponentSwitchIn = tempo.switchRemaining(.theirs, at: t ?? lastUpdate)
+        s.mySwitchIn = switches.switchReadyIn(at: t ?? lastUpdate)
+        s.myReadyFor = readySince.map { (t ?? lastUpdate) - $0 }
         s.promptOptions = switches.prompt?.options.map(\.name) ?? []
         s.opponentPrey = them.flatMap { preyHeld[$0.name] }
         s.battleElapsed = battleStartedAt.map { (t ?? lastUpdate) - $0 }
@@ -734,13 +911,29 @@ nonisolated struct ShadowBattler: Sendable {
     private mutating func adviseThrow(at t: TimeInterval) {
         guard let throwAdvisor, thrownSlot == nil, energy.moves.contains(where: { energy.isReady($0.slot) }) else {
             throwAdvice = nil
+            readySince = nil
             return
         }
+        if readySince == nil { readySince = t }
         guard t - throwAdviceAt >= Self.throwAdviceInterval else { return }
         throwAdviceAt = t
         var situation = situation(opponentEnergy: opponent.estimate(at: t + Self.actionLag)?.energy, at: t)
         situation.lookAhead = Self.actionLag
         throwAdvice = throwAdvisor(situation)
+        if let directive = endgameDirective {
+            let current = self.situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t)
+            if let action = Self.winningAction(directive.call, position: directive.position,
+                                              current: current, age: t - directive.askedAt) {
+                let move: String? = if case .throwMove(let name) = action { name } else { nil }
+                throwAdvice = .init(move: move,
+                                    reason: String(localized: "win con: follow the winning continuation",
+                                                   comment: "Battle bot follows the current known-team search result"))
+                return
+            }
+            if let move = Self.endgameThrow(directive.call, position: directive.position, current: current, age: t - directive.askedAt) {
+                throwAdvice = .init(move: move, reason: "endgame: holding loses; \(move) keeps a winning line")
+            }
+        }
     }
 
     func decidePick(_ prompt: SwitchPrompt) -> SwitchOption? {
@@ -794,10 +987,20 @@ nonisolated struct ShadowBattler: Sendable {
         if s.battleStarted == true {
             battleStartedAt = t
             opponent.reset()
+            tempo = TempoTracker()
+            opponentBefore = nil
+            opponentFainted = []
             hp = HPTracker()
             dropsSeen = 0
             throwsSeen = 0
             rolledShield = [:]
+            endgameCall = nil
+            endgameLog = []
+            endgameAskedAt = nil
+            endgamePosition = nil
+            endgameDirective = nil
+            endgameInFlight = false
+            endgameRequestsMade += 1
             opponentLastHP = [:]
             preyHeld = [:]
             ourHitOnPrey = nil
@@ -812,7 +1015,18 @@ nonisolated struct ShadowBattler: Sendable {
             }
             throwsSeen += 1
         }
-        if let alive = s.opponentAlive { opponentAlive = alive }
+        if let alive = s.opponentAlive {
+            // A faint: the one out, or — read just after the change — the one it replaced (that swap was forced).
+            if let was = opponentAlive, alive < was {
+                let recent = opponentBefore.flatMap { t - $0.at <= TempoTracker.lateFaintWindow ? $0.index : nil }
+                if let fainted = recent ?? opponent.active {
+                    tempo.fainted(.theirs, index: fainted, at: t)
+                    opponentFainted.insert(fainted)
+                }
+                opponentBefore = nil
+            }
+            opponentAlive = alive
+        }
         if let level = hp.theirs.level, let a = opponent.active { opponentLastHP[opponent.pokemon[a].name] = level }
         // Under the name the bar belongs to (`hpFor`): the header may already show the next one in.
         if let level = hp.mine.level, let name = hpFor { myLastHP[name] = level }
@@ -984,6 +1198,7 @@ nonisolated struct ShadowBattler: Sendable {
     private mutating func update(at t: TimeInterval) {
         lastUpdate = t
         trackSwitches(at: t)
+        trackEndgame(at: t)
         if let slot = thrownSlot, energy.moves.isEmpty {
             energy.noteThrow(slot: slot)
             thrownSlot = nil
@@ -1086,6 +1301,12 @@ nonisolated struct ShadowBattler: Sendable {
             let median = delays.isEmpty ? "—" : String(format: "%.2fs", delays[delays.count / 2])
             text += "\n  \(kind.rawValue): \(agree) agree, \(differ) differ, \(these.count - agree - differ) unknown; human's median delay \(median)"
         }
-        return text + "\n" + calls.map { "  " + $0.line }.joined(separator: "\n") + "\n"
+        text += "\n" + calls.map { "  " + $0.line }.joined(separator: "\n") + "\n"
+        if !endgameLog.isEmpty {
+            text += "\nEndgame (\(endgameLog.count) changes of win con):\n"
+                + endgameLog.map { String(format: "  %7.2fs ", $0.t) + "\($0.call.text) [\($0.call.assumes)]"
+                    + ($0.call.energyNote.map { " — \($0)" } ?? "") }.joined(separator: "\n") + "\n"
+        }
+        return text
     }
 }

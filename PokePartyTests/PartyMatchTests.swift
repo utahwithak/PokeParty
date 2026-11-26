@@ -48,6 +48,41 @@ import Testing
         #expect(SwitchTracker.partyMatch(["Lapras730", "Crustle"], team: team, family: Self.family) == .noMatch)
     }
 
+    @Test(arguments: [
+        ("Palkia", "Palkia (Origin)", "Kyurem (White)"),
+        ("Kyurem", "Kyurem (White)", "Palkia (Origin)")
+    ])
+    func `Switch advice reaches the bench card when the header omits the lead form`(
+        header: String, lead: String, backup: String
+    ) throws {
+        var shadow = ShadowBattler()
+        shadow.switches.teamNames = [lead, backup, "Metagross"]
+        shadow.wantsSwitchAdvice = true
+        var snapshot = BattleSnapshot(myIcons: [])
+        snapshot.myName = header
+        snapshot.battleStarted = true
+        snapshot.chargedMoves = [.init(name: "Aqua Tail", x: 0.7)]
+        shadow.apply(snapshot, at: 30)
+
+        let pendingRequest = shadow.takeSwitchRequest()
+        let request = try #require(pendingRequest)
+        shadow.refineSwitch(.init(switchTo: "Metagross", reason: "Better matchup"), id: request.id, at: 30.1)
+
+        #expect(shadow.switches.roster == [header, nil, nil])
+        #expect(shadow.plannedAction(at: 30.2) == .switchTo(card: 1, name: "Metagross"))
+    }
+
+    @Test func `Unknown bench mapping rejects a lead outside the configured team order`() {
+        var tracker = SwitchTracker()
+        tracker.teamNames = ["Palkia (Origin)", "Kyurem (White)", "Metagross"]
+        var snapshot = BattleSnapshot(myIcons: [])
+        snapshot.myName = "Kyurem"
+        snapshot.battleStarted = true
+        tracker.apply(snapshot, at: 30)
+
+        #expect(tracker.benchSlot(forSpecies: "Metagross") == nil)
+    }
+
     @Test func ourTeamInAnotherOrderIsFlagged() {
         #expect(SwitchTracker.partyMatch(["Blastoise", "Lapras730", "Crustle"], team: ["Lapras", "Blastoise", "Crustle"],
                                          family: Self.family) == .wrongOrder)
