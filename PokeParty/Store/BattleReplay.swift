@@ -274,7 +274,7 @@ nonisolated enum BattleReplay {
         var tapLines: [String] = [], fastTaps = 0, lastTap: (action: ShadowBattler.Action, t: Double)?
         // Opponent Check's opponents, when the HUD saved them with the recording.
         if let data = try? Data(contentsOf: folder.appending(path: "opponents.json")),
-           let known = try? JSONDecoder().decode([ShadowBattler.KnownOpponent].self, from: data) {
+           let known = try? JSONDecoder().decode([BattleKnownOpponent].self, from: data) {
             shadow.setKnownOpponents(known)
         }
         /// The 3v3 shield rollouts and switch advice, run inline (the live HUD runs them in the background).

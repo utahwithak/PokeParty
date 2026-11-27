@@ -31,8 +31,8 @@ import Testing
         ], pokemon: master.pokemon, rankings: rankings, moves: master.moves, cpCap: 10000, nets: (nil, nil, nil))
     }
 
-    private func situation() -> ShadowBattler.Situation {
-        var situation = ShadowBattler.Situation(
+    private func situation() -> BattleSituation {
+        var situation = BattleSituation(
             opponent: "Metagross", opponentEnergy: 0, myEnergy: 0,
             opponentFastMove: "Shadow Claw", opponentSeenMoves: ["Meteor Mash", "Earthquake"],
             myName: "Ursaluna", myMoves: ["Ice Punch", "High Horsepower"],

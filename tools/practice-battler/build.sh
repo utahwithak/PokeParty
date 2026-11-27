@@ -25,7 +25,7 @@ E=../../PokeParty/Engine M=../../PokeParty/Models
 # App observation and advice remain outside the packaged simulation core.
 OPPONENT=($E/OpponentTracker.swift $E/OpponentCatalog.swift
           $M/RankingEntry.swift $S/OpponentNameMatcher.swift $E/FormPrintGallery.swift)
-ENGINE=($E/BattleAdvisor.swift $E/EndgameSolver.swift $E/ThrowRules.swift $E/ThrowObservation.swift
+ENGINE=($E/BattleSituation.swift $E/BattleAdvisor.swift $E/EndgameSolver.swift $E/ThrowRules.swift $E/ThrowObservation.swift
         $E/ThrowAlert.swift $E/BattleCoach.swift $E/BackLineGuess.swift $E/TeamFinder.swift
         $E/MetaGame.swift $M/Team.swift $M/League.swift)
 swiftc -O "${CORE_FLAGS[@]}" -D BETA_SCAN -o bin/replay replay/main.swift ../../PokeParty/Store/BattleReplay.swift $E/SwitchTracker.swift $E/ShadowBattler.swift "${OPPONENT[@]}" "${ENGINE[@]}" "${READERS[@]}"

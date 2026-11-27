@@ -245,3 +245,8 @@ nonisolated struct OpponentCatalog: Sendable {
     /// The species our Pokémon's shown name resolves to, for reports.
     func mySpecies(_ name: String) -> String? { entry(mine: name)?.pokemon.speciesName }
 }
+
+nonisolated extension BattleKnownOpponent {
+    /// The name the screen shows for it: the species without a form in brackets ("Gourgeist (Small)" → Gourgeist).
+    var screenKey: String { OpponentCatalog.key(String(speciesName.prefix { $0 != "(" })) }
+}

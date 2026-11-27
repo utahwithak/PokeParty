@@ -50,6 +50,8 @@ configured) to fetch data on first launch.
   Depends on `BattleObservation` and `BattleCore`; no screen-reader or UI dependencies.
 - `PokeParty/Engine/` — team analysis, ranking/search orchestration, coaching,
   and roster/switch recognition that still depends on app-specific matching.
+  `BattleSituation.swift` defines the values passed from tracking to coaching;
+  the advisor uses these independently of `ShadowBattler`.
 - `PokeParty/Services/` — data loading (`DataService` + SwiftData-backed
   `ResourceCache`) and screen readers. Pure IV math lives in `BattleCore`; the main-actor
   `IVRankCache` remains in the app.

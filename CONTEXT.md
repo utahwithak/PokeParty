@@ -81,6 +81,10 @@ Recently reworked. Notable structure:
 - `Sources/BattleTracking` owns HP, energy, shields, and switch timers, depending
   on `BattleObservation` and `BattleCore`. Screen tap coordinates stay in the app.
   `SwitchTracker` stays in the app until its roster-matching dependencies are separated.
+- `BattleSituation.swift` defines the observation-to-advice contract independently
+  of `ShadowBattler`. The tracker produces it; `BattleAdvisor` consumes it and returns
+  standalone shield, switch, and throw advice values. Catalog name normalization
+  remains in the app adapter.
 - Run `swift test` for core tests and the Xcode `PokePartyTests` target for app
   integration tests. Neither suite replaces the other.
 

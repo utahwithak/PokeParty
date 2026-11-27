@@ -364,9 +364,9 @@ nonisolated struct ShadowBattler: Sendable {
     func opponentLine(at t: TimeInterval) -> String? { opponent.estimate(at: t)?.line }
 
     /// The HUD's opponents. A hand-picked fast move is handed to the opponent model as certain.
-    private(set) var knownOpponents: [KnownOpponent] = []
+    private(set) var knownOpponents: [BattleKnownOpponent] = []
 
-    mutating func setKnownOpponents(_ known: [KnownOpponent]) {
+    mutating func setKnownOpponents(_ known: [BattleKnownOpponent]) {
         knownOpponents = known
         opponent.knownFastMoves = Dictionary(
             known.compactMap { k in k.fastConfirmed ? k.fastMoveName.map { (k.screenKey, $0) } : nil },
@@ -479,165 +479,41 @@ nonisolated struct ShadowBattler: Sendable {
         return (nuke, false)
     }
 
-    /// What a shield or throw decision knows about the battle.
-    struct Situation: Sendable {
-        var opponent: String
-        /// The opponent's species with its form, as the opponent model resolved it ("Kyurem (White)" for "Kyurem").
-        var opponentForm: String?
-        /// For a shield: the most the opponent could have had before this throw. For a throw: their
-        /// expected energy now. Nil: not tracked.
-        var opponentEnergy: Double?
-        /// The lower count of their energy now (the upper one runs high: it adds the move in flight at every pause).
-        var opponentEnergyLow: Double?
-        /// Seconds left in their current fast move (assumed phase; nil: not running / unknown).
-        var opponentCooldown: TimeInterval?
-        /// How long their Pokémon on the field has been in (nil: unknown).
-        var opponentInFor: TimeInterval?
-        /// Seconds until they can switch by choice again (0: they can now; `TempoTracker`).
-        var opponentSwitchIn: TimeInterval = 0
-        /// Seconds until we can switch by choice again (0: we can now; `SwitchTracker.switchReadyIn`).
-        var mySwitchIn: TimeInterval = 0
-        /// How long a charged move of ours has been ready (nil: none is).
-        var myReadyFor: TimeInterval?
-        /// Our energy (at least each ready move's cost) and the moves that are ready, by name.
-        var myEnergy: Double?
-        var myReady: [String] = []
-        /// Their believed fast move, and the charged moves seen from them this battle.
-        var opponentFastMove: String?
-        var opponentSeenMoves: [String]
-        /// Our Pokémon, by name and by the charged moves on its buttons (nicknames hide the species).
-        var myName: String?
-        var myMoves: [String]
-        var myShields: Int?
-        var opponentShields: Int?
-        /// HP as a share of the bar (nil: not read).
-        var myHP: Double?
-        var opponentHP: Double?
-
-        // The rest of both teams, for 3v3 rollouts.
-        /// Our party by party index (names as read; nil: not known), which have fainted, and the bench's
-        /// HP from the switch cards by party index.
-        var myRoster: [String?] = []
-        var myFainted: Set<Int> = []
-        /// How far ahead a throw call looks (`actionLag`): our fast moves that land before the tap does count.
-        var lookAhead: TimeInterval = 0
-        /// Our Pokémon left as the header shows it (nil: not read). Counts a faint the roster couldn't place.
-        var myAlive: Int?
-        /// Each side down to its last Pokémon (a 1v1 from here). By the header's count or the roster's faints:
-        /// live 2026-11-24 a faint was missed by the roster while the header said 1 left.
-        var isLastVsLast: Bool {
-            (myAlive == 1 || myFainted.count >= 2) && opponentAlive == 1
-        }
-        /// Search as soon as every surviving opponent has been revealed, including a known 3v3.
-        /// The advisor separately checks that the tracked HP / energy needed to build it are available.
-        var hasKnownRemainingTeam: Bool {
-            guard let alive = opponentAlive, alive > 0 else { return false }
-            return alive == 1 || opponents.filter { !$0.fainted && ($0.hp.map { $0 >= 0.02 } ?? true) }.count == alive
-        }
-        var myBenchHP: [Int: Double] = [:]
-        /// Energy banked per Pokémon, each known by its charged moves (`EnergyTracker.energies`).
-        var myEnergies: [(moves: [String], energy: Double)] = []
-        /// Opponents revealed so far, in order, and how many they have left.
-        var opponents: [OpponentState] = []
-        var opponentActive: Int?
-        var opponentAlive: Int?
-        /// The HUD's opponents (Opponent Check), for their exact movesets.
-        var knownOpponents: [KnownOpponent] = []
-        /// The forced-switch prompt's options (names as read): exactly who's left to pick from.
-        var promptOptions: [String] = []
-        /// Their Pokémon on the field holds prey (Cramorant): true Arrokuda, false Pikachu, nil none.
-        var opponentPrey: Bool?
-        /// Seconds since "GO", and how many charged moves they've thrown at us before this one (for the shield net).
-        var battleElapsed: TimeInterval?
-        var shieldOpportunity = 0
-    }
-
-    /// An opponent as the HUD's Opponent Check has it (picked, detected, or guessed from the rankings).
-    struct KnownOpponent: Codable, Sendable, Equatable {
-        var speciesId: String
-        var speciesName: String
-        var fastMoveId: String
-        var fastMoveName: String?
-        /// The fast move was picked by hand: trusted over the opponent model's inference.
-        var fastConfirmed: Bool
-        var chargedMoveIds: [String]
-        var shadow: Bool
-
-        /// The name the screen shows for it: the species without a form in brackets ("Gourgeist (Small)" → Gourgeist).
-        var screenKey: String { OpponentCatalog.key(String(speciesName.prefix { $0 != "(" })) }
-    }
-
-    /// One revealed opponent as the trackers see it.
-    struct OpponentState: Sendable, Equatable {
-        var name: String
-        /// Expected energy now, believed fast move, charged moves seen, last HP seen (nil: assume full).
-        var energy: Double
-        var fastMove: String?
-        var seenMoves: [String]
-        var hp: Double?
-        /// The species with its form, when the opponent model resolved one (see `Situation.opponentForm`).
-        var form: String? = nil
-        /// Seen to faint (the header's count dropped while it was out, or just after it went).
-        var fainted = false
-        /// The lower count of its energy (see `Situation.opponentEnergyLow`).
-        var energyLow: Double? = nil
-    }
-
-    struct ShieldAdvice: Equatable, Sendable {
-        var shield: Bool
-        var reason: String
-    }
-
-    /// A voluntary-switch decision: the Pokémon to switch to (species name), or nil to stay, and why.
-    struct SwitchAdvice: Equatable, Sendable {
-        var switchTo: String?
-        var reason: String
-    }
-
-    /// A throw decision: the move to throw now, or nil to hold (keep fast-moving), and why.
-    struct ThrowAdvice: Equatable, Sendable {
-        var move: String?
-        var reason: String
-        /// The move knocks them out even undercharged: stop the minigame at the first rating (NICE!), and
-        /// get back to fast moves (energy for the next one) sooner.
-        var undercharge = false
-    }
-
     /// Decides a shield from the battle state (the HUD builds one from the team and the engine's shield
     /// logic). Nil, or nil returned: the plain rule below.
-    var shieldAdvisor: (@Sendable (Situation) -> ShieldAdvice?)?
+    var shieldAdvisor: (@Sendable (BattleSituation) -> BattleShieldAdvice?)?
     /// Decides throws from the battle state (the engine's battle AI); nil, or nil returned: `decideThrow`.
-    var throwAdvisor: (@Sendable (Situation) -> ThrowAdvice?)?
+    var throwAdvisor: (@Sendable (BattleSituation) -> BattleThrowAdvice?)?
     /// The latest throw advice while a move is ready, and when it was worked out.
-    private var throwAdvice: ThrowAdvice?
+    private var throwAdvice: BattleThrowAdvice?
     private var throwAdviceAt: TimeInterval = -100
     /// Since when a charged move has been ready without a throw (the catch watch's extra fast moves count from it).
     private var readySince: TimeInterval?
     /// How often the throw advice is worked out again while a move is ready.
     static let throwAdviceInterval: TimeInterval = 0.25
     /// The advice for the throw it was asked about (the tracker's index), so it's worked out once.
-    private var shieldAdvice: (throwIndex: Int, advice: ShieldAdvice)?
+    private var shieldAdvice: (throwIndex: Int, advice: BattleShieldAdvice)?
     /// Ask the host for 3v3 shield rollouts at each throw (`takeRolloutRequest` / `refineShield`).
     var wantsShieldRollouts = false
     /// A throw at us the host should roll out: its index in `shields.throwsAtUs`, and the state then.
-    private var rolloutRequest: (throwIndex: Int, situation: Situation)?
+    private var rolloutRequest: (throwIndex: Int, situation: BattleSituation)?
     /// Rollout advice per throw, which beats the quick advisor's.
-    private var rolledShield: [Int: ShieldAdvice] = [:]
+    private var rolledShield: [Int: BattleShieldAdvice] = [:]
     /// Ask the host for stay-or-switch advice while a switch is available (`takeSwitchRequest` / `refineSwitch`).
     var wantsSwitchAdvice = false
     /// How often the switch advice is asked for again while nothing changes.
     static let switchAdviceInterval: TimeInterval = 5
     /// How long a "switch" call waits for the human to switch.
     static let switchCallWindow: TimeInterval = 10
-    private var switchRequest: (id: Int, situation: Situation)?
+    private var switchRequest: (id: Int, situation: BattleSituation)?
     /// A forced pick for the host to work out: the call, the state, and who fainted.
-    private var pickRequest: (callIndex: Int, situation: Situation, fainted: String?)?
+    private var pickRequest: (callIndex: Int, situation: BattleSituation, fainted: String?)?
     private var switchRequestsMade = 0
     /// The matchup the last request was for, when, and whether one is still out.
     private var switchAskedFor: (key: String, t: TimeInterval)?
     private var switchInFlight = false
     /// The latest switch advice, for the matchup it was worked out for.
-    private(set) var switchAdvice: (key: String, t: TimeInterval, advice: SwitchAdvice)?
+    private(set) var switchAdvice: (key: String, t: TimeInterval, advice: BattleSwitchAdvice)?
     /// Who the switch advice for the matchup on screen says to bring in; nil: stay, or not advised yet.
     var adviceSwitchTarget: String? {
         guard let switchAdvice, switchAdvice.key == matchupKey else { return nil }
@@ -649,7 +525,7 @@ nonisolated struct ShadowBattler: Sendable {
     /// How often the win con is worked out again while the endgame lasts (a replay may ask more often).
     static let endgameAdviceInterval: TimeInterval = 2
     var endgameInterval = Self.endgameAdviceInterval
-    private var endgameRequest: (id: Int, situation: Situation)?
+    private var endgameRequest: (id: Int, situation: BattleSituation)?
     private var endgameRequestsMade = 0
     private var endgameAskedAt: TimeInterval?
     private var endgamePosition: EndgamePosition?
@@ -693,11 +569,11 @@ nonisolated struct ShadowBattler: Sendable {
 
 
     /// Shield or not, and why. Without an advisor (or with no team to go on): shield while shields last.
-    func decideShield() -> ShieldAdvice {
+    func decideShield() -> BattleShieldAdvice {
         if let rolled = rolledShield[shields.throwsAtUs.count - 1] { return rolled }
         if let shieldAdvice, shieldAdvice.throwIndex == shields.throwsAtUs.count - 1 { return shieldAdvice.advice }
         let left = shields.myShields ?? 0
-        return ShieldAdvice(shield: left > 0, reason: left > 0 ? "shields left" : "no shields left")
+        return BattleShieldAdvice(shield: left > 0, reason: left > 0 ? "shields left" : "no shields left")
     }
 
     private mutating func adviseShield() {
@@ -715,26 +591,26 @@ nonisolated struct ShadowBattler: Sendable {
     }
 
     /// A forced pick for the host to work out (`BattleAdvisor.forcedPick`), once per prompt.
-    mutating func takePickRequest() -> (callIndex: Int, situation: Situation, fainted: String?)? {
+    mutating func takePickRequest() -> (callIndex: Int, situation: BattleSituation, fainted: String?)? {
         defer { pickRequest = nil }
         return pickRequest
     }
 
     /// The host's forced pick: the open call takes it.
-    mutating func refinePick(_ advice: SwitchAdvice?, callIndex: Int) {
+    mutating func refinePick(_ advice: BattleSwitchAdvice?, callIndex: Int) {
         guard let advice, let target = advice.switchTo, calls.indices.contains(callIndex), calls[callIndex].human == nil else { return }
         calls[callIndex].intended = "pick \(target)"
         calls[callIndex].reason = advice.reason
     }
 
     /// A stay-or-switch question for the host, if one is due.
-    mutating func takeSwitchRequest() -> (id: Int, situation: Situation)? {
+    mutating func takeSwitchRequest() -> (id: Int, situation: BattleSituation)? {
         defer { switchRequest = nil }
         return switchRequest
     }
 
     /// The host's stay-or-switch advice for request `id`. A "switch" opens a call (once per matchup).
-    mutating func refineSwitch(_ advice: SwitchAdvice?, id: Int, at t: TimeInterval) {
+    mutating func refineSwitch(_ advice: BattleSwitchAdvice?, id: Int, at t: TimeInterval) {
         guard id == switchRequestsMade else { return }
         switchInFlight = false
         guard let advice, let asked = switchAskedFor, asked.key == matchupKey,
@@ -787,7 +663,7 @@ nonisolated struct ShadowBattler: Sendable {
     }
 
     /// A win-con question for the host, if one is due.
-    mutating func takeEndgameRequest() -> (id: Int, situation: Situation)? {
+    mutating func takeEndgameRequest() -> (id: Int, situation: BattleSituation)? {
         defer { endgameRequest = nil }
         return endgameRequest
     }
@@ -845,14 +721,14 @@ nonisolated struct ShadowBattler: Sendable {
         var benchHP: [Int: Double]
         var benchEnergy: [String: Int]
         var switchTurns: [Int]
-        var knownOpponents: [KnownOpponent]
+        var knownOpponents: [BattleKnownOpponent]
         var opponentPrey: Bool?
-        var opponents: [OpponentState]
+        var opponents: [BattleOpponentState]
         var opponentActive: Int?
         var opponentFastTurns: Int?
         var battleTurn: Int?
 
-        init(_ c: Situation) {
+        init(_ c: BattleSituation) {
             names = [c.myName, c.opponent, c.opponentForm] + c.myRoster
             moves = c.myMoves + c.opponentSeenMoves + [c.opponentFastMove ?? ""]
             ready = c.myReady
@@ -875,27 +751,27 @@ nonisolated struct ShadowBattler: Sendable {
     }
 
     static func winningAction(_ call: EndgameSolver.Call, position: EndgamePosition,
-                              current: Situation, age: TimeInterval) -> EndgameSolver.Directive? {
+                              current: BattleSituation, age: TimeInterval) -> EndgameSolver.Directive? {
         guard age >= 0, age <= 1.2, call.winnable == true, position == EndgamePosition(current) else { return nil }
         return call.action
     }
 
     static func endgameThrow(_ call: EndgameSolver.Call, position: EndgamePosition,
-                             current: Situation, age: TimeInterval) -> String? {
+                             current: BattleSituation, age: TimeInterval) -> String? {
         guard age >= 0, age <= actionLag, call.winnable == true, position == EndgamePosition(current),
               let move = call.requiredThrow, current.myReady.contains(where: { EnergyTracker.sameMove($0, move) }) else { return nil }
         return move
     }
 
     /// The throw at us the host should roll out (once per throw), if any.
-    mutating func takeRolloutRequest() -> (throwIndex: Int, situation: Situation)? {
+    mutating func takeRolloutRequest() -> (throwIndex: Int, situation: BattleSituation)? {
         defer { rolloutRequest = nil }
         return rolloutRequest
     }
 
     /// The host's 3v3 rollout advice for throw `throwIndex`: it replaces the quick call, and an open shield
     /// call for that throw takes it.
-    mutating func refineShield(_ advice: ShieldAdvice, throwIndex: Int) {
+    mutating func refineShield(_ advice: BattleShieldAdvice, throwIndex: Int) {
         rolledShield[throwIndex] = advice
         if let call = shieldCall, call.throwIndex == throwIndex, calls[call.index].human == nil {
             calls[call.index].intended = advice.shield ? "shield" : "not shield"
@@ -910,11 +786,11 @@ nonisolated struct ShadowBattler: Sendable {
         hp.theirs.level ?? name.flatMap { opponentLastHP[$0] }
     }
 
-    private func situation(opponentEnergy: Double?, at t: TimeInterval?) -> Situation {
+    private func situation(opponentEnergy: Double?, at t: TimeInterval?) -> BattleSituation {
         let them = opponent.active.map { opponent.pokemon[$0] }
         let ready = energy.moves.filter { energy.isReady($0.slot) }
         let readyCost = ready.compactMap(\.cost).max().map(Double.init)
-        var s = Situation(
+        var s = BattleSituation(
             opponent: them?.name ?? "", opponentEnergy: opponentEnergy,
             opponentCooldown: t.flatMap { opponent.fastMoveRemaining(at: $0) },
             myEnergy: [energy.energy, readyCost].compactMap { $0 }.max(), myReady: ready.map(\.name),
@@ -936,7 +812,7 @@ nonisolated struct ShadowBattler: Sendable {
         s.opponents = opponent.pokemon.indices.map { i in
             let estimate = opponent.estimate(for: i, at: at)
             let p = opponent.pokemon[i]
-            return OpponentState(name: p.name, energy: estimate.energy, fastMove: p.ranked.first?.move.name,
+            return BattleOpponentState(name: p.name, energy: estimate.energy, fastMove: p.ranked.first?.move.name,
                                  seenMoves: p.seenMoves, hp: i == opponent.active ? theirHP(p.name) : opponentLastHP[p.name],
                                  form: p.species?.name, fainted: opponentFainted.contains(i),
                                  energyLow: estimate.energyRange.lowerBound)
@@ -1424,5 +1300,22 @@ nonisolated struct ShadowBattler: Sendable {
                     + ($0.call.energyNote.map { " — \($0)" } ?? "") }.joined(separator: "\n") + "\n"
         }
         return text
+    }
+}
+
+nonisolated extension ShadowBattler {
+    /// Shield and throw calls from `advisor` (the HUD's team). With a pool the host is asked for 3v3
+    /// shield rollouts at each throw (`takeRolloutRequest`, `BattleAdvisor.shieldByRollout`, `refineShield`).
+    mutating func use(_ advisor: BattleAdvisor) {
+        shieldAdvisor = { advisor.shield($0) }
+        throwAdvisor = { advisor.charge($0) }
+        // Known-team shield search takes precedence over learned advice, including nonlethal hits,
+        // and needs no sampled meta pool. Unknown-team rollouts retain their existing scope.
+        wantsShieldRollouts = true
+        wantsSwitchAdvice = advisor.canRollOut
+        wantsEndgameAdvice = true
+        switches.teamNames = advisor.teamNames
+        myFastMoves = advisor.teamFastMoves
+        energy.fastMoves = advisor.teamFastMoveRates
     }
 }

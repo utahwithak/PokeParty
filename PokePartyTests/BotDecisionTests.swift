@@ -258,7 +258,7 @@ import Testing
 
         let advisor = BattleAdvisor(team: [(me, me.speciesName)], pokemon: master.pokemon, rankings: rankings,
                                     moves: master.moves, cpCap: 10000, nets: (nil, nil, nil))
-        var c = ShadowBattler.Situation(opponent: kyogre.speciesName, opponentEnergy: 75, myEnergy: 27,
+        var c = BattleSituation(opponent: kyogre.speciesName, opponentEnergy: 75, myEnergy: 27,
             opponentFastMove: kyogre.fastMove.name, opponentSeenMoves: kyogre.chargedMoves.map(\.name),
             myName: me.speciesName, myMoves: me.chargedMoves.map(\.name), myShields: 1, opponentShields: 0,
             myHP: 0.93, opponentHP: 0.15)
@@ -383,8 +383,8 @@ import Testing
                              nets: (nil, nil, nil))
     }
 
-    private func situation() -> ShadowBattler.Situation {
-        var situation = ShadowBattler.Situation(
+    private func situation() -> BattleSituation {
+        var situation = BattleSituation(
             opponent: "theirs", opponentEnergy: 0, myEnergy: 35, opponentFastMove: "fast", opponentSeenMoves: [],
             myName: "ours", myMoves: ["cheap", "dear"], myShields: 1, opponentShields: 0, myHP: 0.5, opponentHP: 0.5)
         situation.myRoster = ["ours", "backup", "fainted"]

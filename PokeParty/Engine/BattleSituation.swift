@@ -1,0 +1,130 @@
+//
+//  BattleSituation.swift
+//  PokeParty
+//
+//  Values passed from battle observation to decision making. Keep these independent
+//  of screen readers, tracker implementations, and the code that schedules advice.
+//
+
+import Foundation
+
+/// What a shield or throw decision knows about the battle.
+nonisolated struct BattleSituation: Sendable {
+    var opponent: String
+    /// The opponent's species with its form, as the opponent model resolved it ("Kyurem (White)" for "Kyurem").
+    var opponentForm: String?
+    /// For a shield: the most the opponent could have had before this throw. For a throw: their
+    /// expected energy now. Nil: not tracked.
+    var opponentEnergy: Double?
+    /// The lower count of their energy now (the upper one runs high: it adds the move in flight at every pause).
+    var opponentEnergyLow: Double?
+    /// Seconds left in their current fast move (assumed phase; nil: not running / unknown).
+    var opponentCooldown: TimeInterval?
+    /// How long their Pokémon on the field has been in (nil: unknown).
+    var opponentInFor: TimeInterval?
+    /// Seconds until they can switch by choice again (0: they can now; `TempoTracker`).
+    var opponentSwitchIn: TimeInterval = 0
+    /// Seconds until we can switch by choice again (0: we can now; `SwitchTracker.switchReadyIn`).
+    var mySwitchIn: TimeInterval = 0
+    /// How long a charged move of ours has been ready (nil: none is).
+    var myReadyFor: TimeInterval?
+    /// Our energy (at least each ready move's cost) and the moves that are ready, by name.
+    var myEnergy: Double?
+    var myReady: [String] = []
+    /// Their believed fast move, and the charged moves seen from them this battle.
+    var opponentFastMove: String?
+    var opponentSeenMoves: [String]
+    /// Our Pokémon, by name and by the charged moves on its buttons (nicknames hide the species).
+    var myName: String?
+    var myMoves: [String]
+    var myShields: Int?
+    var opponentShields: Int?
+    /// HP as a share of the bar (nil: not read).
+    var myHP: Double?
+    var opponentHP: Double?
+
+    // The rest of both teams, for 3v3 rollouts.
+    /// Our party by party index (names as read; nil: not known), which have fainted, and the bench's
+    /// HP from the switch cards by party index.
+    var myRoster: [String?] = []
+    var myFainted: Set<Int> = []
+    /// How far ahead a throw call looks (`actionLag`): our fast moves that land before the tap does count.
+    var lookAhead: TimeInterval = 0
+    /// Our Pokémon left as the header shows it (nil: not read). Counts a faint the roster couldn't place.
+    var myAlive: Int?
+    /// Each side down to its last Pokémon (a 1v1 from here). By the header's count or the roster's faints:
+    /// live 2026-11-24 a faint was missed by the roster while the header said 1 left.
+    var isLastVsLast: Bool {
+        (myAlive == 1 || myFainted.count >= 2) && opponentAlive == 1
+    }
+    /// Search as soon as every surviving opponent has been revealed, including a known 3v3.
+    /// The advisor separately checks that the tracked HP / energy needed to build it are available.
+    var hasKnownRemainingTeam: Bool {
+        guard let alive = opponentAlive, alive > 0 else { return false }
+        return alive == 1 || opponents.filter { !$0.fainted && ($0.hp.map { $0 >= 0.02 } ?? true) }.count == alive
+    }
+    var myBenchHP: [Int: Double] = [:]
+    /// Energy banked per Pokémon, each known by its charged moves (`EnergyTracker.energies`).
+    var myEnergies: [(moves: [String], energy: Double)] = []
+    /// Opponents revealed so far, in order, and how many they have left.
+    var opponents: [BattleOpponentState] = []
+    var opponentActive: Int?
+    var opponentAlive: Int?
+    /// The HUD's opponents (Opponent Check), for their exact movesets.
+    var knownOpponents: [BattleKnownOpponent] = []
+    /// The forced-switch prompt's options (names as read): exactly who's left to pick from.
+    var promptOptions: [String] = []
+    /// Their Pokémon on the field holds prey (Cramorant): true Arrokuda, false Pikachu, nil none.
+    var opponentPrey: Bool?
+    /// Seconds since "GO", and how many charged moves they've thrown at us before this one (for the shield net).
+    var battleElapsed: TimeInterval?
+    var shieldOpportunity = 0
+}
+
+/// An opponent as the HUD's Opponent Check has it (picked, detected, or guessed from the rankings).
+nonisolated struct BattleKnownOpponent: Codable, Sendable, Equatable {
+    var speciesId: String
+    var speciesName: String
+    var fastMoveId: String
+    var fastMoveName: String?
+    /// The fast move was picked by hand: trusted over the opponent model's inference.
+    var fastConfirmed: Bool
+    var chargedMoveIds: [String]
+    var shadow: Bool
+}
+
+/// One revealed opponent as the trackers see it.
+nonisolated struct BattleOpponentState: Sendable, Equatable {
+    var name: String
+    /// Expected energy now, believed fast move, charged moves seen, last HP seen (nil: assume full).
+    var energy: Double
+    var fastMove: String?
+    var seenMoves: [String]
+    var hp: Double?
+    /// The species with its form, when the opponent model resolved one (see `BattleSituation.opponentForm`).
+    var form: String? = nil
+    /// Seen to faint (the header's count dropped while it was out, or just after it went).
+    var fainted = false
+    /// The lower count of its energy (see `BattleSituation.opponentEnergyLow`).
+    var energyLow: Double? = nil
+}
+
+nonisolated struct BattleShieldAdvice: Equatable, Sendable {
+    var shield: Bool
+    var reason: String
+}
+
+/// A voluntary-switch decision: the Pokémon to switch to (species name), or nil to stay, and why.
+nonisolated struct BattleSwitchAdvice: Equatable, Sendable {
+    var switchTo: String?
+    var reason: String
+}
+
+/// A throw decision: the move to throw now, or nil to hold (keep fast-moving), and why.
+nonisolated struct BattleThrowAdvice: Equatable, Sendable {
+    var move: String?
+    var reason: String
+    /// The move knocks them out even undercharged: stop the minigame at the first rating (NICE!), and
+    /// get back to fast moves (energy for the next one) sooner.
+    var undercharge = false
+}

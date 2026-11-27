@@ -228,9 +228,9 @@ final class ScreenCoachSource {
     /// The opponents as Opponent Check has them: their movesets and shadow status go to the shield and throw
     /// sims, and a fast move picked by hand (`confirmedFast`, species ids) replaces the opponent model's guess.
     func setOpponents(_ opponents: [TeamMember], confirmedFast: Set<String>, store: RankingsStore) {
-        let known = opponents.compactMap { m -> ShadowBattler.KnownOpponent? in
+        let known = opponents.compactMap { m -> BattleKnownOpponent? in
             guard let species = store.pokemonById[m.speciesId] else { return nil }
-            return ShadowBattler.KnownOpponent(
+            return BattleKnownOpponent(
                 speciesId: m.speciesId, speciesName: species.speciesName,
                 fastMoveId: m.fastMoveId, fastMoveName: store.movesById[m.fastMoveId]?.name,
                 fastConfirmed: confirmedFast.contains(m.speciesId),
