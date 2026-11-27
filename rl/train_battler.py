@@ -97,6 +97,8 @@ def main():
     parser.add_argument("--sample", type=int, default=15)
     parser.add_argument("--margin", type=int, default=40)
     parser.add_argument("--teams", type=Path, help="optional training teams: JSON array of TeamMember arrays")
+    parser.add_argument("--exclude-teams", type=Path,
+                        help="additional rosters excluded from evaluation, such as earlier training rounds")
     parser.add_argument("--base-chain", type=Path, nargs="+", default=[
         ROOT / "PokeParty/Resources/throw_policy_r1.json",
         ROOT / "PokeParty/Resources/throw_policy_r2.json",
@@ -121,6 +123,8 @@ def main():
                    ROOT / "Sources/BattleCore/Resources/switch_policy.json", *args.base_chain]
     if args.teams:
         input_paths.append(args.teams)
+    if args.exclude_teams:
+        input_paths.append(args.exclude_teams)
     if any(not path.is_file() for path in input_paths):
         parser.error("missing input file: " + ", ".join(str(p) for p in input_paths if not p.is_file()))
     try:
@@ -139,7 +143,8 @@ def main():
     manifest["configuration"] = {key: [str(x) if isinstance(x, Path) else x for x in value] if isinstance(value, list)
                                   else str(value) if isinstance(value, Path) else value
                                   for key, value in manifest["configuration"].items()}
-    sources = [ROOT / "rl/main.swift", ROOT / "rl/train_throw.py", Path(__file__).resolve()]
+    sources = [ROOT / "rl/main.swift", ROOT / "rl/train_throw.py", ROOT / "rl/throw_training_metrics.py",
+               Path(__file__).resolve()]
     for folder in ["Sources/BattleCore", "PokeParty/Engine", "PokeParty/Models"]:
         sources.extend(sorted((ROOT / folder).rglob("*.swift")))
     manifest["sourceSHA256"] = {str(p.relative_to(ROOT)): digest(p) for p in sources}
@@ -184,6 +189,7 @@ def main():
         snapshot(input_paths[3], "switch_policy.json")
         chain = [snapshot(path, f"throw_base_{index}.json") for index, path in enumerate(args.base_chain)]
         supplied = snapshot(args.teams, "supplied_teams.json") if args.teams else None
+        prior_teams = snapshot(args.exclude_teams, "prior_training_teams.json") if args.exclude_teams else None
         save_manifest()
         base_chain = ",".join(map(str, chain))
         common = [generator, inputs, args.pool_size, inputs]
@@ -204,15 +210,21 @@ def main():
                 zlib.crc32(g.encode()) % 10 != 0 for g in groups):
             raise ValueError("dataset needs both training and validation games; increase --train-teams")
         candidate = run_dir / "throw_candidate.json"
-        execute([sys.executable, source_dir / "rl/train_throw.py", dataset, candidate], "train.log")
-        training_rosters = {roster_key(t) for t in json.loads(train_teams.read_text())}
+        execute([sys.executable, source_dir / "rl/train_throw.py", dataset, candidate,
+                 "--selection-margin", args.margin], "train.log")
+        excluded_teams = json.loads(train_teams.read_text())
+        if prior_teams:
+            excluded_teams.extend(json.loads(prior_teams.read_text()))
+        exclusion_path = run_dir / "excluded_teams.json"
+        exclusion_path.write_text(json.dumps(excluded_teams) + "\n")
+        training_rosters = {roster_key(t) for t in excluded_teams}
         reports = []
         for seed in args.eval_seeds:
             for bias in args.biases:
                 label = f"eval-{seed}-bias-{bias}"
                 report_path = run_dir / f"{label}.json"
                 execute([*common, "--blind-league", args.eval_teams, "--seed", seed, "--bias", bias,
-                         "--offmeta", 30, "--exclude-teams", train_teams,
+                         "--offmeta", 30, "--exclude-teams", exclusion_path,
                          "--throw-chain", base_chain, "--throw-chain2", base_chain + "," + str(candidate),
                          "--margin", args.margin, "--players", "chain,chain2,rules-blind,engine-blind,nuke,spam",
                          "--league-report", report_path], f"{label}.log")

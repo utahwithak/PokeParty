@@ -90,6 +90,9 @@ Recently reworked. Notable structure:
   `decisions.jsonl`. `rl/train_battler.py` runs isolated throw-policy improvement
   rounds with roster-disjoint evaluation and versioned reports. See
   `docs/PLAN_battle_training_loop.md` for operation and remaining feedback work.
+- `rl/battle_training_loop.py` runs a bounded sequence of larger curricula,
+  requires fresh confirmation before retaining an offline champion, and records
+  its progress in `loop.json`. It never replaces the app's policy weights.
 - `CoachingTasks` owns one task per advice kind. Stop, restart, and battle transitions
   invalidate pending work; publication checks both session and request identity.
   `SwitchTracker.battleNumber` detects explicit and inferred rematches. `ShadowBattler`

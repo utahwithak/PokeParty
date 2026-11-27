@@ -36,6 +36,12 @@ existing game-grouped validation split. Dataset ordering and exported team
 identities are stable across worker completion order. Generation rejects labels
 that fail its deterministic replay spot checks.
 
+The round runner passes `--selection-margin` to the throw trainer so checkpoint
+selection scores the same conservative override decision used by the player.
+The trainer's standalone default remains greedy checkpoint selection for older
+callers. Weight files record both the selected-policy regret and greedy regret;
+full-game evaluation still determines whether the policy improves.
+
 Artifacts:
 
 - `manifest.json`: configuration, input/source/binary hashes, Python/NumPy
@@ -85,6 +91,41 @@ Hill-climber results can be adapted with
 alternating optimizer/training scheduler are future work. To continue a tested
 chain in another experiment, use `--base-chain` followed by the previous run's
 `inputs/throw_base_*.json` files in order and its `throw_candidate.json`.
+
+## Bounded improvement loop
+
+Run three progressively larger training rounds, retaining an offline simulator
+champion only after screening and separate confirmation:
+
+```sh
+rl/venv/bin/python rl/battle_training_loop.py --run-dir rl/runs/loop-001
+```
+
+Defaults: 200, 300, then 400 training teams, 25% decision sampling, four workers,
+two new screening seeds per round, and energy biases 0/10/20. Screening uses
+40 teams per condition; confirmation uses 60. `--team-counts` bounds the loop
+and can select different curriculum sizes; `--workers` caps engine and numerical
+library threads. It does not run indefinitely or install a background service.
+
+The experiment gate requires at least a 0.5 percentage point mean field gain,
+no negative field condition, at least 51% head-to-head score in every condition,
+and no opponent-style drop greater than two percentage points. Those are
+conservative heuristics, not statistical significance claims. Confirmation must
+pass the same gate using fresh seeds and excluding all rosters from previous
+training/evaluation and current screening. Later screening excludes earlier
+rosters as well, using the round runner's `--exclude-teams` option.
+
+`loop.json` is updated atomically with each round's state, rejection reasons,
+screening/confirmation report paths, and the retained champion's weight chain.
+Per-round logs and all candidate artifacts remain available. Rejected rounds
+continue from the retained champion; accepted rounds append the new network to
+it. A changed input/model/generator aborts the loop. Interrupting or failing a
+round records its status. Start another loop in a new directory to continue;
+automatic resume is not implemented.
+
+Acceptance only updates the loop's local champion list. The app's shipped weights
+are never replaced by either script. Hill-climber scheduling, real-position
+training, shield/switch learning and live promotion remain separate next steps.
 
 ## Capture live feedback
 

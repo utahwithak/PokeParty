@@ -12,16 +12,25 @@ validation regret (rating left on the table vs the rollout-best action) is kept.
 
     python3 train_throw.py data/throw_dataset.jsonl [out.json]
 """
+import argparse
 import json
-import sys
 import zlib
 from pathlib import Path
 
 import numpy as np
+from throw_training_metrics import conservative_actions
 
-DATA = Path(sys.argv[1] if len(sys.argv) > 1 else "data/throw_dataset.jsonl")
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("dataset", type=Path, nargs="?", default=Path("data/throw_dataset.jsonl"))
+parser.add_argument("output", type=Path, nargs="?")
+parser.add_argument("--selection-margin", type=float,
+                    help="select checkpoints using conservative overrides at this rating margin")
+args = parser.parse_args()
+if args.selection_margin is not None and (args.selection_margin < 0 or not np.isfinite(args.selection_margin)):
+    parser.error("selection margin must be finite and nonnegative")
+DATA = args.dataset
 META = DATA.parent / "throw_meta.json"
-OUT = Path(sys.argv[2]) if len(sys.argv) > 2 else DATA.parent / "throw_policy.json"
+OUT = args.output or DATA.parent / "throw_policy.json"
 
 HIDDEN = 64
 ACTIONS = 3
@@ -101,7 +110,11 @@ def grads(x, t, mask):
 
 def val_regret():
     _, _, q = forward(Xva)
-    return regret_of(legal_pick(q))
+    pick = legal_pick(q) if args.selection_margin is None else conservative_actions(q, Mva, Cva, args.selection_margin)
+    return regret_of(pick)
+
+if args.selection_margin is not None:
+    print(f"Checkpoint selection: conservative policy, override margin {args.selection_margin:g} rating")
 
 m = [np.zeros_like(p) for p in params]
 s = [np.zeros_like(p) for p in params]
@@ -128,6 +141,8 @@ W1, b1, W2, b2, W3, b3 = best_params
 print(f"\nbest checkpoint: val regret {val_regret():.2f} rating per decision")
 OUT.write_text(json.dumps({
     "featureNames": names, "hidden": HIDDEN, "valRegret": round(best, 3),
+    "selectionMargin": args.selection_margin,
+    "greedyValRegret": round(regret_of(legal_pick(forward(Xva)[2])), 3),
     "W1": W1.tolist(), "b1": b1.tolist(), "W2": W2.tolist(), "b2": b2.tolist(),
     "W3": W3.tolist(), "b3": b3.tolist(),
 }))
