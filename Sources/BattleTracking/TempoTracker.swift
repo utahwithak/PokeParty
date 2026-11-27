@@ -10,7 +10,7 @@
 
 import Foundation
 
-nonisolated public struct TempoTracker: Equatable, Sendable {
+public struct TempoTracker: Equatable, Sendable {
 
     public enum Side: Equatable, Sendable { case mine, theirs }
 

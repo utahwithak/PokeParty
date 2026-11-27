@@ -19,7 +19,7 @@
 import BattleObservation
 import Foundation
 
-nonisolated public struct HPTracker: Sendable {
+public struct HPTracker: Sendable {
     public enum Side: Sendable { case mine, theirs }
 
     public struct Drop: Equatable, Sendable {

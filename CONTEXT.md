@@ -85,6 +85,9 @@ Recently reworked. Notable structure:
   of `ShadowBattler`. The tracker produces it; `BattleAdvisor` consumes it and returns
   standalone shield, switch, and throw advice values. Catalog name normalization
   remains in the app adapter.
+- Keep UI state on `MainActor`; package targets have no default actor isolation.
+  Transfer Sendable values to explicit background computation, and keep simulation
+  configuration per instance (including `ThreeVThreeBattle.ratesCarriedState`).
 - Run `swift test` for core tests and the Xcode `PokePartyTests` target for app
   integration tests. Neither suite replaces the other.
 

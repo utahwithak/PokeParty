@@ -225,7 +225,8 @@ public nonisolated struct ThreeVThreeBattle {
 
     /// EXPERIMENT: rate backups from their carried HP/energy/buffs instead of
     /// pretending every switch-in arrives fresh (full HP, no energy).
-    public nonisolated(unsafe) static var ratesCarriedState = false
+    /// Per simulation, so concurrent battles can use different rating policies.
+    public var ratesCarriedState = false
 
     private let battleTimeLimit = 240_000
     /// Longest single farm window (battle-ms); the boundary re-evaluates afterwards.
@@ -1001,7 +1002,7 @@ public nonisolated struct ThreeVThreeBattle {
     private func rate(_ mon: BattlePokemon, vs opponent: BattlePokemon,
                       myShields: Int, oppShields: Int, fresh: Bool) -> Int {
         var m = mon
-        if fresh && !Self.ratesCarriedState { m.startHp = 0; m.startEnergy = 0; m.startStatBuffs = [0, 0] }
+        if fresh && !ratesCarriedState { m.startHp = 0; m.startEnergy = 0; m.startStatBuffs = [0, 0] }
         m.startingShields = myShields
         var o = opponent
         o.startingShields = oppShields
@@ -1053,7 +1054,7 @@ public nonisolated struct ThreeVThreeBattle {
         var bestRating = Int.min
         for i in alive {
             var cand = team[i]
-            if !Self.ratesCarriedState { cand.startHp = 0; cand.startEnergy = 0; cand.startStatBuffs = [0, 0] }
+            if !ratesCarriedState { cand.startHp = 0; cand.startEnergy = 0; cand.startStatBuffs = [0, 0] }
             cand.startingShields = teamShields
             var opp = opponent                         // carries the opponent's current state
             opp.startingShields = opponentShields

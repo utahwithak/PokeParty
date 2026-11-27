@@ -98,6 +98,38 @@ private func team(_ prefix: String, atk: Double, def: Double, hp: Int) -> [Battl
         #expect(ordered.entrancesB[1] == 1)   // team order brings in the Normal
     }
 
+    @Test func concurrentBattlesKeepTheirOwnBackupRatingPolicy() async {
+        let fresh = Self.carriedRatingBattle(false)
+        let carried = Self.carriedRatingBattle(true)
+        // Full-health ratings prefer Water; its actual 1 HP makes Normal the better backup.
+        #expect(fresh.entrancesB.dropFirst().first == 2)
+        #expect(carried.entrancesB.dropFirst().first == 1)
+        await withTaskGroup(of: (Bool, TeamBattleResult).self) { group in
+            for _ in 0..<4 {
+                for ratesCarried in [false, true] {
+                    group.addTask { (ratesCarried, Self.carriedRatingBattle(ratesCarried)) }
+                }
+            }
+            for await (ratesCarried, result) in group {
+                #expect(result == (ratesCarried ? carried : fresh))
+            }
+        }
+    }
+
+    private static func carriedRatingBattle(_ ratesCarried: Bool) -> TeamBattleResult {
+        let a = [makePoke("A0", type: "fire", atk: 155, def: 115, hp: 165),
+                 makePoke("A1", type: "fire", atk: 150, def: 115, hp: 160),
+                 makePoke("A2", type: "fire", atk: 150, def: 115, hp: 160)]
+        let b = [makePoke("B0", type: "grass", atk: 120, def: 100, hp: 130),
+                 makePoke("B1", type: "normal", atk: 130, def: 110, hp: 150),
+                 makePoke("B2", type: "water", atk: 145, def: 115, hp: 160)]
+        var battle = ThreeVThreeBattle(teamA: a, teamB: b, shieldsA: 0, shieldsB: 0,
+                                       switchPolicy: .bestMatchup)
+        battle.startingHpFractionB = [2: 1.0 / 160]
+        battle.ratesCarriedState = ratesCarried
+        return battle.run()
+    }
+
     @Test func battleRecordsTimeline() {
         let a = makePoke("A", type: "fire", atk: 155, def: 115, hp: 160)
         let b = makePoke("B", type: "grass", atk: 115, def: 100, hp: 130)

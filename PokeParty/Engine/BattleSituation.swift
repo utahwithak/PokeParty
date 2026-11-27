@@ -110,21 +110,27 @@ nonisolated struct BattleOpponentState: Sendable, Equatable {
 }
 
 nonisolated struct BattleShieldAdvice: Equatable, Sendable {
-    var shield: Bool
-    var reason: String
+    let shield: Bool
+    let reason: String
 }
 
 /// A voluntary-switch decision: the Pokémon to switch to (species name), or nil to stay, and why.
 nonisolated struct BattleSwitchAdvice: Equatable, Sendable {
-    var switchTo: String?
-    var reason: String
+    let switchTo: String?
+    let reason: String
 }
 
 /// A throw decision: the move to throw now, or nil to hold (keep fast-moving), and why.
 nonisolated struct BattleThrowAdvice: Equatable, Sendable {
-    var move: String?
-    var reason: String
+    let move: String?
+    let reason: String
     /// The move knocks them out even undercharged: stop the minigame at the first rating (NICE!), and
     /// get back to fast moves (energy for the next one) sooner.
-    var undercharge = false
+    let undercharge: Bool
+
+    init(move: String?, reason: String, undercharge: Bool = false) {
+        self.move = move
+        self.reason = reason
+        self.undercharge = undercharge
+    }
 }

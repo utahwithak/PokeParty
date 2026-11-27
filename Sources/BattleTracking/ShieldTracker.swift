@@ -20,7 +20,7 @@
 import BattleObservation
 import Foundation
 
-nonisolated public struct ShieldTracker: Sendable {
+public struct ShieldTracker: Sendable {
     /// One charged move the opponent threw at us.
     public struct Throw: Equatable, Sendable {
         /// The "Attack incoming!" banner, or the offer when the banner was missed.

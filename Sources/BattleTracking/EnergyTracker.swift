@@ -23,7 +23,7 @@ import BattleObservation
 import BattleCore
 import Foundation
 
-nonisolated public struct EnergyTracker: Sendable {
+public struct EnergyTracker: Sendable {
     /// One charged move on the buttons.
     public struct Move: Equatable, Sendable {
         public var slot: Int

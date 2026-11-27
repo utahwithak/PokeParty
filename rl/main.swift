@@ -1778,7 +1778,7 @@ if CommandLine.arguments.contains("--skill-noise") {
 // counterswap (opponent just switched), later boundary (escape / catch / sac).
 // Faint replacements are split out too (net pick vs the built-in best-matchup).
 if CommandLine.arguments.contains("--switch-kinds") {
-    ThreeVThreeBattle.ratesCarriedState = CommandLine.arguments.contains("--carried")
+    let ratesCarriedState = CommandLine.arguments.contains("--carried")
     let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
     let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
     let trios = buildTrios(count: flagValue("--switch-kinds", default: 120), seed: UInt64(flagValue("--seed", default: 424242)))
@@ -1826,6 +1826,7 @@ if CommandLine.arguments.contains("--switch-kinds") {
                         guard let mine = makeTrio(trios[i]), let theirs = makeTrio(trios[j]) else { continue }
                         var battle = ThreeVThreeBattle(teamA: side == 0 ? mine : theirs, teamB: side == 0 ? theirs : mine,
                                                        optimalShields: false, voluntarySwitching: true)
+                        battle.ratesCarriedState = ratesCarriedState
                         battle.learnedShieldNet = shieldNet
                         battle.switchDecisionHook = { c in c.side == side ? brain(c) : field(c) }
                         let r = battle.run().ratingA
