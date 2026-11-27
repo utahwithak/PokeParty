@@ -19,6 +19,7 @@
 //  Foundation only; times are seconds on any steady clock, supplied by the caller.
 //
 
+import BattleObservation
 import BattleCore
 import Foundation
 
@@ -314,7 +315,7 @@ nonisolated struct EnergyTracker: Sendable {
 
     /// The upper-case letters of a move's name, the key into `costs`.
     static func key(_ name: String) -> String {
-        name.uppercased().filter { $0.isLetter && $0.isASCII }
+        ObservationTextMatching.moveKey(name)
     }
 
     /// The move in `costs` whose name is closest to `name` (its key and cost), allowing about one
@@ -334,8 +335,7 @@ nonisolated struct EnergyTracker: Sendable {
 
     /// Two readings of a move's name are the same move (names are keys already, or OCR'd ones).
     static func sameMove(_ a: String, _ b: String) -> Bool {
-        let a = key(a), b = key(b)
-        return a == b || FaintedMessage.editDistance(a, b) <= max(a.count, b.count) / 4
+        ObservationTextMatching.sameMove(a, b)
     }
 
     /// The saved energy of the Pokémon with these moves: the entry sharing the most of them (OCR can

@@ -42,9 +42,10 @@ configured) to fetch data on first launch.
   1v1/3v3 battle mechanics, Pokémon/move models, IV math, shield search, and
   policy inference. Its policy JSON files are package resources, loaded through
   `Bundle.module`. Both the Xcode app and the benchmark CLI consume this module.
+- `Sources/BattleObservation/` — Foundation-only snapshot and HUD values used
+  by the phone link, recorded sessions, screen readers, and trackers.
 - `PokeParty/Engine/` — team analysis, ranking/search orchestration, coaching,
-  and observation trackers that consume the core. Screen observation is still
-  coupled to app reader types; extracting that boundary is a separate step.
+  and observation trackers. Trackers still use app text parsers and reader geometry.
 - `PokeParty/Services/` — data loading (`DataService` + SwiftData-backed
   `ResourceCache`) and screen readers. Pure IV math lives in `BattleCore`; the main-actor
   `IVRankCache` remains in the app.
@@ -65,7 +66,8 @@ remain in the Xcode `PokePartyTests` target; run both suites when changing the
 shared simulation code.
 
 `rl/build.sh` and `tools/practice-battler/build.sh` still compile their app-specific
-analyses/readers, but link `BattleCoreStatic` built by `scripts/build-core.sh`.
+analyses/readers, but link `BattleCoreStatic` and `BattleObservationStatic` built
+by `scripts/build-core.sh`.
 They copy the core resource bundle beside their executables. `BattleCore` is the
 automatically linked product for Xcode; the explicit static product supports
 these existing `swiftc` entry points.

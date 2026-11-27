@@ -5,6 +5,7 @@
 //  Resolves an OCR'd opponent name to gamemaster species.
 //
 
+import BattleObservation
 import BattleCore
 import Foundation
 

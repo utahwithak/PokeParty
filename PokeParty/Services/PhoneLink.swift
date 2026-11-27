@@ -10,6 +10,7 @@
 //  phone would. Messages are newline-delimited JSON over plain TCP.
 //
 
+import BattleObservation
 import Foundation
 import Network
 
@@ -28,62 +29,6 @@ nonisolated struct OpponentDetection: Equatable, Identifiable, Sendable {
             return "(\(Int(icon.r)),\(Int(icon.g)),\(Int(icon.b))) ≈ \(guess)"
         }.joined(separator: "  ")
     }
-}
-
-/// A line of text OCR'd off the battle screen, and how far down the screen it
-/// was (0 top … 1 bottom).
-nonisolated struct ScreenLine: Codable, Equatable, Sendable {
-    var text: String
-    var y: Double
-    /// How far across the screen it was (0 left … 1 right); nil from older senders.
-    var x: Double? = nil
-}
-
-/// What the phone reads off the battle header on a frame: your active
-/// Pokémon's raw name and type icons, shields and Pokémon left on each side,
-/// and the effectiveness label if one was showing. HP and energy aren't read.
-nonisolated struct BattleSnapshot: Codable, Equatable, Sendable {
-    var myName: String?
-    var myIcons: [IconColor]
-    /// Header readings; nil when the header wasn't readable on this frame.
-    var myShields: Int?
-    var opponentShields: Int?
-    var myAlive: Int?
-    var opponentAlive: Int?
-    var flash: EffectivenessFlash?
-    /// Names from "<name> fainted" messages showing on this frame.
-    var fainted: [String] = []
-    /// Every line of text read off the middle of the screen, each sent once per
-    /// showing. The Mac pulls charged-move banners out of it (it knows which
-    /// Pokémon are out) and keeps the rest with the game for tuning.
-    var screenText: [ScreenLine]? = nil
-    /// How far down the screen the effectiveness label was (0 top … 1 bottom);
-    /// it sits over whoever was hit, so the upper half is the opponent.
-    var flashY: Double? = nil
-    /// "YOU WIN!" / "Good Effort" when the result screen was showing.
-    var result: BattleOutcome? = nil
-    /// The countdown's closing "GO" was showing (sent once per battle start).
-    var battleStarted: Bool? = nil
-    /// The effectiveness labels under your charged-move buttons, sent when they change
-    /// (an empty list means they went away).
-    var moveEffects: [MoveEffect]? = nil
-    /// HP bars on screen, charged-move buttons and bench switch cards — read only when
-    /// `BattleFrameReader.readsHUD` is on (the Mac bot). An empty list means none showing.
-    var hpBars: [HPBar]? = nil
-    var chargedButtons: [ChargedButton]? = nil
-    /// The charged moves' names under the buttons, sent when they change (empty: the buttons went away).
-    var chargedMoves: [MoveLabel]? = nil
-    var switchCards: [SwitchCard]? = nil
-    /// The forced-switch prompt, sent when it appears and as its options or countdown change.
-    var switchPrompt: SwitchPrompt? = nil
-    /// False once the prompt has gone away.
-    var switchPromptShowing: Bool? = nil
-    /// The party-select screen, sent with every text pass that reads it (so OCR slips can be outvoted).
-    var partyScreen: PartyScreen? = nil
-    /// The shield prompt, sent when it appears or changes stage (incoming → offer).
-    var shieldPrompt: ShieldPrompt? = nil
-    /// False once the shield prompt has gone away.
-    var shieldPromptShowing: Bool? = nil
 }
 
 nonisolated enum PhoneLink {

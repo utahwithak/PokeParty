@@ -15,6 +15,7 @@
 //
 
 import BattleCore
+import BattleObservation
 import Foundation
 
 nonisolated enum BattleReviewer {

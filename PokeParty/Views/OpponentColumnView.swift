@@ -5,6 +5,7 @@
 //  One side of the Check Opponent comparison.
 //
 
+import BattleObservation
 import BattleCore
 import StoreKit
 import SwiftUI

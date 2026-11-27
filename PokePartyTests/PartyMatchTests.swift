@@ -7,6 +7,7 @@
 //  nicknames, OCR slips, Cyrillic look-alike letters.
 //
 
+import BattleObservation
 import Testing
 @testable import PokeParty
 

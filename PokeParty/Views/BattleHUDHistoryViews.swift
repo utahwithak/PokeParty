@@ -6,6 +6,7 @@
 //  live battle log, and the sim review that says why a game was lost.
 //
 
+import BattleObservation
 import BattleCore
 import SwiftUI
 

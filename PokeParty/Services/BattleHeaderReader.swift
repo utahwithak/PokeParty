@@ -14,6 +14,7 @@
 //  is what keeps menus and other apps from producing readings.
 //
 
+import BattleObservation
 import CoreVideo
 import Foundation
 import Vision
@@ -154,14 +155,7 @@ nonisolated enum BattleHeaderReader {
 
 // MARK: - Effectiveness flash
 
-/// "SUPER EFFECTIVE!" / "NOT VERY EFFECTIVE…" — the floating label that appears
-/// above the HP bar of whichever Pokémon a hit landed on. Neutral hits show nothing.
-/// (The same words sit permanently under a charged-move button, saying how that
-/// move does against the opponent — that's a `MoveEffect`, not a hit.)
-nonisolated enum EffectivenessFlash: String, Codable, Equatable, Sendable {
-    case superEffective
-    case notVeryEffective
-
+nonisolated extension EffectivenessFlash {
     /// Reads OCR lines, tolerating the usual slips ("SUPER EFFECTIV E!").
     static func parse(_ lines: [String]) -> EffectivenessFlash? {
         for line in lines {
@@ -174,33 +168,7 @@ nonisolated enum EffectivenessFlash: String, Codable, Equatable, Sendable {
     }
 }
 
-/// The effectiveness label under one of your charged-move buttons ("FLAMETHROWER" /
-/// "SUPER EFFECTIVE"): how that move fares against the opponent's active Pokémon.
-/// It stays up for as long as it applies, so it says nothing about a hit.
-nonisolated struct MoveEffect: Codable, Equatable, Sendable {
-    var effect: EffectivenessFlash
-    /// How far across the screen the label was (0 left … 1 right); it sits under its button.
-    var x: Double
-
-    /// Which button: 0 for the left one, 1 for the right.
-    var slot: Int { x < 0.5 ? 0 : 1 }
-}
-
-/// A charged move's name under its button ("ROCK SLIDE"). Seen whenever the buttons are showing,
-/// ready or not, so it says which move is on which button.
-nonisolated struct MoveLabel: Codable, Equatable, Sendable {
-    var name: String
-    /// How far across the screen the label was (0 left … 1 right).
-    var x: Double
-
-    /// Which button: 0 for the left one (or the only one, centred, for a Pokémon with one
-    /// charged move), 1 for the right.
-    var slot: Int { x > 0.6 ? 1 : 0 }
-
-    /// Where its button's centre is across the screen: buttons sit at fixed spots
-    /// (0.31 / 0.69, or 0.5 alone), so the label's OCR jitter is snapped away.
-    var buttonX: Double { x < 0.4 ? 0.31 : (x > 0.6 ? 0.69 : 0.5) }
-
+nonisolated extension MoveLabel {
     /// Whether an OCR line in the button band looks like a move name: names are in capitals
     /// (the forced-switch prompt's Pokémon names and question aren't), and a garbled
     /// "SUPER EFFECTIVE" that the effect parser missed, "NOT NOW" or a menu's "CANCEL" isn't one.
@@ -227,22 +195,6 @@ nonisolated enum BattleStartText {
 }
 
 // MARK: - Forced switch prompt
-
-/// One choice in the "Switch in a new Pokémon?" prompt.
-nonisolated struct SwitchOption: Codable, Equatable, Sendable {
-    /// The name the game shows (a nickname, if it has one) — the same text as the header's.
-    var name: String
-    var cp: Int?
-    /// How far across the screen the option was (0 left … 1 right): where to tap.
-    var x: Double
-}
-
-/// The prompt that comes up after a faint: pick the next Pokémon before the countdown ends.
-nonisolated struct SwitchPrompt: Codable, Equatable, Sendable {
-    var options: [SwitchOption]
-    /// The countdown shown in the circle at the top, when it could be read.
-    var secondsLeft: Int?
-}
 
 nonisolated enum SwitchPromptText {
     /// Where the options sit: portraits, then CP, then the name, in the bottom quarter of the screen.
@@ -274,16 +226,6 @@ nonisolated enum SwitchPromptText {
 
 // MARK: - Shield prompt
 
-/// What the game shows while the opponent throws a charged move at you.
-nonisolated enum ShieldPrompt: String, Codable, Equatable, Sendable {
-    /// The "Attack incoming!" banner at the top, about 1.5 s before you're asked.
-    case incoming
-    /// "Attack incoming! Use a Protect Shield?" with the shield icon and "NOT NOW": decide now.
-    case offer
-    /// "No Protect Shields remaining!": the move will land.
-    case noneLeft
-}
-
 nonisolated enum ShieldPromptText {
     /// Where to tap to shield: the lilac shield icon's centre (fractions of the screen).
     static let shieldButton = (x: 0.50, y: 0.82)
@@ -307,27 +249,6 @@ nonisolated enum ShieldPromptText {
 }
 
 // MARK: - Party select
-
-/// One Pokémon on the party-select card.
-nonisolated struct PartyMember: Codable, Equatable, Sendable {
-    /// The name the game shows (a nickname, if it has one; digits in it are real, "Reshiram16").
-    var name: String
-    var cp: Int?
-    /// How far across the screen the name was (0 left … 1 right).
-    var x: Double
-}
-
-/// The "CHOOSE YOUR PARTY" screen before a battle: the party shown, left to right. That order is
-/// the party order the battle's switch cards and forced-switch prompt use; the leftmost leads.
-nonisolated struct PartyScreen: Codable, Equatable, Sendable {
-    /// The party's title ("New Party", "Lucky"); swiping the carousel shows another party.
-    var title: String?
-    /// The names read, left to right — sometimes fewer than three when OCR misses one.
-    var members: [PartyMember]
-    /// Where "USE THIS PARTY" was read (fractions of the screen), when it was — the button that starts the battle.
-    var useButtonX: Double?
-    var useButtonY: Double?
-}
 
 nonisolated enum PartySelectText {
     /// Where the three names sit, roughly (fractions of the screen's width); the carousel moves them a little.
@@ -412,18 +333,7 @@ nonisolated enum FaintedMessage {
     }
 
     static func editDistance(_ a: String, _ b: String) -> Int {
-        let a = Array(a), b = Array(b)
-        guard !a.isEmpty else { return b.count }
-        guard !b.isEmpty else { return a.count }
-        var previous = Array(0...b.count)
-        for i in 1...a.count {
-            var current = [i] + Array(repeating: 0, count: b.count)
-            for j in 1...b.count {
-                current[j] = min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
-            }
-            previous = current
-        }
-        return previous[b.count]
+        ObservationTextMatching.editDistance(a, b)
     }
 }
 

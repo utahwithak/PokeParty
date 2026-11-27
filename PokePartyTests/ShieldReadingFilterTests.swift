@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import BattleObservation
 import Testing
 @testable import PokeParty
 

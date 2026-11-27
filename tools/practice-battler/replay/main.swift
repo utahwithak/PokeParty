@@ -1,3 +1,4 @@
+import BattleObservation
 import BattleCore
 import Foundation
 // usage: replay [--rescore [--buttons] [--hp] [--video-taps]] <session folder>

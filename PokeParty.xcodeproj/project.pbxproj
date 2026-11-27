@@ -8,7 +8,9 @@
 
 /* Begin PBXBuildFile section */
 		BC0000000000000000000001 /* BattleCore in Frameworks */ = {isa = PBXBuildFile; productRef = BC0000000000000000000011 /* BattleCore */; };
+		BO0000000000000000000001 /* BattleObservation in Frameworks */ = {isa = PBXBuildFile; productRef = BO0000000000000000000011 /* BattleObservation */; };
 		BC0000000000000000000002 /* BattleCore in Frameworks */ = {isa = PBXBuildFile; productRef = BC0000000000000000000012 /* BattleCore */; };
+		BO0000000000000000000002 /* BattleObservation in Frameworks */ = {isa = PBXBuildFile; productRef = BO0000000000000000000012 /* BattleObservation */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -73,6 +75,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BC0000000000000000000001 /* BattleCore in Frameworks */,
+				BO0000000000000000000001 /* BattleObservation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -81,6 +84,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BC0000000000000000000002 /* BattleCore in Frameworks */,
+				BO0000000000000000000002 /* BattleObservation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -137,6 +141,7 @@
 			name = PokeParty;
 			packageProductDependencies = (
 				BC0000000000000000000011 /* BattleCore */,
+				BO0000000000000000000011 /* BattleObservation */,
 			);
 			productName = PokeParty;
 			productReference = 8F94F9D12FF2AC3700E64E14 /* PokeParty.app */;
@@ -161,6 +166,7 @@
 			name = PokePartyTests;
 			packageProductDependencies = (
 				BC0000000000000000000012 /* BattleCore */,
+				BO0000000000000000000012 /* BattleObservation */,
 			);
 			productName = PokePartyTests;
 			productReference = 8F94F9DE2FF2AC3700E64E14 /* PokePartyTests.xctest */;
@@ -312,6 +318,14 @@
 		BC0000000000000000000012 /* BattleCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = BattleCore;
+		};
+		BO0000000000000000000011 /* BattleObservation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BattleObservation;
+		};
+		BO0000000000000000000012 /* BattleObservation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BattleObservation;
 		};
 /* End XCSwiftPackageProductDependency section */
 

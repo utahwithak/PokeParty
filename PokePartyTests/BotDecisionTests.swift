@@ -1,3 +1,4 @@
+import BattleObservation
 import BattleCore
 import Foundation
 import Testing

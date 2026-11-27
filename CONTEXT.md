@@ -73,8 +73,10 @@ Recently reworked. Notable structure:
   forwards the caller's cancellation to its worker. Workers cooperate at
   simulation boundaries; callers still check cancellation before publishing.
   Independent persistence tasks may intentionally outlive their caller.
-- Screen-observation values currently declared alongside readers must be
-  separated before moving the remaining observation trackers into another module.
+- `Sources/BattleObservation` owns the Codable snapshot and HUD values shared
+  by transport, recordings, readers, and trackers. It depends only on Foundation.
+  Text parsers and pixel readers stay in the app; the replay CLI uses the same
+  outcome type instead of a stub. Trackers can move in a later checkpoint.
 - Run `swift test` for core tests and the Xcode `PokePartyTests` target for app
   integration tests. Neither suite replaces the other.
 

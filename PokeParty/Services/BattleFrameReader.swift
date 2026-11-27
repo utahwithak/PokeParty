@@ -14,6 +14,7 @@
 //  gives the same results every run.
 //
 
+import BattleObservation
 import CoreImage
 import CoreVideo
 import Foundation

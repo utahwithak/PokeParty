@@ -13,6 +13,7 @@
 //  forced-switch prompt and their charged-move cut-in are the clean views.
 //
 
+import BattleObservation
 import CoreGraphics
 import CoreVideo
 import Foundation

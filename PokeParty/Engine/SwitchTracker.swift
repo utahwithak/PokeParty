@@ -17,6 +17,7 @@
 //  Fed with `BattleSnapshot`s; time is passed in, so replays are deterministic.
 //
 
+import BattleObservation
 import Foundation
 
 nonisolated struct SwitchTracker: Sendable {

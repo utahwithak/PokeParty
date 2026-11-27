@@ -16,6 +16,7 @@
 //  Foundation only; times are seconds on any steady clock.
 //
 
+import BattleObservation
 import Foundation
 
 nonisolated struct HPTracker: Sendable {

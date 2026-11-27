@@ -7,6 +7,7 @@
 //  one JSON file in Application Support.
 //
 
+import BattleObservation
 import Foundation
 import Observation
 

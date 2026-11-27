@@ -3,6 +3,7 @@
 //  PokePartyTests
 //
 
+import BattleObservation
 import Testing
 @testable import PokeParty
 

@@ -9,6 +9,7 @@
 //  with the ranked data. So: name first (digits dropped), then type icons.
 //
 
+import BattleObservation
 import BattleCore
 import Foundation
 

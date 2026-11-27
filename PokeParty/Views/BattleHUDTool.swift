@@ -6,6 +6,7 @@
 //  checked (edited in Team Builder); the detail hosts `OpponentCheckView`.
 //
 
+import BattleObservation
 import BattleCore
 import SwiftUI
 

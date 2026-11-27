@@ -6,6 +6,7 @@
 //  sampled from real battle screenshots.
 //
 
+import BattleObservation
 import CoreVideo
 import Foundation
 import Testing

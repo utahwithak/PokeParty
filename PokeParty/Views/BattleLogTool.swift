@@ -7,6 +7,7 @@
 //  detail column). The Battle HUD keeps only the set in progress.
 //
 
+import BattleObservation
 import BattleCore
 import SwiftUI
 

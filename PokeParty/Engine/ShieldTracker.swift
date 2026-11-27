@@ -17,6 +17,7 @@
 //  this says when to decide, where to tap, and checks it worked.
 //
 
+import BattleObservation
 import Foundation
 
 nonisolated struct ShieldTracker: Sendable {

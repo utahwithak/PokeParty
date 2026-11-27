@@ -11,6 +11,8 @@
 
 // ScreenCaptureKit isn't in the iOS simulator SDK, so the simulator gets the
 // inert stub at the bottom of this file.
+import BattleObservation
+
 #if os(iOS) && !targetEnvironment(simulator)
 
 import CoreImage

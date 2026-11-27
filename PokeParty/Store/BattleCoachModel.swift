@@ -9,6 +9,7 @@
 //  the inputs re-runs the coach, cancelling a run still in flight.
 //
 
+import BattleObservation
 import BattleCore
 import SwiftUI
 

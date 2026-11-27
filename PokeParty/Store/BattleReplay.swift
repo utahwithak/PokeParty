@@ -16,6 +16,7 @@
 
 #if os(macOS) && BETA_SCAN
 
+import BattleObservation
 import BattleCore
 import CoreGraphics
 import Foundation

@@ -1,3 +1,4 @@
+import BattleObservation
 import Foundation
 import ImageIO
 import CoreGraphics

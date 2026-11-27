@@ -4,4 +4,5 @@
 set -e
 CORE_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 swift build --package-path "$CORE_ROOT" -c release --product BattleCoreStatic >&2
+swift build --package-path "$CORE_ROOT" -c release --product BattleObservationStatic >&2
 swift build --package-path "$CORE_ROOT" -c release --show-bin-path

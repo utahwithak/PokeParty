@@ -5,6 +5,7 @@
 //  Live energy compared with the active Pokémon's charged-move costs.
 //
 
+import BattleObservation
 import BattleCore
 import SwiftUI
 

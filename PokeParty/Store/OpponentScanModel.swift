@@ -12,6 +12,7 @@
 
 #if os(iOS)
 
+import BattleObservation
 import BattleCore
 import CoreGraphics
 import Foundation

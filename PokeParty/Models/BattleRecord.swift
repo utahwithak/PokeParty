@@ -7,6 +7,7 @@
 //  they won. Battles are grouped into sets of five games (usually against different opponents).
 //
 
+import BattleObservation
 import Foundation
 
 /// One thing the HUD saw happen. Charged moves are never named on screen, so
@@ -94,10 +95,6 @@ nonisolated struct ScreenTextEntry: Codable, Hashable, Sendable {
     var text: String
     /// How far down the screen it was (0 top … 1 bottom), when known.
     var y: Double?
-}
-
-nonisolated enum BattleOutcome: String, Codable, Sendable {
-    case win, loss
 }
 
 /// Why the sim thinks a game went the way it did. Stored so the history can

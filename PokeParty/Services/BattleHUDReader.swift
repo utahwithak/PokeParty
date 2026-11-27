@@ -15,18 +15,11 @@
 //  No OCR; like `BattleHeaderReader` these sample BGRA pixels.
 //
 
+import BattleObservation
 import CoreVideo
 import Foundation
 
 // MARK: - HP bars
-
-nonisolated struct HPBar: Codable, Equatable, Sendable {
-    /// Where the bar's left end and vertical middle are (0,0 top-left … 1,1 bottom-right).
-    var x: Double
-    var y: Double
-    /// How much of the bar is filled (0…1).
-    var fill: Double
-}
 
 nonisolated enum HPBarReader {
     /// The bar's white outline: a run of near-white pixels at least this wide (fraction of the screen width).
@@ -216,15 +209,6 @@ nonisolated enum HPBarReader {
 
 // MARK: - Charged-move buttons
 
-nonisolated struct ChargedButton: Codable, Equatable, Sendable {
-    /// 0 for the left button, 1 for the right.
-    var slot: Int
-    /// How much of the circle is filled with energy (0…1), from the bottom.
-    var fill: Double
-    /// The move can be thrown: the swollen button's solid white ring, or its name lit white.
-    var ready: Bool
-}
-
 nonisolated enum ChargedButtonReader {
     /// Button centres and radii as fractions of the screen's width / height. A button
     /// swells when its move is ready (and gets the white ring), so the radii differ; a
@@ -341,18 +325,6 @@ nonisolated enum ChargedButtonReader {
 }
 
 // MARK: - Switch cards
-
-nonisolated struct SwitchCard: Codable, Equatable, Sendable {
-    /// 0 for the upper card, 1 for the lower.
-    var slot: Int
-    /// The benched Pokémon's HP (0…1), from the bar at the card's foot.
-    var hp: Double
-    /// Share (0…1) of the card's clear background lit by the switch-cooldown overlay. A card you
-    /// can switch to is dark and opaque (near 0); after a switch an overlay washes it out and
-    /// sweeps away like a clock hand. One frame is noisy (court lines draw over the cards), so
-    /// judge readiness over several frames.
-    var lit: Double
-}
 
 nonisolated enum SwitchCardReader {
     /// Measured on iPhone Mirroring frames, as fractions of the (cropped) screen. The two

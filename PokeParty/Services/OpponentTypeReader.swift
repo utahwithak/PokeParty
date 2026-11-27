@@ -13,19 +13,9 @@
 //  approximate.
 //
 
+import BattleObservation
 import CoreVideo
 import Foundation
-
-nonisolated struct IconColor: Equatable, Sendable, Codable {
-    var r: Double
-    var g: Double
-    var b: Double
-
-    func distance(to other: IconColor) -> Double {
-        let dr = r - other.r, dg = g - other.g, db = b - other.b
-        return (dr * dr + dg * dg + db * db).squareRoot()
-    }
-}
 
 nonisolated enum TypeColors {
     /// Icon fill colours. Dark, ice, ghost, fairy, water, poison and ground were sampled from a real

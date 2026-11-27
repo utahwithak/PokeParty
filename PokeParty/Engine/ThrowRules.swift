@@ -8,6 +8,7 @@
 //  play the same way.
 //
 
+import BattleObservation
 import BattleCore
 import Foundation
 
@@ -89,7 +90,7 @@ nonisolated enum ThrowRules {
     /// status moves untouched: their buffs or debuffs can justify a different choice.
     static func replacingDominatedMove(_ call: Call, me: BattlePokemon, them: BattlePokemon) -> Call {
         guard let name = call.move,
-              let selected = me.chargedMoves.first(where: { EnergyTracker.sameMove($0.name, name) }),
+              let selected = me.chargedMoves.first(where: { ObservationTextMatching.sameMove($0.name, name) }),
               selected.buffs?.contains(where: { $0 != 0 }) != true else { return call }
         let damage = DamageCalculator.damage(me, them, selected)
         let alternatives = me.chargedMoves.filter {
