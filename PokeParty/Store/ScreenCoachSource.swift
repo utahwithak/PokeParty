@@ -22,6 +22,7 @@
 
 #if os(macOS) && BETA_SCAN
 
+import BattleTracking
 import BattleObservation
 import BattleCore
 import Foundation

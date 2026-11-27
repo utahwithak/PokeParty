@@ -23,52 +23,52 @@ import BattleObservation
 import BattleCore
 import Foundation
 
-nonisolated struct EnergyTracker: Sendable {
+nonisolated public struct EnergyTracker: Sendable {
     /// One charged move on the buttons.
-    struct Move: Equatable, Sendable {
-        var slot: Int
+    public struct Move: Equatable, Sendable {
+        public var slot: Int
         /// The button's centre across the screen (`MoveLabel.buttonX`).
-        var x: Double
+        public var x: Double
         /// Its key in `costs` when it matched one ("PSYSHOCK"), else the letters read under the button.
-        var name: String
+        public var name: String
         /// Its energy cost, when the name matched one in `costs`.
-        var cost: Int?
+        public var cost: Int?
     }
 
     /// A button at least this full counts as full (fills are read in fiftieths, and a ready
     /// button's ring can make a full one read a little short).
-    static let fullFill = 0.95
+    public static let fullFill = 0.95
     /// Frames the median runs over.
-    static let window = 5
+    public static let window = 5
     /// The buttons slide in for this long after they appear; their first readings are junk.
-    static let settleTime: TimeInterval = 0.25
+    public static let settleTime: TimeInterval = 0.25
     /// The game's energy cap.
-    static let maxEnergy = Double(BattlePokemon.maxEnergy)
+    public static let maxEnergy = Double(BattlePokemon.maxEnergy)
 
     /// Charged-move costs by name (letters only, upper case: "PSYSHOCK"). Names are matched
     /// fuzzily, since OCR mangles a letter now and then ("PSYSHOEK").
-    var costs: [String: Int] = [:]
+    public var costs: [String: Int] = [:]
 
     /// The header's name for our Pokémon, for notes (it can lag a switch; the moves don't).
-    private(set) var myName: String?
+    public private(set) var myName: String?
     /// The moves on the buttons, by slot; empty while the buttons are hidden.
-    private(set) var moves: [Move] = []
+    public private(set) var moves: [Move] = []
     /// The energy estimate, when the buttons have been read for long enough and at least one
     /// cost is known. While the buttons are hidden it's the last estimate.
-    private(set) var energy: Double?
+    public private(set) var energy: Double?
     /// Each button's smoothed fill (0…1), by slot, while the buttons show.
-    private(set) var fill: [Int: Double] = [:]
+    public private(set) var fill: [Int: Double] = [:]
     /// Every button has been full in this showing, so the buttons only say energy is at least the dearest move's
     /// cost: past that it doesn't show (it's banked up to 100). `energy` then counts fast moves (`fastMoves`).
-    private(set) var energyIsLowerBound = false
+    public private(set) var energyIsLowerBound = false
     /// Our team's fast moves (energy per move, seconds per move), each known by its Pokémon's charged moves (names
     /// as on the buttons). With all the buttons full, energy goes on rising one fast move per cooldown — fast moves
     /// run nonstop while the buttons show — where the buttons alone would leave it stuck at the dearest cost (live
     /// 2026-11-24 Crustle held at a believed 50 while Fury Cutter took it to the cap).
-    var fastMoves: [(charged: [String], gain: Double, seconds: Double)] = []
+    public var fastMoves: [(charged: [String], gain: Double, seconds: Double)] = []
     /// When this showing of the buttons first gave an estimate (nil until it has, and while hidden).
-    private(set) var estimatedAt: TimeInterval?
-    private(set) var notes: [String] = []
+    public private(set) var estimatedAt: TimeInterval?
+    public private(set) var notes: [String] = []
 
     /// When the buttons last appeared; nil while they're hidden.
     private var shownAt: TimeInterval?
@@ -86,13 +86,13 @@ nonisolated struct EnergyTracker: Sendable {
     private var fullSince: (time: TimeInterval, energy: Double)?
     /// The moves of the last showing (kept while the buttons are hidden), to tell a new Pokémon
     /// when they come back.
-    private(set) var lastMoves: [Move] = []
+    public private(set) var lastMoves: [Move] = []
     /// Energy of each Pokémon that has been out (by its moves), for when it comes back.
     private var saved: [String: Double] = [:]
     /// A throw of ours has been spent since the buttons hid (one throw per hiding).
     private var spentWhileHidden = false
 
-    init(costs: [String: Int] = [:]) {
+    public init(costs: [String: Int] = [:]) {
         self.costs = costs
     }
 
@@ -101,7 +101,7 @@ nonisolated struct EnergyTracker: Sendable {
     /// Every Pokémon's energy as last known, each by its charged moves (names as in `costs`): the one
     /// out now and the ones benched since. Energy stays on a benched Pokémon, so this is what a switch
     /// would bring in.
-    var energies: [(moves: [String], energy: Double)] {
+    public var energies: [(moves: [String], energy: Double)] {
         var all = saved.map { (moves: $0.key.split(separator: "|").map(String.init), energy: $0.value) }
         let current = moves.isEmpty ? lastMoves : moves
         if let energy, !current.isEmpty {
@@ -116,25 +116,25 @@ nonisolated struct EnergyTracker: Sendable {
     /// (measured; taps in that gap only fast-move) — so this is the ring. The ring flickers once the
     /// button swells, but a ready move stays ready until something is thrown, which hides the buttons:
     /// one ringed frame holds for the rest of the showing.
-    func isReady(_ slot: Int) -> Bool {
+    public func isReady(_ slot: Int) -> Bool {
         moves.contains { $0.slot == slot } && ringed.contains(slot)
     }
 
     /// Whether the energy estimate agrees the move in `slot` is affordable: true when it covers the cost,
     /// or when there's no estimate (or cost) to go on. Guards against a misread ring latching a move "ready".
-    func energyAllows(_ slot: Int) -> Bool {
+    public func energyAllows(_ slot: Int) -> Bool {
         guard let move = moves.first(where: { $0.slot == slot }), let cost = move.cost, let energy else { return true }
         return energy >= Double(cost) - 0.5 || energyIsLowerBound
     }
 
     /// A throw of `slot` didn't go: its ready ring was a misread (or it wasn't ready yet). It has to be seen again.
-    mutating func forgetReady(_ slot: Int) {
+    public mutating func forgetReady(_ slot: Int) {
         ringed.remove(slot)
     }
 
     /// Whether there's enough energy for the move in `slot` (it's ready, or will be within about a
     /// second). From the energy estimate when the cost is known, else a full button.
-    func isCharged(_ slot: Int) -> Bool {
+    public func isCharged(_ slot: Int) -> Bool {
         guard let move = moves.first(where: { $0.slot == slot }) else { return false }
         if isReady(slot) { return true }
         if let cost = move.cost, let energy { return energy >= Double(cost) - 0.5 }
@@ -142,16 +142,16 @@ nonisolated struct EnergyTracker: Sendable {
     }
 
     /// The buttons are on screen (and have been for long enough to read).
-    func showing(at time: TimeInterval) -> Bool {
+    public func showing(at time: TimeInterval) -> Bool {
         shownAt.map { time - $0 >= Self.settleTime } ?? false
     }
 
     /// How long the buttons have been up in this showing (0 while hidden). A new Pokémon's buttons start afresh.
-    func shownFor(at time: TimeInterval) -> TimeInterval {
+    public func shownFor(at time: TimeInterval) -> TimeInterval {
         shownAt.map { max(0, time - $0) } ?? 0
     }
 
-    mutating func takeNotes() -> [String] {
+    public mutating func takeNotes() -> [String] {
         defer { notes = [] }
         return notes
     }
@@ -160,7 +160,7 @@ nonisolated struct EnergyTracker: Sendable {
 
     /// We threw the move in `slot` (the caller knows; the buttons only say they've gone): the
     /// energy drops by its cost, until the buttons are back to read it.
-    mutating func noteThrow(slot: Int) {
+    public mutating func noteThrow(slot: Int) {
         guard let move = (moves.isEmpty ? lastMoves : moves).first(where: { $0.slot == slot }),
               let cost = move.cost, let energy else { return }
         self.energy = max(0, energy - Double(cost))
@@ -172,7 +172,7 @@ nonisolated struct EnergyTracker: Sendable {
     /// was already noted since the buttons hid (the bot's own, `noteThrow(slot:)`). Without it a throw by hand
     /// left the old energy standing until the buttons had been back for a few frames (live 175757: 63 believed
     /// for 10 s after High Horsepower, the buttons showing about 7).
-    mutating func noteThrow(named name: String) {
+    public mutating func noteThrow(named name: String) {
         guard moves.isEmpty, !spentWhileHidden, let energy,
               let move = lastMoves.first(where: { Self.sameMove($0.name, name) }), let cost = move.cost else { return }
         self.energy = max(0, energy - Double(cost))
@@ -180,7 +180,7 @@ nonisolated struct EnergyTracker: Sendable {
         notes.append("used \(move.name), energy \(Self.format(self.energy))")
     }
 
-    mutating func apply(_ s: BattleSnapshot, at time: TimeInterval) {
+    public mutating func apply(_ s: BattleSnapshot, at time: TimeInterval) {
         // A new battle: everyone starts with none.
         if s.battleStarted == true {
             saved = [:]
@@ -314,19 +314,19 @@ nonisolated struct EnergyTracker: Sendable {
     }
 
     /// The upper-case letters of a move's name, the key into `costs`.
-    static func key(_ name: String) -> String {
+    public static func key(_ name: String) -> String {
         ObservationTextMatching.moveKey(name)
     }
 
     /// The move in `costs` whose name is closest to `name` (its key and cost), allowing about one
     /// wrong letter in four.
-    static func match(_ name: String, in costs: [String: Int]) -> (key: String, cost: Int)? {
+    public static func match(_ name: String, in costs: [String: Int]) -> (key: String, cost: Int)? {
         let key = key(name)
         guard key.count >= 3 else { return nil }
         if let exact = costs[key] { return (key, exact) }
         var best: (distance: Int, key: String, cost: Int)?
         for (candidate, cost) in costs where abs(candidate.count - key.count) <= max(key.count, candidate.count) / 4 {
-            let distance = FaintedMessage.editDistance(key, candidate)
+            let distance = ObservationTextMatching.editDistance(key, candidate)
             guard distance <= max(key.count, candidate.count) / 4 else { continue }
             if best == nil || distance < best!.distance { best = (distance, candidate, cost) }
         }
@@ -334,7 +334,7 @@ nonisolated struct EnergyTracker: Sendable {
     }
 
     /// Two readings of a move's name are the same move (names are keys already, or OCR'd ones).
-    static func sameMove(_ a: String, _ b: String) -> Bool {
+    public static func sameMove(_ a: String, _ b: String) -> Bool {
         ObservationTextMatching.sameMove(a, b)
     }
 

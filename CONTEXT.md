@@ -62,7 +62,8 @@ Recently reworked. Notable structure:
 
 ## Simulation boundaries
 
-- `Sources/BattleCore` is the shared local Swift package for domain models, IV
+- `Package.swift` defines one local package, `PokePartyCore`, with separate modules.
+  `Sources/BattleCore` owns domain models, IV
   math, 1v1/3v3 mechanics, shield search, and policy inference. Its resources
   belong to the package, not `Bundle.main`. The app imports `BattleCore`;
   `battle-bench` is a SwiftPM executable consuming the same module.
@@ -76,7 +77,10 @@ Recently reworked. Notable structure:
 - `Sources/BattleObservation` owns the Codable snapshot and HUD values shared
   by transport, recordings, readers, and trackers. It depends only on Foundation.
   Text parsers and pixel readers stay in the app; the replay CLI uses the same
-  outcome type instead of a stub. Trackers can move in a later checkpoint.
+  outcome type instead of a stub.
+- `Sources/BattleTracking` owns HP, energy, shields, and switch timers, depending
+  on `BattleObservation` and `BattleCore`. Screen tap coordinates stay in the app.
+  `SwitchTracker` stays in the app until its roster-matching dependencies are separated.
 - Run `swift test` for core tests and the Xcode `PokePartyTests` target for app
   integration tests. Neither suite replaces the other.
 

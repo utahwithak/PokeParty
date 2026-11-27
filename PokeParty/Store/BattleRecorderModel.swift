@@ -20,6 +20,7 @@
 
 #if os(macOS) && BETA_SCAN
 
+import BattleTracking
 import BattleCore
 import AppKit
 import CoreGraphics

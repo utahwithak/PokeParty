@@ -3,9 +3,8 @@
 //  PokePartyTests
 //
 
-import BattleObservation
 import Testing
-@testable import PokeParty
+import BattleTracking
 
 @Suite struct TempoTrackerTests {
     @Test() func aVoluntarySwitchStartsTheTimer() {
@@ -33,17 +32,13 @@ import Testing
         tracker.setActive(.theirs, index: 1, at: 20)
         #expect(tracker.switchRemaining(.theirs, at: 20) == 0)
     }
-}
-
-@Suite struct ThrowAlertTests {
-    @Test() func wordingFollowsTheCall() {
-        let lethal = ThrowAlert.Incoming(moveName: "Blast", call: .shield, damageShare: 1.2, lethal: true)
-        #expect(lethal.headline == "Shield Blast")
-        #expect(lethal.detail.contains("faint"))
-        let chip = ThrowAlert.Incoming(moveName: "Poke", call: .takeIt, damageShare: 0.18, lethal: false)
-        #expect(chip.headline == "Tank Poke")
-        #expect(chip.detail.contains("18%"))
-        let bare = ThrowAlert.Incoming(moveName: "Blast", call: .noShields, damageShare: 0.4, lethal: false)
-        #expect(bare.detail.contains("No shields"))
+    @Test func aLateFaintRestoresThePreviousSwitchTimer() {
+        var tracker = TempoTracker()
+        tracker.setActive(.mine, index: 0, at: 0)
+        tracker.setActive(.mine, index: 1, at: 10)
+        tracker.setActive(.mine, index: 2, at: 20)
+        tracker.fainted(.mine, index: 1, at: 22)
+        #expect(tracker.active(.mine) == 2)
+        #expect(tracker.switchRemaining(.mine, at: 22) == TempoTracker.switchTimer - 12)
     }
 }

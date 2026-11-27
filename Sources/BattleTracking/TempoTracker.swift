@@ -10,13 +10,13 @@
 
 import Foundation
 
-nonisolated struct TempoTracker: Equatable, Sendable {
+nonisolated public struct TempoTracker: Equatable, Sendable {
 
-    enum Side: Equatable, Sendable { case mine, theirs }
+    public enum Side: Equatable, Sendable { case mine, theirs }
 
     /// How long a side waits after switching before it can switch again, as the game
     /// shows it. (The sims keep their own, shorter constant; it's tuned separately.)
-    static let switchTimer: TimeInterval = 45
+    public static let switchTimer: TimeInterval = 45
 
     private struct SideState: Equatable {
         var active: Int?
@@ -34,7 +34,9 @@ nonisolated struct TempoTracker: Equatable, Sendable {
 
     /// How long after a change of Pokémon a faint read for the one it replaced
     /// still counts: the banner is easy to miss, or to read a moment late.
-    static let lateFaintWindow: TimeInterval = 10
+    public static let lateFaintWindow: TimeInterval = 10
+
+    public init() {}
 
     private var mine = SideState()
     private var theirs = SideState()
@@ -46,7 +48,7 @@ nonisolated struct TempoTracker: Equatable, Sendable {
 
     /// `index` is now the side's Pokémon on the field. A change of Pokémon starts
     /// the switch timer unless a faint (`fainted` clears the active one) forced it.
-    mutating func setActive(_ side: Side, index: Int, at time: TimeInterval) {
+    public mutating func setActive(_ side: Side, index: Int, at time: TimeInterval) {
         var state = self[side]
         guard state.active != index else { return }
         state.before = (state.active, state.lastSwitch, time)
@@ -58,7 +60,7 @@ nonisolated struct TempoTracker: Equatable, Sendable {
     /// The side's Pokémon `index` fainted. If it was out, the next one in isn't a switch.
     /// If the swap to its replacement was already counted (the faint was read late),
     /// that swap wasn't a choice: the timer it started is taken back.
-    mutating func fainted(_ side: Side, index: Int, at time: TimeInterval) {
+    public mutating func fainted(_ side: Side, index: Int, at time: TimeInterval) {
         var state = self[side]
         if state.active == index {
             state.active = nil
@@ -70,10 +72,10 @@ nonisolated struct TempoTracker: Equatable, Sendable {
     }
 
     /// Which Pokémon the tracker thinks is out for `side`.
-    func active(_ side: Side) -> Int? { self[side].active }
+    public func active(_ side: Side) -> Int? { self[side].active }
 
     /// Seconds until the side may switch again; 0 when it already can.
-    func switchRemaining(_ side: Side, at time: TimeInterval) -> TimeInterval {
+    public func switchRemaining(_ side: Side, at time: TimeInterval) -> TimeInterval {
         guard let last = self[side].lastSwitch else { return 0 }
         return max(0, Self.switchTimer - (time - last))
     }

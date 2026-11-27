@@ -6,6 +6,7 @@
 //  is written into the battle log (see `CoachNarrator`).
 //
 
+import BattleTracking
 import SwiftUI
 
 /// The shield call when they throw a charged move, and how long until each side

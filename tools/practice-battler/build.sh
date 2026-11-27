@@ -19,16 +19,16 @@ cd "$(dirname "$0")"
 S=../../PokeParty/Services
 mkdir -p bin
 CORE_BIN=$(../../scripts/build-core.sh)
-CORE_FLAGS=(-I "$CORE_BIN" -I "$CORE_BIN/Modules" -L "$CORE_BIN" -lBattleCoreStatic -lBattleObservationStatic)
+CORE_FLAGS=(-I "$CORE_BIN" -I "$CORE_BIN/Modules" -L "$CORE_BIN" -lBattleCoreStatic -lBattleObservationStatic -lBattleTrackingStatic)
 READERS=($S/BubbleReader.swift $S/BattleFrameReader.swift $S/BattleHeaderReader.swift $S/OpponentStripReader.swift $S/OpponentTypeReader.swift $S/ShieldReadingFilter.swift $S/PhoneLink.swift $S/ScreenCrop.swift $S/BattleHUDReader.swift $S/TouchRingReader.swift $S/OpponentSprite.swift)
 E=../../PokeParty/Engine M=../../PokeParty/Models
 # App observation and advice remain outside the packaged simulation core.
-OPPONENT=($E/OpponentTracker.swift $E/OpponentCatalog.swift $E/HPTracker.swift
+OPPONENT=($E/OpponentTracker.swift $E/OpponentCatalog.swift
           $M/RankingEntry.swift $S/OpponentNameMatcher.swift $E/FormPrintGallery.swift)
 ENGINE=($E/BattleAdvisor.swift $E/EndgameSolver.swift $E/ThrowRules.swift $E/ThrowObservation.swift
         $E/ThrowAlert.swift $E/BattleCoach.swift $E/BackLineGuess.swift $E/TeamFinder.swift
         $E/MetaGame.swift $M/Team.swift $M/League.swift)
-swiftc -O "${CORE_FLAGS[@]}" -D BETA_SCAN -o bin/replay replay/main.swift ../../PokeParty/Store/BattleReplay.swift $E/SwitchTracker.swift $E/TempoTracker.swift $E/ShieldTracker.swift $E/EnergyTracker.swift $E/ShadowBattler.swift "${OPPONENT[@]}" "${ENGINE[@]}" "${READERS[@]}"
+swiftc -O "${CORE_FLAGS[@]}" -D BETA_SCAN -o bin/replay replay/main.swift ../../PokeParty/Store/BattleReplay.swift $E/SwitchTracker.swift $E/ShadowBattler.swift "${OPPONENT[@]}" "${ENGINE[@]}" "${READERS[@]}"
 swiftc -O "${CORE_FLAGS[@]}" -o bin/hud hud/main.swift "${READERS[@]}"
 swiftc -O "${CORE_FLAGS[@]}" -o bin/view view/main.swift $S/ScreenCrop.swift
 swiftc -O "${CORE_FLAGS[@]}" -o bin/buttons buttons/main.swift "${READERS[@]}"
@@ -36,6 +36,6 @@ swiftc -O "${CORE_FLAGS[@]}" -o bin/taps taps/main.swift "${READERS[@]}"
 swiftc -O "${CORE_FLAGS[@]}" -o bin/bubbles bubbles/main.swift "${READERS[@]}"
 swiftc -O "${CORE_FLAGS[@]}" -o bin/getready getready/main.swift $S/GetReadyReader.swift "${READERS[@]}"
 swiftc -O "${CORE_FLAGS[@]}" -o bin/formprints formprints/main.swift $E/FormPrintGallery.swift "${READERS[@]}"
-swiftc -O "${CORE_FLAGS[@]}" -o bin/hp hp/main.swift ../../PokeParty/Engine/HPTracker.swift "${READERS[@]}"
+swiftc -O "${CORE_FLAGS[@]}" -o bin/hp hp/main.swift "${READERS[@]}"
 cp -R "$CORE_BIN/PokePartyCore_BattleCore.bundle" bin/
 echo "Built tools/practice-battler/bin/{replay,hud,view,buttons,taps,hp,bubbles,getready,formprints}"

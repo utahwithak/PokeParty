@@ -19,50 +19,50 @@
 import BattleObservation
 import Foundation
 
-nonisolated struct HPTracker: Sendable {
-    enum Side: Sendable { case mine, theirs }
+nonisolated public struct HPTracker: Sendable {
+    public enum Side: Sendable { case mine, theirs }
 
-    struct Drop: Equatable, Sendable {
+    public struct Drop: Equatable, Sendable {
         /// The first frame showing the lower level.
-        var t: TimeInterval
+        public var t: TimeInterval
         /// Share of the bar lost.
-        var amount: Double
+        public var amount: Double
     }
 
-    struct Bar: Sendable {
+    public struct Bar: Sendable {
         /// The current level (0…1), nil until read.
-        var level: Double?
-        var drops: [Drop] = []
+        public var level: Double?
+        public var drops: [Drop] = []
         /// When the bar was last seen, and the readings since the level last changed.
-        var lastSeen: TimeInterval = -100
+        public var lastSeen: TimeInterval = -100
         /// What the bar should read before it has been: a Pokémon just in is full, or at the HP it left with.
         /// Only tells our bar from theirs during the camera swing of a switch-in.
-        var expected: Double?
+        public var expected: Double?
         /// The level was worked out from a charged move's damage, not read (`estimate`): when, and the level
         /// before the hit.
-        var estimated: (at: TimeInterval, before: Double)?
+        public var estimated: (at: TimeInterval, before: Double)?
         fileprivate var recent: [(t: TimeInterval, fill: Double)] = []
     }
 
     /// Where each side's bar starts in the normal view (fractions of the screen width).
-    static let myBarX = 0.0...0.2
+    public static let myBarX = 0.0...0.2
     /// (From 0.40: during a charged move's camera swing our own bar was seen at x 0.35.)
-    static let theirBarX = 0.40...0.75
+    public static let theirBarX = 0.40...0.75
     /// Frames the level is the median of.
-    static let window = 3
+    public static let window = 3
     /// The smallest drop counted: about a pixel and a half of a 648-wide screen's bar.
-    static let minDrop = 0.006
+    public static let minDrop = 0.006
     /// A rise this big that holds is a new Pokémon (HP never goes up otherwise).
-    static let newPokemonRise = 0.05
+    public static let newPokemonRise = 0.05
     /// How long after an estimate the bar may still show the HP from before the hit (the damage drains in).
-    static let estimateSettle: TimeInterval = 4
+    public static let estimateSettle: TimeInterval = 4
 
-    private(set) var mine = Bar()
-    private(set) var theirs = Bar()
+    public private(set) var mine = Bar()
+    public private(set) var theirs = Bar()
 
-    init() {}
+    public init() {}
 
-    mutating func apply(_ bars: [HPBar], at t: TimeInterval) {
+    public mutating func apply(_ bars: [HPBar], at t: TimeInterval) {
         // A bar in their range that reads as our level and nowhere near theirs is ours, moved by the camera.
         // Right after their switch-in their bar is unread: their expected level stands in, with a looser match
         // to ours (live 175757: Melmetal's 12% bar, swung over while Kyogre came in, became Kyogre's HP).
@@ -80,7 +80,7 @@ nonisolated struct HPTracker: Sendable {
 
     /// A charged move's damage, worked out because the bars are hidden or too rarely read around it: the level
     /// stands until two agreeing frames read the bar again, either way. No drop is recorded.
-    mutating func estimate(_ side: Side, level: Double, at t: TimeInterval) {
+    public mutating func estimate(_ side: Side, level: Double, at t: TimeInterval) {
         func set(_ bar: inout Bar) {
             guard let before = bar.level else { return }
             bar.level = min(max(level, 0), 1)
@@ -91,7 +91,7 @@ nonisolated struct HPTracker: Sendable {
     }
 
     /// A new Pokémon on `side` (a switch the caller saw): its bar starts afresh, `expected` until read.
-    mutating func reset(_ side: Side, expected: Double? = nil) {
+    public mutating func reset(_ side: Side, expected: Double? = nil) {
         if side == .mine { mine = Bar(expected: expected) } else { theirs = Bar(expected: expected) }
     }
 

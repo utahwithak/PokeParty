@@ -14,6 +14,7 @@
 //  is what keeps menus and other apps from producing readings.
 //
 
+import BattleTracking
 import BattleObservation
 import CoreVideo
 import Foundation
@@ -449,5 +450,12 @@ nonisolated final class BattleTextReader {
             fainted: FaintedMessage.names(from: text),
             result: BattleResultText.parse(text),
             screenLines: lines)
+    }
+}
+
+nonisolated extension ShieldTracker {
+    /// Where to tap for `shield` (fractions of the screen).
+    static func tapTarget(shield: Bool) -> (x: Double, y: Double) {
+        shield ? ShieldPromptText.shieldButton : ShieldPromptText.notNowButton
     }
 }

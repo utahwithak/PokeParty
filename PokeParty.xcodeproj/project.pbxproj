@@ -9,8 +9,10 @@
 /* Begin PBXBuildFile section */
 		BC0000000000000000000001 /* BattleCore in Frameworks */ = {isa = PBXBuildFile; productRef = BC0000000000000000000011 /* BattleCore */; };
 		BO0000000000000000000001 /* BattleObservation in Frameworks */ = {isa = PBXBuildFile; productRef = BO0000000000000000000011 /* BattleObservation */; };
+		BT0000000000000000000001 /* BattleTracking in Frameworks */ = {isa = PBXBuildFile; productRef = BT0000000000000000000011 /* BattleTracking */; };
 		BC0000000000000000000002 /* BattleCore in Frameworks */ = {isa = PBXBuildFile; productRef = BC0000000000000000000012 /* BattleCore */; };
 		BO0000000000000000000002 /* BattleObservation in Frameworks */ = {isa = PBXBuildFile; productRef = BO0000000000000000000012 /* BattleObservation */; };
+		BT0000000000000000000002 /* BattleTracking in Frameworks */ = {isa = PBXBuildFile; productRef = BT0000000000000000000012 /* BattleTracking */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -76,6 +78,7 @@
 			files = (
 				BC0000000000000000000001 /* BattleCore in Frameworks */,
 				BO0000000000000000000001 /* BattleObservation in Frameworks */,
+				BT0000000000000000000001 /* BattleTracking in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -85,6 +88,7 @@
 			files = (
 				BC0000000000000000000002 /* BattleCore in Frameworks */,
 				BO0000000000000000000002 /* BattleObservation in Frameworks */,
+				BT0000000000000000000002 /* BattleTracking in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -142,6 +146,7 @@
 			packageProductDependencies = (
 				BC0000000000000000000011 /* BattleCore */,
 				BO0000000000000000000011 /* BattleObservation */,
+				BT0000000000000000000011 /* BattleTracking */,
 			);
 			productName = PokeParty;
 			productReference = 8F94F9D12FF2AC3700E64E14 /* PokeParty.app */;
@@ -167,6 +172,7 @@
 			packageProductDependencies = (
 				BC0000000000000000000012 /* BattleCore */,
 				BO0000000000000000000012 /* BattleObservation */,
+				BT0000000000000000000012 /* BattleTracking */,
 			);
 			productName = PokePartyTests;
 			productReference = 8F94F9DE2FF2AC3700E64E14 /* PokePartyTests.xctest */;
@@ -326,6 +332,14 @@
 		BO0000000000000000000012 /* BattleObservation */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = BattleObservation;
+		};
+		BT0000000000000000000011 /* BattleTracking */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BattleTracking;
+		};
+		BT0000000000000000000012 /* BattleTracking */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BattleTracking;
 		};
 /* End XCSwiftPackageProductDependency section */
 

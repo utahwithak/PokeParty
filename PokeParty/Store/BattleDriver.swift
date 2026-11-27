@@ -30,6 +30,7 @@
 
 #if os(macOS) && BETA_SCAN
 
+import BattleTracking
 import BattleObservation
 import AppKit
 import Foundation

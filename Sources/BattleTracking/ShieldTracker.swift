@@ -14,75 +14,70 @@
 //  shows for the opponent's shields), says it was ours.
 //
 //  Deciding is left to the caller (`ShieldPolicyNet` needs the battle state);
-//  this says when to decide, where to tap, and checks it worked.
+//  this says when to decide and checks it worked.
 //
 
 import BattleObservation
 import Foundation
 
-nonisolated struct ShieldTracker: Sendable {
+nonisolated public struct ShieldTracker: Sendable {
     /// One charged move the opponent threw at us.
-    struct Throw: Equatable, Sendable {
+    public struct Throw: Equatable, Sendable {
         /// The "Attack incoming!" banner, or the offer when the banner was missed.
-        var start: TimeInterval
+        public var start: TimeInterval
         /// When the offer (or "no shields") showed.
-        var offerAt: TimeInterval?
-        var noneLeft = false
+        public var offerAt: TimeInterval?
+        public var noneLeft = false
         /// Our shields when it started.
-        var shieldsBefore: Int?
+        public var shieldsBefore: Int?
         /// A tap on the shield icon / "NOT NOW" (ours or a recorded click).
-        var shieldTapAt: TimeInterval?
-        var notNowAt: TimeInterval?
+        public var shieldTapAt: TimeInterval?
+        public var notNowAt: TimeInterval?
         /// When our shield count dropped for it (nil: it wasn't shielded).
-        var shieldedAt: TimeInterval?
+        public var shieldedAt: TimeInterval?
         /// The prompt has gone and the count had its chance to drop.
-        var settled = false
+        public var settled = false
 
-        var shielded: Bool { shieldedAt != nil }
+        public var shielded: Bool { shieldedAt != nil }
     }
 
     /// Once the header is back after the prompt, how long a shield-count drop still counts for it. The
     /// header is hidden through the opponent's minigame and the move's animation (up to ~5 s), and
     /// "BLOCKED!" and the count drop only come after that: 1.5–9 s after the tap.
-    static let settleTime: TimeInterval = 3
+    public static let settleTime: TimeInterval = 3
     /// Settle anyway when the header hasn't come back for this long after the prompt.
-    static let headerTimeout: TimeInterval = 15
+    public static let headerTimeout: TimeInterval = 15
     /// An offer with no prompt read for this long is over, even if the "gone" pass was missed.
-    static let staleAfter: TimeInterval = 12
+    public static let staleAfter: TimeInterval = 12
     /// The offer follows the banner by ~1.3 s; one this soon after a banner with no offer yet is the same throw.
-    static let bannerToOffer: TimeInterval = 4
+    public static let bannerToOffer: TimeInterval = 4
 
-    private(set) var prompt: ShieldPrompt?
-    private(set) var myShields: Int?
-    private(set) var opponentShields: Int?
+    public private(set) var prompt: ShieldPrompt?
+    public private(set) var myShields: Int?
+    public private(set) var opponentShields: Int?
     /// This battle's throws at us, oldest first.
-    private(set) var throwsAtUs: [Throw] = []
+    public private(set) var throwsAtUs: [Throw] = []
     /// Shield-count drops that no prompt explains (a missed prompt, or a misread count).
-    private(set) var unexplainedDrops: [TimeInterval] = []
+    public private(set) var unexplainedDrops: [TimeInterval] = []
     /// When the opponent's count dropped (they shielded one of ours).
-    private(set) var opponentShieldsUsed: [TimeInterval] = []
-    private(set) var notes: [String] = []
+    public private(set) var opponentShieldsUsed: [TimeInterval] = []
+    public private(set) var notes: [String] = []
 
     private var promptGoneAt: TimeInterval?
     /// The first header reading after the prompt went.
     private var headerBackAt: TimeInterval?
 
-    init() {}
+    public init() {}
 
     // MARK: - Reading
 
     /// The offer is up and nothing has been tapped for it yet: decide now.
-    var awaitingDecision: Bool {
+    public var awaitingDecision: Bool {
         guard prompt == .offer, let last = throwsAtUs.last else { return false }
         return last.shieldTapAt == nil && last.notNowAt == nil
     }
 
-    /// Where to tap for `shield` (fractions of the screen).
-    static func tapTarget(shield: Bool) -> (x: Double, y: Double) {
-        shield ? ShieldPromptText.shieldButton : ShieldPromptText.notNowButton
-    }
-
-    mutating func takeNotes() -> [String] {
+    public mutating func takeNotes() -> [String] {
         defer { notes = [] }
         return notes
     }
@@ -90,22 +85,22 @@ nonisolated struct ShieldTracker: Sendable {
     // MARK: - Input
 
     /// Only while the offer is up: taps during the banner are fast moves landing where the icon will be.
-    mutating func noteShieldTap(at t: TimeInterval) {
+    public mutating func noteShieldTap(at t: TimeInterval) {
         guard prompt == .offer, let index = throwsAtUs.indices.last, throwsAtUs[index].shieldTapAt == nil else { return }
         throwsAtUs[index].shieldTapAt = t
     }
 
-    mutating func noteNotNow(at t: TimeInterval) {
+    public mutating func noteNotNow(at t: TimeInterval) {
         guard prompt == .offer, let index = throwsAtUs.indices.last, throwsAtUs[index].notNowAt == nil else { return }
         throwsAtUs[index].notNowAt = t
     }
 
     /// Clears the battle; call when a new one starts.
-    mutating func reset() {
+    public mutating func reset() {
         self = ShieldTracker()
     }
 
-    mutating func apply(_ s: BattleSnapshot, at t: TimeInterval) {
+    public mutating func apply(_ s: BattleSnapshot, at t: TimeInterval) {
         if s.battleStarted == true { reset() }
         if let shown = s.shieldPrompt { show(shown, at: t) }
         if s.shieldPromptShowing == false, prompt != nil { promptGone(at: t) }
