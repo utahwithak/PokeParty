@@ -1,0 +1,11 @@
+name: Concurrency boundaries
+on: workflow_dispatch
+jobs:
+  shared-libraries:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check compiler-enforced boundaries
+        run: zsh scripts/check-concurrency.sh
+      - name: Run package tests and compile the Swift 6 benchmark
+        run: swift test

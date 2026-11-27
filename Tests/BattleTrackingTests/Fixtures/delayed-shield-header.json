@@ -1,0 +1,1535 @@
+{
+  "id": "delayed-shield-header",
+  "purpose": "A shield count returning after the minigame belongs to the one incoming throw.",
+  "sourceSession": "2026-11-26T115440-HUD",
+  "sourceReadingsSHA256": "f2a3b37b9391f261af3c0187f379cd34d8edc23295c193d64b7124da14cba802",
+  "range": [
+    60,
+    76
+  ],
+  "projection": [
+    "myShields",
+    "opponentShields",
+    "battleStarted",
+    "shieldPrompt",
+    "shieldPromptShowing"
+  ],
+  "costs": {},
+  "events": [
+    {
+      "i": 539,
+      "t": 60.01,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 150,
+            "r": 246
+          },
+          {
+            "b": 189,
+            "g": 126,
+            "r": 126
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 540,
+      "t": 60.114,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 148,
+            "g": 150,
+            "r": 245
+          },
+          {
+            "b": 189,
+            "g": 126,
+            "r": 126
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 541,
+      "t": 60.229,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 148,
+            "g": 149,
+            "r": 246
+          },
+          {
+            "b": 190,
+            "g": 126,
+            "r": 126
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 542,
+      "t": 60.349,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 147,
+            "g": 148,
+            "r": 242
+          },
+          {
+            "b": 187,
+            "g": 124,
+            "r": 126
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 543,
+      "t": 60.523,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 147,
+            "g": 148,
+            "r": 247
+          },
+          {
+            "b": 198,
+            "g": 126,
+            "r": 120
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 544,
+      "t": 60.645,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 154,
+            "g": 148,
+            "r": 245
+          },
+          {
+            "b": 188,
+            "g": 124,
+            "r": 123
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 545,
+      "t": 60.771,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 154,
+            "g": 148,
+            "r": 247
+          },
+          {
+            "b": 188,
+            "g": 124,
+            "r": 123
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 546,
+      "t": 60.898,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 154,
+            "g": 146,
+            "r": 248
+          },
+          {
+            "b": 188,
+            "g": 123,
+            "r": 126
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 547,
+      "t": 61.009,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 148,
+            "r": 249
+          },
+          {
+            "b": 189,
+            "g": 124,
+            "r": 125
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 548,
+      "t": 61.108,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 148,
+            "r": 248
+          },
+          {
+            "b": 189,
+            "g": 124,
+            "r": 125
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 549,
+      "t": 61.209,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 147,
+            "r": 249
+          },
+          {
+            "b": 182,
+            "g": 124,
+            "r": 126
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 550,
+      "t": 61.339,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 151,
+            "r": 249
+          },
+          {
+            "b": 201,
+            "g": 126,
+            "r": 122
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 551,
+      "t": 61.446,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 147,
+            "g": 147,
+            "r": 248
+          },
+          {
+            "b": 187,
+            "g": 123,
+            "r": 124
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 552,
+      "t": 61.563,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 148,
+            "r": 248
+          },
+          {
+            "b": 187,
+            "g": 123,
+            "r": 120
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 553,
+      "t": 61.677,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 148,
+            "r": 249
+          },
+          {
+            "b": 187,
+            "g": 122,
+            "r": 120
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 554,
+      "t": 61.785,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 148,
+            "r": 248
+          },
+          {
+            "b": 187,
+            "g": 122,
+            "r": 118
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 555,
+      "t": 61.885,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 148,
+            "r": 249
+          },
+          {
+            "b": 187,
+            "g": 122,
+            "r": 119
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 556,
+      "t": 61.992,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 148,
+            "r": 247
+          },
+          {
+            "b": 186,
+            "g": 121,
+            "r": 118
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 557,
+      "t": 62.152,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 148,
+            "r": 247
+          },
+          {
+            "b": 185,
+            "g": 120,
+            "r": 118
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 558,
+      "t": 62.261,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 147,
+            "r": 245
+          },
+          {
+            "b": 195,
+            "g": 125,
+            "r": 122
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 559,
+      "t": 62.365,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 148,
+            "g": 145,
+            "r": 247
+          },
+          {
+            "b": 201,
+            "g": 126,
+            "r": 122
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 560,
+      "t": 62.476,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 147,
+            "g": 146,
+            "r": 247
+          },
+          {
+            "b": 198,
+            "g": 124,
+            "r": 119
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 561,
+      "t": 62.589,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 148,
+            "g": 150,
+            "r": 249
+          },
+          {
+            "b": 189,
+            "g": 123,
+            "r": 122
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 562,
+      "t": 62.695,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 148,
+            "g": 150,
+            "r": 249
+          },
+          {
+            "b": 189,
+            "g": 123,
+            "r": 122
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 563,
+      "t": 62.805,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 152,
+            "g": 151,
+            "r": 247
+          },
+          {
+            "b": 189,
+            "g": 123,
+            "r": 123
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 564,
+      "t": 62.908,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 152,
+            "g": 151,
+            "r": 247
+          },
+          {
+            "b": 189,
+            "g": 123,
+            "r": 122
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 565,
+      "t": 63.009,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 151,
+            "r": 247
+          },
+          {
+            "b": 189,
+            "g": 123,
+            "r": 122
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 566,
+      "t": 63.109,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 151,
+            "r": 247
+          },
+          {
+            "b": 189,
+            "g": 123,
+            "r": 122
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 573,
+      "t": 63.997,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "shieldPrompt": "incoming",
+        "shieldPromptShowing": true
+      }
+    },
+    {
+      "i": 579,
+      "t": 64.747,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "shieldPrompt": "offer",
+        "shieldPromptShowing": true
+      }
+    },
+    {
+      "i": 613,
+      "t": 68.253,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "shieldPromptShowing": false
+      }
+    },
+    {
+      "i": 631,
+      "t": 70.196,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 153,
+            "g": 152,
+            "r": 247
+          },
+          {
+            "b": 189,
+            "g": 124,
+            "r": 127
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 632,
+      "t": 70.297,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 151,
+            "g": 150,
+            "r": 244
+          },
+          {
+            "b": 190,
+            "g": 124,
+            "r": 123
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 633,
+      "t": 70.407,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 151,
+            "g": 148,
+            "r": 247
+          },
+          {
+            "b": 194,
+            "g": 125,
+            "r": 126
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 634,
+      "t": 70.578,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 152,
+            "g": 149,
+            "r": 248
+          },
+          {
+            "b": 194,
+            "g": 125,
+            "r": 125
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 635,
+      "t": 70.687,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 145,
+            "g": 148,
+            "r": 247
+          },
+          {
+            "b": 195,
+            "g": 125,
+            "r": 125
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 636,
+      "t": 70.811,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 148,
+            "g": 147,
+            "r": 247
+          },
+          {
+            "b": 190,
+            "g": 126,
+            "r": 124
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 637,
+      "t": 70.912,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 148,
+            "g": 149,
+            "r": 247
+          },
+          {
+            "b": 190,
+            "g": 127,
+            "r": 122
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 638,
+      "t": 71.106,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 148,
+            "g": 146,
+            "r": 248
+          },
+          {
+            "b": 188,
+            "g": 128,
+            "r": 121
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 639,
+      "t": 71.219,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 144,
+            "g": 149,
+            "r": 248
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 640,
+      "t": 71.324,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 149,
+            "r": 242
+          },
+          {
+            "b": 189,
+            "g": 126,
+            "r": 125
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 641,
+      "t": 71.468,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 146,
+            "g": 146,
+            "r": 244
+          },
+          {
+            "b": 195,
+            "g": 127,
+            "r": 125
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 642,
+      "t": 71.563,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 147,
+            "g": 146,
+            "r": 243
+          },
+          {
+            "b": 195,
+            "g": 127,
+            "r": 125
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 643,
+      "t": 71.664,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 147,
+            "g": 147,
+            "r": 243
+          },
+          {
+            "b": 194,
+            "g": 126,
+            "r": 126
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 644,
+      "t": 71.79,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 148,
+            "g": 152,
+            "r": 245
+          },
+          {
+            "b": 194,
+            "g": 125,
+            "r": 127
+          }
+        ],
+        "myShields": 2,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 645,
+      "t": 71.96,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 152,
+            "g": 150,
+            "r": 245
+          },
+          {
+            "b": 195,
+            "g": 125,
+            "r": 127
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 646,
+      "t": 72.078,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 149,
+            "r": 246
+          },
+          {
+            "b": 193,
+            "g": 125,
+            "r": 123
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 654,
+      "t": 72.963,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 153,
+            "g": 154,
+            "r": 242
+          },
+          {
+            "b": 191,
+            "g": 123,
+            "r": 127
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 655,
+      "t": 73.071,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 148,
+            "g": 148,
+            "r": 247
+          },
+          {
+            "b": 193,
+            "g": 124,
+            "r": 122
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 656,
+      "t": 73.205,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 146,
+            "g": 146,
+            "r": 245
+          },
+          {
+            "b": 188,
+            "g": 122,
+            "r": 123
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 657,
+      "t": 73.342,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 146,
+            "g": 146,
+            "r": 247
+          },
+          {
+            "b": 190,
+            "g": 122,
+            "r": 122
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 658,
+      "t": 73.475,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 145,
+            "g": 146,
+            "r": 247
+          },
+          {
+            "b": 190,
+            "g": 122,
+            "r": 122
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 659,
+      "t": 73.576,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 147,
+            "g": 146,
+            "r": 245
+          },
+          {
+            "b": 188,
+            "g": 123,
+            "r": 122
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 660,
+      "t": 73.685,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 144,
+            "g": 146,
+            "r": 247
+          },
+          {
+            "b": 189,
+            "g": 124,
+            "r": 123
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 661,
+      "t": 73.785,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 144,
+            "g": 146,
+            "r": 247
+          },
+          {
+            "b": 190,
+            "g": 124,
+            "r": 123
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 662,
+      "t": 73.884,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 145,
+            "g": 146,
+            "r": 244
+          },
+          {
+            "b": 189,
+            "g": 123,
+            "r": 124
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 663,
+      "t": 73.985,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 144,
+            "g": 146,
+            "r": 244
+          },
+          {
+            "b": 191,
+            "g": 124,
+            "r": 121
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 664,
+      "t": 74.093,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 147,
+            "g": 146,
+            "r": 247
+          },
+          {
+            "b": 192,
+            "g": 123,
+            "r": 121
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 665,
+      "t": 74.221,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 145,
+            "g": 146,
+            "r": 247
+          },
+          {
+            "b": 191,
+            "g": 123,
+            "r": 121
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 666,
+      "t": 74.323,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 144,
+            "r": 245
+          },
+          {
+            "b": 186,
+            "g": 119,
+            "r": 122
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 667,
+      "t": 74.42,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 151,
+            "g": 150,
+            "r": 248
+          },
+          {
+            "b": 198,
+            "g": 126,
+            "r": 120
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 668,
+      "t": 74.534,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 148,
+            "r": 246
+          },
+          {
+            "b": 190,
+            "g": 125,
+            "r": 128
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 669,
+      "t": 74.646,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 148,
+            "r": 246
+          },
+          {
+            "b": 190,
+            "g": 126,
+            "r": 126
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 670,
+      "t": 74.781,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 148,
+            "r": 246
+          },
+          {
+            "b": 190,
+            "g": 126,
+            "r": 126
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 671,
+      "t": 74.876,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 148,
+            "r": 245
+          },
+          {
+            "b": 190,
+            "g": 126,
+            "r": 125
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 672,
+      "t": 74.988,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 151,
+            "g": 148,
+            "r": 245
+          },
+          {
+            "b": 190,
+            "g": 126,
+            "r": 125
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 673,
+      "t": 75.114,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 152,
+            "g": 146,
+            "r": 247
+          },
+          {
+            "b": 186,
+            "g": 126,
+            "r": 128
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 674,
+      "t": 75.225,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 152,
+            "g": 148,
+            "r": 248
+          },
+          {
+            "b": 191,
+            "g": 125,
+            "r": 123
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 675,
+      "t": 75.374,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 145,
+            "r": 248
+          },
+          {
+            "b": 187,
+            "g": 121,
+            "r": 122
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 676,
+      "t": 75.485,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 153,
+            "g": 152,
+            "r": 246
+          },
+          {
+            "b": 190,
+            "g": 125,
+            "r": 124
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 677,
+      "t": 75.595,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 154,
+            "g": 148,
+            "r": 245
+          },
+          {
+            "b": 193,
+            "g": 128,
+            "r": 124
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 678,
+      "t": 75.695,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 146,
+            "g": 145,
+            "r": 244
+          },
+          {
+            "b": 192,
+            "g": 124,
+            "r": 125
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 679,
+      "t": 75.796,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 146,
+            "r": 246
+          },
+          {
+            "b": 190,
+            "g": 127,
+            "r": 125
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    },
+    {
+      "i": 681,
+      "t": 75.998,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 146,
+            "r": 246
+          },
+          {
+            "b": 191,
+            "g": 126,
+            "r": 124
+          }
+        ],
+        "myShields": 1,
+        "opponentShields": 2
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+[
+  {
+    "id": "party-and-forced-switch",
+    "purpose": "Party names with nickname digits remain in party order as Lunala faints and Melmetal enters.",
+    "session": "2026-11-26T175757-HUD",
+    "range": [0, 100],
+    "fields": ["partyScreen", "myName", "myAlive", "opponentAlive", "battleStarted", "result", "switchCards", "switchPrompt", "switchPromptShowing"]
+  },
+  {
+    "id": "delayed-shield-header",
+    "purpose": "A shield count returning after the minigame belongs to the one incoming throw.",
+    "session": "2026-11-26T115440-HUD",
+    "range": [60, 76],
+    "fields": ["myShields", "opponentShields", "battleStarted", "shieldPrompt", "shieldPromptShowing"]
+  },
+  {
+    "id": "partial-energy-labels",
+    "purpose": "OCR temporarily misses one button name; the same Pokemon retains its energy estimate.",
+    "session": "2026-11-26T175757-HUD",
+    "range": [21.589, 27.5],
+    "fields": ["myName", "chargedMoves", "chargedButtons"],
+    "costs": {"HIGHHORSEPOWER": 55, "ICEPUNCH": 40}
+  },
+  {
+    "id": "recorded-energy-spend",
+    "purpose": "A confirmed own-move banner spends High Horsepower's cost while buttons are hidden.",
+    "session": "2026-11-26T175757-HUD",
+    "range": [172, 185.9],
+    "fields": ["myName", "chargedMoves", "chargedButtons", "screenText"],
+    "costs": {"HIGHHORSEPOWER": 55, "ICEPUNCH": 40},
+    "throwBanners": [{"evidence": "Ursaluna used High Horsepower", "move": "High Horsepower"}]
+  }
+]

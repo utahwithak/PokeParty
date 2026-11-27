@@ -69,3 +69,7 @@ rl/data_*/
 
 # Resource bundles copied beside standalone tools
 rl/PokePartyCore_BattleCore.bundle/
+
+# Battle capture screenshots (local only, never commit)
+PokePartyTests/Fixtures/BattleCapture/*.jpg
+PokePartyTests/Fixtures/BattleCapture/provenance.json

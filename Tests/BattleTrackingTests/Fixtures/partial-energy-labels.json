@@ -1,0 +1,1215 @@
+{
+  "id": "partial-energy-labels",
+  "purpose": "OCR temporarily misses one button name; the same Pokemon retains its energy estimate.",
+  "sourceSession": "2026-11-26T175757-HUD",
+  "sourceReadingsSHA256": "10464bd1c5e88c3c4e853a25b94f4e9aa8336c7fc770893d95d2ecd264923aa1",
+  "range": [
+    21.589,
+    27.5
+  ],
+  "projection": [
+    "myName",
+    "chargedMoves",
+    "chargedButtons"
+  ],
+  "costs": {
+    "HIGHHORSEPOWER": 55,
+    "ICEPUNCH": 40
+  },
+  "events": [
+    {
+      "i": 203,
+      "t": 21.589,
+      "snapshot": {
+        "chargedMoves": [
+          {
+            "name": "HIGH HORSEPOWER",
+            "x": 0.30985915508267
+          },
+          {
+            "name": "ICE PUNCH",
+            "x": 0.6883802815044093
+          }
+        ],
+        "fainted": [],
+        "myIcons": []
+      }
+    },
+    {
+      "i": 203,
+      "t": 21.589,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.06,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.06,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 204,
+      "t": 21.691,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.06,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.06,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 206,
+      "t": 22.053,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.06,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.06,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 207,
+      "t": 22.149,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.06,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.04,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 208,
+      "t": 22.263,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.04,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.04,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 209,
+      "t": 22.374,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.06,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.04,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 210,
+      "t": 22.476,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.06,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.08,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 211,
+      "t": 22.578,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.12,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.14,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 212,
+      "t": 22.685,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.14,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.18,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 213,
+      "t": 22.787,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.14,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.18,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 214,
+      "t": 22.889,
+      "snapshot": {
+        "chargedMoves": [
+          {
+            "name": "HIGH HORSEPOWER",
+            "x": 0.304577464617249
+          }
+        ],
+        "fainted": [],
+        "myIcons": []
+      }
+    },
+    {
+      "i": 214,
+      "t": 22.889,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.14,
+            "ready": false,
+            "slot": 0
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 215,
+      "t": 22.991,
+      "snapshot": {
+        "chargedMoves": [
+          {
+            "name": "HIGH HORSEPOWER",
+            "x": 0.3098591547535211
+          },
+          {
+            "name": "ICE PUNCH",
+            "x": 0.6883802815093877
+          }
+        ],
+        "fainted": [],
+        "myIcons": []
+      }
+    },
+    {
+      "i": 215,
+      "t": 22.991,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.16,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.2,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 216,
+      "t": 23.092,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.2,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.26,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 217,
+      "t": 23.192,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.22,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.28,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 218,
+      "t": 23.388,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.22,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.28,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 219,
+      "t": 23.495,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.28,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.38,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 220,
+      "t": 23.601,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.3,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.38,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 221,
+      "t": 23.704,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.3,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.38,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 222,
+      "t": 23.803,
+      "snapshot": {
+        "chargedMoves": [
+          {
+            "name": "HIGH HORSEPOWER",
+            "x": 0.30457746460302915
+          }
+        ],
+        "fainted": [],
+        "myIcons": []
+      }
+    },
+    {
+      "i": 222,
+      "t": 23.803,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.3,
+            "ready": false,
+            "slot": 0
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 223,
+      "t": 23.92,
+      "snapshot": {
+        "chargedMoves": [
+          {
+            "name": "HIGH HORSEPOWER",
+            "x": 0.3063380279831768
+          },
+          {
+            "name": "ICE PUNCH",
+            "x": 0.6883802815226727
+          }
+        ],
+        "fainted": [],
+        "myIcons": []
+      }
+    },
+    {
+      "i": 223,
+      "t": 23.92,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.32,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.42,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 224,
+      "t": 24.055,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.94,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.48,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 225,
+      "t": 24.179,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.36,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.48,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 227,
+      "t": 24.472,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.36,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.48,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 228,
+      "t": 24.59,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.44,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.58,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 229,
+      "t": 24.692,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.46,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.58,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 230,
+      "t": 24.793,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.44,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.6,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 231,
+      "t": 24.895,
+      "snapshot": {
+        "chargedMoves": [
+          {
+            "name": "HIGH HORSEPOWER",
+            "x": 0.3045774646149332
+          }
+        ],
+        "fainted": [],
+        "myIcons": []
+      }
+    },
+    {
+      "i": 231,
+      "t": 24.895,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.46,
+            "ready": false,
+            "slot": 0
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 232,
+      "t": 25,
+      "snapshot": {
+        "chargedMoves": [
+          {
+            "name": "HIGH HORSEPOWER",
+            "x": 0.3045774646149332
+          },
+          {
+            "name": "ICE PUNCH",
+            "x": 0.6883802815226727
+          }
+        ],
+        "fainted": [],
+        "myIcons": []
+      }
+    },
+    {
+      "i": 232,
+      "t": 25,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.46,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.6,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 233,
+      "t": 25.103,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.5,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.66,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 234,
+      "t": 25.296,
+      "snapshot": {
+        "chargedMoves": [
+          {
+            "name": "HIGH HORSEPOWER",
+            "x": 0.304577464617249
+          }
+        ],
+        "fainted": [],
+        "myIcons": []
+      }
+    },
+    {
+      "i": 234,
+      "t": 25.296,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.52,
+            "ready": false,
+            "slot": 0
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 235,
+      "t": 25.408,
+      "snapshot": {
+        "chargedMoves": [
+          {
+            "name": "HIGH HORSEPOWER",
+            "x": 0.30457746464115576
+          },
+          {
+            "name": "ICE PUNCH",
+            "x": 0.6883802814985502
+          }
+        ],
+        "fainted": [],
+        "myIcons": []
+      }
+    },
+    {
+      "i": 235,
+      "t": 25.408,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.54,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.74,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 236,
+      "t": 25.509,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.6,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.8,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 237,
+      "t": 25.612,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.6,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.8,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 238,
+      "t": 25.715,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.6,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.8,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 239,
+      "t": 25.815,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.6,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.8,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 240,
+      "t": 25.92,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.6,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.8,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 241,
+      "t": 26.022,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.64,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.86,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 242,
+      "t": 26.119,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.68,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.92,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 243,
+      "t": 26.244,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 1,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.92,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 244,
+      "t": 26.36,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.68,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.92,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 245,
+      "t": 26.462,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.68,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.88,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 246,
+      "t": 26.567,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.7,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0.92,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 247,
+      "t": 26.669,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.76,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 1,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 248,
+      "t": 26.77,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 1,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 1,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 249,
+      "t": 26.878,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.76,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 1,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 250,
+      "t": 26.974,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.8,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 1,
+            "ready": true,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 251,
+      "t": 27.08,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.82,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 1,
+            "ready": true,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 252,
+      "t": 27.195,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0.82,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 1,
+            "ready": true,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 253,
+      "t": 27.315,
+      "snapshot": {
+        "chargedMoves": [
+          {
+            "name": "HIGH HORSEROWER",
+            "x": 0.30457746461023083
+          },
+          {
+            "name": "ICE PUNCH",
+            "x": 0.6883802815005355
+          }
+        ],
+        "fainted": [],
+        "myIcons": []
+      }
+    },
+    {
+      "i": 253,
+      "t": 27.315,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 1,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    },
+    {
+      "i": 254,
+      "t": 27.457,
+      "snapshot": {
+        "chargedButtons": [
+          {
+            "fill": 0,
+            "ready": false,
+            "slot": 0
+          },
+          {
+            "fill": 0,
+            "ready": false,
+            "slot": 1
+          }
+        ],
+        "fainted": [],
+        "myIcons": [],
+        "myName": "Ursaluna"
+      }
+    }
+  ]
+}

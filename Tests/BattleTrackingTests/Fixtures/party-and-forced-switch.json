@@ -1,0 +1,8751 @@
+{
+  "id": "party-and-forced-switch",
+  "purpose": "Party names with nickname digits remain in party order as Lunala faints and Melmetal enters.",
+  "sourceSession": "2026-11-26T175757-HUD",
+  "sourceReadingsSHA256": "10464bd1c5e88c3c4e853a25b94f4e9aa8336c7fc770893d95d2ecd264923aa1",
+  "range": [
+    0,
+    100
+  ],
+  "projection": [
+    "partyScreen",
+    "myName",
+    "myAlive",
+    "opponentAlive",
+    "battleStarted",
+    "result",
+    "switchCards",
+    "switchPrompt",
+    "switchPromptShowing"
+  ],
+  "costs": {},
+  "events": [
+    {
+      "i": 1,
+      "t": 0.696,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 1,
+        "myIcons": [],
+        "opponentAlive": 0,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 5,
+      "t": 1.099,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 1,
+        "myIcons": [],
+        "opponentAlive": 0,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 23,
+      "t": 2.942,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "partyScreen": {
+          "members": [
+            {
+              "cp": 4213,
+              "name": "Ursaluna2",
+              "x": 0.23415492940124438
+            },
+            {
+              "cp": 4250,
+              "name": "Lunala",
+              "x": 0.49999999979685805
+            },
+            {
+              "cp": 4069,
+              "name": "Melmetal1",
+              "x": 0.7676056336267606
+            }
+          ],
+          "title": "New Party",
+          "useButtonX": 0.5017605632042255,
+          "useButtonY": 0.8715670436099425
+        }
+      }
+    },
+    {
+      "i": 25,
+      "t": 3.144,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "partyScreen": {
+          "members": [
+            {
+              "cp": 4213,
+              "name": "Ursaluna2",
+              "x": 0.23415492940140842
+            },
+            {
+              "cp": 4250,
+              "name": "Lunala",
+              "x": 0.4982394364233478
+            },
+            {
+              "cp": 4069,
+              "name": "Melmetal1",
+              "x": 0.7676056336268258
+            }
+          ],
+          "title": "New Party",
+          "useButtonX": 0.5017605632024993,
+          "useButtonY": 0.8715670436100288
+        }
+      }
+    },
+    {
+      "i": 27,
+      "t": 3.352,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "partyScreen": {
+          "members": [
+            {
+              "cp": 4213,
+              "name": "Ursaluna2",
+              "x": 0.2341549294009867
+            },
+            {
+              "cp": 4250,
+              "name": "Lunala",
+              "x": 0.498239436424597
+            },
+            {
+              "cp": 4069,
+              "name": "Melmetal1",
+              "x": 0.767605633626565
+            }
+          ],
+          "title": "New Party",
+          "useButtonX": 0.49999999982568677,
+          "useButtonY": 0.8715670436099425
+        }
+      }
+    },
+    {
+      "i": 29,
+      "t": 3.557,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "partyScreen": {
+          "members": [
+            {
+              "cp": 4213,
+              "name": "Ursaluna2",
+              "x": 0.23415492940140842
+            },
+            {
+              "cp": 4250,
+              "name": "Lunala",
+              "x": 0.498239436424597
+            },
+            {
+              "cp": 4069,
+              "name": "Melmetal1",
+              "x": 0.7676056336271475
+            }
+          ],
+          "title": "New Party",
+          "useButtonX": 0.4999999998239437,
+          "useButtonY": 0.8715670436100288
+        }
+      }
+    },
+    {
+      "i": 203,
+      "t": 21.589,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 204,
+      "t": 21.691,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 206,
+      "t": 22.053,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 207,
+      "t": 22.149,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 208,
+      "t": 22.263,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 209,
+      "t": 22.374,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 210,
+      "t": 22.476,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 211,
+      "t": 22.578,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 212,
+      "t": 22.685,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 213,
+      "t": 22.787,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 214,
+      "t": 22.889,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 215,
+      "t": 22.991,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 216,
+      "t": 23.092,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 217,
+      "t": 23.192,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 218,
+      "t": 23.388,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 219,
+      "t": 23.495,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 220,
+      "t": 23.601,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 221,
+      "t": 23.704,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 222,
+      "t": 23.803,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 223,
+      "t": 23.92,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 224,
+      "t": 24.055,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 225,
+      "t": 24.179,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 227,
+      "t": 24.472,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 228,
+      "t": 24.59,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 229,
+      "t": 24.692,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 230,
+      "t": 24.793,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 231,
+      "t": 24.895,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 232,
+      "t": 25,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 233,
+      "t": 25.103,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 234,
+      "t": 25.296,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 235,
+      "t": 25.408,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 236,
+      "t": 25.509,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 237,
+      "t": 25.612,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 238,
+      "t": 25.715,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 239,
+      "t": 25.815,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 240,
+      "t": 25.92,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 241,
+      "t": 26.022,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 242,
+      "t": 26.119,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 243,
+      "t": 26.244,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 244,
+      "t": 26.36,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 245,
+      "t": 26.462,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 246,
+      "t": 26.567,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 247,
+      "t": 26.669,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 248,
+      "t": 26.77,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 249,
+      "t": 26.878,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 250,
+      "t": 26.974,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 251,
+      "t": 27.08,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 252,
+      "t": 27.195,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 253,
+      "t": 27.315,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.9,
+            "lit": 0,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 254,
+      "t": 27.457,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 255,
+      "t": 27.552,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 256,
+      "t": 27.654,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 257,
+      "t": 27.757,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 258,
+      "t": 27.86,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 259,
+      "t": 27.96,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 260,
+      "t": 28.066,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 261,
+      "t": 28.206,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 292,
+      "t": 31.502,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 293,
+      "t": 31.604,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 294,
+      "t": 31.705,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 296,
+      "t": 31.909,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 297,
+      "t": 32.011,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 304,
+      "t": 32.79,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 310,
+      "t": 33.398,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 311,
+      "t": 33.501,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 313,
+      "t": 33.782,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 314,
+      "t": 33.912,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 320,
+      "t": 34.589,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 321,
+      "t": 34.749,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 322,
+      "t": 34.86,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 323,
+      "t": 34.962,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 324,
+      "t": 35.068,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 325,
+      "t": 35.17,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 326,
+      "t": 35.272,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 327,
+      "t": 35.372,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 328,
+      "t": 35.474,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 329,
+      "t": 35.576,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 330,
+      "t": 35.678,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 331,
+      "t": 35.778,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 332,
+      "t": 35.883,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 333,
+      "t": 35.986,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 334,
+      "t": 36.088,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 335,
+      "t": 36.189,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 336,
+      "t": 36.291,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 337,
+      "t": 36.393,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 338,
+      "t": 36.513,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 339,
+      "t": 36.635,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 340,
+      "t": 36.737,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 348,
+      "t": 37.587,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 349,
+      "t": 37.736,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 350,
+      "t": 37.857,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 351,
+      "t": 37.96,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 352,
+      "t": 38.065,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 353,
+      "t": 38.16,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 354,
+      "t": 38.271,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 355,
+      "t": 38.374,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 356,
+      "t": 38.476,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 357,
+      "t": 38.577,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 358,
+      "t": 38.678,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 359,
+      "t": 38.785,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 360,
+      "t": 38.887,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 361,
+      "t": 38.988,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 362,
+      "t": 39.09,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 363,
+      "t": 39.192,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 364,
+      "t": 39.33,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 365,
+      "t": 39.433,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 366,
+      "t": 39.536,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 367,
+      "t": 39.639,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 368,
+      "t": 39.749,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 369,
+      "t": 39.876,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 370,
+      "t": 39.981,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 371,
+      "t": 40.124,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 372,
+      "t": 40.239,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 373,
+      "t": 40.358,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 441,
+      "t": 47.554,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 442,
+      "t": 47.657,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 443,
+      "t": 47.761,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 444,
+      "t": 47.898,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 445,
+      "t": 47.995,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 446,
+      "t": 48.105,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 447,
+      "t": 48.205,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 448,
+      "t": 48.306,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 449,
+      "t": 48.409,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 450,
+      "t": 48.511,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.4,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 451,
+      "t": 48.612,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 452,
+      "t": 48.721,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 453,
+      "t": 48.818,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 454,
+      "t": 48.934,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 455,
+      "t": 49.041,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 456,
+      "t": 49.158,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.6,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 457,
+      "t": 49.269,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 465,
+      "t": 50.102,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 466,
+      "t": 50.23,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 467,
+      "t": 50.331,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 468,
+      "t": 50.483,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 469,
+      "t": 50.581,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 470,
+      "t": 50.68,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 471,
+      "t": 50.778,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 472,
+      "t": 50.874,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 473,
+      "t": 50.976,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 474,
+      "t": 51.078,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 475,
+      "t": 51.179,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 476,
+      "t": 51.287,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Ursaluna",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 477,
+      "t": 51.383,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 478,
+      "t": 51.486,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 479,
+      "t": 51.656,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 480,
+      "t": 51.788,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.6,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 481,
+      "t": 51.944,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.52,
+            "lit": 1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 482,
+      "t": 52.197,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 483,
+      "t": 52.35,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 547,
+      "t": 59.47,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.52,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 548,
+      "t": 59.621,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.9,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 549,
+      "t": 59.745,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.9,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 550,
+      "t": 59.851,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.9,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 551,
+      "t": 59.953,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.9,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 552,
+      "t": 60.056,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.9,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 553,
+      "t": 60.158,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 554,
+      "t": 60.259,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.52,
+            "lit": 0.9,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.5,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 555,
+      "t": 60.36,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.9,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.9,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 556,
+      "t": 60.462,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.9,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 557,
+      "t": 60.567,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 558,
+      "t": 60.67,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 561,
+      "t": 61.042,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 562,
+      "t": 61.144,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.8,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 563,
+      "t": 61.25,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.8,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 571,
+      "t": 62.095,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.8,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.8,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 572,
+      "t": 62.264,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.8,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 573,
+      "t": 62.37,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 574,
+      "t": 62.483,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.9,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 575,
+      "t": 62.633,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.52,
+            "lit": 0.7,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.8,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 576,
+      "t": 62.744,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.7,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.8,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 578,
+      "t": 63.021,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.48,
+            "lit": 0.8,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 579,
+      "t": 63.122,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.9,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 580,
+      "t": 63.224,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 581,
+      "t": 63.326,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.7,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 582,
+      "t": 63.429,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.7,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 583,
+      "t": 63.589,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.7,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 584,
+      "t": 63.694,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.7,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 585,
+      "t": 63.828,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.8,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 586,
+      "t": 63.95,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.7,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 587,
+      "t": 64.055,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.48,
+            "lit": 0.9,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 588,
+      "t": 64.157,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 589,
+      "t": 64.257,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.8,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.6,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 590,
+      "t": 64.361,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.6,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 591,
+      "t": 64.496,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.6,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 592,
+      "t": 64.602,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.6,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 593,
+      "t": 64.708,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.6,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 594,
+      "t": 64.865,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.6,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 596,
+      "t": 65.067,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.6,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 597,
+      "t": 65.22,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 598,
+      "t": 65.341,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 599,
+      "t": 65.444,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 600,
+      "t": 65.545,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 601,
+      "t": 65.641,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 602,
+      "t": 65.782,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 603,
+      "t": 65.902,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.8,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 604,
+      "t": 66.011,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.9,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.4,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 605,
+      "t": 66.109,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 606,
+      "t": 66.207,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.8,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 607,
+      "t": 66.305,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.52,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 608,
+      "t": 66.404,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 609,
+      "t": 66.525,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 610,
+      "t": 66.638,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 611,
+      "t": 66.751,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 612,
+      "t": 66.847,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.6,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 613,
+      "t": 66.956,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.6,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 614,
+      "t": 67.052,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.8,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 615,
+      "t": 67.155,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 616,
+      "t": 67.292,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 617,
+      "t": 67.446,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 618,
+      "t": 67.57,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 619,
+      "t": 67.683,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 620,
+      "t": 67.799,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.48,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.7,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 621,
+      "t": 67.931,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 622,
+      "t": 68.052,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 623,
+      "t": 68.148,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 624,
+      "t": 68.275,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 217,
+            "g": 217,
+            "r": 234
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 625,
+      "t": 68.385,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 626,
+      "t": 68.499,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 627,
+      "t": 68.619,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 653,
+      "t": 71.39,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 214,
+            "r": 234
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 654,
+      "t": 71.558,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 655,
+      "t": 71.662,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 213,
+            "g": 216,
+            "r": 240
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 656,
+      "t": 71.766,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 209,
+            "g": 213,
+            "r": 242
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 657,
+      "t": 71.868,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 214,
+            "g": 212,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 658,
+      "t": 71.972,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 211,
+            "r": 232
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 659,
+      "t": 72.074,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 214,
+            "r": 227
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 660,
+      "t": 72.176,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 210,
+            "g": 214,
+            "r": 236
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 661,
+      "t": 72.278,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 208,
+            "g": 215,
+            "r": 234
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 662,
+      "t": 72.385,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 214,
+            "g": 214,
+            "r": 230
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 663,
+      "t": 72.484,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 212,
+            "r": 229
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 664,
+      "t": 72.585,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 213,
+            "g": 213,
+            "r": 230
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 665,
+      "t": 72.688,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 217,
+            "r": 234
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 666,
+      "t": 72.789,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 213,
+            "g": 218,
+            "r": 239
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 667,
+      "t": 72.892,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 216,
+            "g": 210,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 668,
+      "t": 72.993,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 212,
+            "g": 214,
+            "r": 228
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 669,
+      "t": 73.095,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 214,
+            "g": 212,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 670,
+      "t": 73.2,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 209,
+            "g": 214,
+            "r": 227
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 671,
+      "t": 73.304,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 208,
+            "g": 215,
+            "r": 241
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 672,
+      "t": 73.405,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 214,
+            "r": 233
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 673,
+      "t": 73.571,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 208,
+            "g": 214,
+            "r": 229
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 674,
+      "t": 73.678,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 214,
+            "g": 213,
+            "r": 235
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 675,
+      "t": 73.784,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 212,
+            "g": 216,
+            "r": 239
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 676,
+      "t": 73.885,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 212,
+            "g": 212,
+            "r": 230
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 677,
+      "t": 73.988,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 213,
+            "g": 214,
+            "r": 227
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 678,
+      "t": 74.088,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 219,
+            "g": 212,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 679,
+      "t": 74.191,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 213,
+            "g": 213,
+            "r": 237
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 680,
+      "t": 74.293,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 214,
+            "r": 236
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 681,
+      "t": 74.394,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 208,
+            "g": 214,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 682,
+      "t": 74.546,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 214,
+            "g": 216,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 683,
+      "t": 74.668,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 216,
+            "r": 238
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 684,
+      "t": 74.769,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 216,
+            "g": 213,
+            "r": 229
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 685,
+      "t": 74.873,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 686,
+      "t": 74.974,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 218,
+            "g": 215,
+            "r": 237
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 687,
+      "t": 75.081,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 212,
+            "g": 216,
+            "r": 240
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 688,
+      "t": 75.212,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 209,
+            "g": 215,
+            "r": 240
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 689,
+      "t": 75.362,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 213,
+            "g": 211,
+            "r": 234
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 690,
+      "t": 75.486,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 210,
+            "g": 214,
+            "r": 234
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 691,
+      "t": 75.586,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 214,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.44,
+            "lit": 0.6,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.5,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 692,
+      "t": 75.687,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 214,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.52,
+            "lit": 0,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 693,
+      "t": 75.787,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 214,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.5,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 694,
+      "t": 75.889,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 213,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.8,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 695,
+      "t": 75.991,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 213,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.54,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 696,
+      "t": 76.093,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 213,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.4,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 697,
+      "t": 76.194,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 213,
+            "g": 215,
+            "r": 232
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.6,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 698,
+      "t": 76.295,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.5,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 699,
+      "t": 76.395,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 207,
+            "g": 215,
+            "r": 237
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.6,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 700,
+      "t": 76.501,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 206,
+            "g": 214,
+            "r": 230
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 701,
+      "t": 76.603,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 207,
+            "g": 214,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 702,
+      "t": 76.702,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 213,
+            "g": 211,
+            "r": 231
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 703,
+      "t": 76.804,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 214,
+            "r": 227
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 704,
+      "t": 76.938,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 214,
+            "r": 227
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 705,
+      "t": 77.042,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 214,
+            "r": 227
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 706,
+      "t": 77.146,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 211,
+            "g": 214,
+            "r": 227
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 707,
+      "t": 77.245,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 213,
+            "g": 213,
+            "r": 227
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 708,
+      "t": 77.345,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 172,
+            "g": 176,
+            "r": 240
+          },
+          {
+            "b": 205,
+            "g": 154,
+            "r": 146
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.52,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.6,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 780,
+      "t": 85.028,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 159,
+            "g": 161,
+            "r": 244
+          },
+          {
+            "b": 199,
+            "g": 131,
+            "r": 120
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.52,
+            "lit": 0.5,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.5,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 781,
+      "t": 85.144,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 151,
+            "g": 154,
+            "r": 243
+          },
+          {
+            "b": 193,
+            "g": 127,
+            "r": 122
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.4,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.4,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 782,
+      "t": 85.252,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 154,
+            "g": 156,
+            "r": 244
+          },
+          {
+            "b": 190,
+            "g": 128,
+            "r": 116
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.4,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.4,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 783,
+      "t": 85.355,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 153,
+            "g": 156,
+            "r": 243
+          },
+          {
+            "b": 186,
+            "g": 127,
+            "r": 118
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.4,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 784,
+      "t": 85.455,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 148,
+            "g": 157,
+            "r": 242
+          },
+          {
+            "b": 190,
+            "g": 128,
+            "r": 116
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 785,
+      "t": 85.559,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 155,
+            "r": 243
+          },
+          {
+            "b": 188,
+            "g": 128,
+            "r": 117
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.4,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 786,
+      "t": 85.66,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 155,
+            "r": 242
+          },
+          {
+            "b": 189,
+            "g": 128,
+            "r": 118
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.4,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 787,
+      "t": 85.762,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 149,
+            "g": 155,
+            "r": 242
+          },
+          {
+            "b": 189,
+            "g": 128,
+            "r": 118
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.4,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 788,
+      "t": 85.863,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 152,
+            "g": 153,
+            "r": 243
+          },
+          {
+            "b": 189,
+            "g": 130,
+            "r": 120
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 789,
+      "t": 85.968,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 148,
+            "g": 153,
+            "r": 241
+          },
+          {
+            "b": 190,
+            "g": 128,
+            "r": 125
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 790,
+      "t": 86.069,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 147,
+            "g": 155,
+            "r": 245
+          },
+          {
+            "b": 189,
+            "g": 129,
+            "r": 124
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 791,
+      "t": 86.172,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 153,
+            "g": 155,
+            "r": 243
+          },
+          {
+            "b": 192,
+            "g": 130,
+            "r": 126
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.3,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 792,
+      "t": 86.274,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 152,
+            "g": 153,
+            "r": 243
+          },
+          {
+            "b": 190,
+            "g": 133,
+            "r": 128
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 793,
+      "t": 86.374,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 152,
+            "g": 155,
+            "r": 242
+          },
+          {
+            "b": 189,
+            "g": 128,
+            "r": 129
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.3,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 794,
+      "t": 86.477,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 156,
+            "r": 244
+          },
+          {
+            "b": 189,
+            "g": 132,
+            "r": 127
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 795,
+      "t": 86.579,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 156,
+            "r": 244
+          },
+          {
+            "b": 189,
+            "g": 132,
+            "r": 127
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 796,
+      "t": 86.679,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 156,
+            "r": 244
+          },
+          {
+            "b": 189,
+            "g": 132,
+            "r": 127
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.46,
+            "lit": 0.1,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.1,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 797,
+      "t": 86.784,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 3,
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 156,
+            "r": 243
+          },
+          {
+            "b": 189,
+            "g": 132,
+            "r": 127
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 798,
+      "t": 86.886,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 156,
+            "r": 241
+          },
+          {
+            "b": 189,
+            "g": 132,
+            "r": 127
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 799,
+      "t": 87.09,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 155,
+            "r": 241
+          },
+          {
+            "b": 189,
+            "g": 132,
+            "r": 127
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.52,
+            "lit": 0.7,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 800,
+      "t": 87.221,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 154,
+            "r": 245
+          },
+          {
+            "b": 190,
+            "g": 132,
+            "r": 129
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.2,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.2,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 801,
+      "t": 87.343,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 150,
+            "g": 154,
+            "r": 245
+          },
+          {
+            "b": 190,
+            "g": 132,
+            "r": 129
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.9,
+            "slot": 0
+          },
+          {
+            "hp": 1,
+            "lit": 0.6,
+            "slot": 1
+          }
+        ]
+      }
+    },
+    {
+      "i": 808,
+      "t": 88.127,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 154,
+            "g": 156,
+            "r": 244
+          },
+          {
+            "b": 190,
+            "g": 129,
+            "r": 120
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 809,
+      "t": 88.228,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 151,
+            "g": 152,
+            "r": 244
+          },
+          {
+            "b": 190,
+            "g": 129,
+            "r": 120
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 810,
+      "t": 88.332,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 151,
+            "g": 152,
+            "r": 242
+          },
+          {
+            "b": 191,
+            "g": 126,
+            "r": 118
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 811,
+      "t": 88.434,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "switchPrompt": {
+          "options": [],
+          "secondsLeft": 12
+        },
+        "switchPromptShowing": true
+      }
+    },
+    {
+      "i": 811,
+      "t": 88.434,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 154,
+            "g": 157,
+            "r": 245
+          },
+          {
+            "b": 191,
+            "g": 127,
+            "r": 118
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 812,
+      "t": 88.56,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 153,
+            "g": 155,
+            "r": 244
+          },
+          {
+            "b": 192,
+            "g": 129,
+            "r": 118
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 813,
+      "t": 88.674,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "switchPrompt": {
+          "options": [
+            {
+              "cp": 4213,
+              "name": "Ursaluna",
+              "x": 0.32507994215749686
+            },
+            {
+              "cp": 4069,
+              "name": "Melmetal",
+              "x": 0.6784452295143191
+            }
+          ],
+          "secondsLeft": 12
+        },
+        "switchPromptShowing": true
+      }
+    },
+    {
+      "i": 813,
+      "t": 88.674,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 153,
+            "g": 153,
+            "r": 242
+          },
+          {
+            "b": 190,
+            "g": 126,
+            "r": 120
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 814,
+      "t": 88.808,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "switchPrompt": {
+          "options": [
+            {
+              "cp": 4213,
+              "name": "Ursaluna",
+              "x": 0.3250053667028967
+            },
+            {
+              "cp": 4069,
+              "name": "Melmetal",
+              "x": 0.6783674606138081
+            }
+          ],
+          "secondsLeft": 12
+        },
+        "switchPromptShowing": true
+      }
+    },
+    {
+      "i": 814,
+      "t": 88.808,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 153,
+            "g": 153,
+            "r": 241
+          },
+          {
+            "b": 190,
+            "g": 130,
+            "r": 121
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 815,
+      "t": 88.943,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "switchPrompt": {
+          "options": [
+            {
+              "cp": 4213,
+              "name": "Ursaluna",
+              "x": 0.325060777586076
+            },
+            {
+              "cp": 4069,
+              "name": "Melmetal",
+              "x": 0.6784452295052201
+            }
+          ],
+          "secondsLeft": 12
+        },
+        "switchPromptShowing": true
+      }
+    },
+    {
+      "i": 815,
+      "t": 88.943,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 154,
+            "g": 153,
+            "r": 244
+          },
+          {
+            "b": 188,
+            "g": 130,
+            "r": 117
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 816,
+      "t": 89.052,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "switchPrompt": {
+          "options": [
+            {
+              "cp": 4213,
+              "name": "Ursaluna",
+              "x": 0.325060777586076
+            },
+            {
+              "cp": 4069,
+              "name": "Melmetal",
+              "x": 0.6784452295051726
+            }
+          ],
+          "secondsLeft": 12
+        },
+        "switchPromptShowing": true
+      }
+    },
+    {
+      "i": 816,
+      "t": 89.052,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 155,
+            "g": 154,
+            "r": 242
+          },
+          {
+            "b": 190,
+            "g": 128,
+            "r": 114
+          }
+        ],
+        "myName": "Lunala",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 817,
+      "t": 89.151,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "switchPrompt": {
+          "options": [
+            {
+              "cp": 4213,
+              "name": "Ursaluna",
+              "x": 0.4999999989084938
+            }
+          ]
+        },
+        "switchPromptShowing": true
+      }
+    },
+    {
+      "i": 817,
+      "t": 89.151,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 818,
+      "t": 89.273,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "switchPrompt": {
+          "options": [
+            {
+              "cp": 4213,
+              "name": "Ursaluna",
+              "x": 0.5016838046441998
+            }
+          ]
+        },
+        "switchPromptShowing": true
+      }
+    },
+    {
+      "i": 818,
+      "t": 89.273,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 166,
+            "r": 104
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.18,
+            "lit": 0,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 819,
+      "t": 89.392,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "switchPrompt": {
+          "options": [
+            {
+              "cp": 4213,
+              "name": "Ursaluna",
+              "x": 0.499999998462843
+            }
+          ]
+        },
+        "switchPromptShowing": true
+      }
+    },
+    {
+      "i": 819,
+      "t": 89.392,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 172,
+            "g": 166,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.16,
+            "lit": 0,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 820,
+      "t": 89.519,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "switchPrompt": {
+          "options": []
+        },
+        "switchPromptShowing": true
+      }
+    },
+    {
+      "i": 820,
+      "t": 89.519,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 172,
+            "g": 166,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 821,
+      "t": 89.643,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 168,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 822,
+      "t": 89.767,
+      "snapshot": {
+        "fainted": [],
+        "myIcons": [],
+        "switchPromptShowing": false
+      }
+    },
+    {
+      "i": 822,
+      "t": 89.767,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 169,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 823,
+      "t": 89.863,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 169,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 824,
+      "t": 89.975,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 167,
+            "r": 104
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 825,
+      "t": 90.073,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 168,
+            "r": 99
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 826,
+      "t": 90.227,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 174,
+            "g": 170,
+            "r": 98
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 827,
+      "t": 90.345,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 174,
+            "g": 171,
+            "r": 97
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 828,
+      "t": 90.507,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 170,
+            "r": 99
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 829,
+      "t": 90.621,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 169,
+            "r": 99
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 830,
+      "t": 90.721,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 172,
+            "r": 99
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 831,
+      "t": 90.825,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 172,
+            "r": 98
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 832,
+      "t": 90.925,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 172,
+            "r": 98
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 833,
+      "t": 91.065,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 172,
+            "r": 98
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.52,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 834,
+      "t": 91.161,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 171,
+            "r": 99
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 835,
+      "t": 91.261,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 171,
+            "r": 99
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 836,
+      "t": 91.431,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 171,
+            "r": 99
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 837,
+      "t": 91.541,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 171,
+            "r": 99
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 838,
+      "t": 91.644,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 167,
+            "g": 163,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 839,
+      "t": 91.752,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 166,
+            "g": 162,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 841,
+      "t": 91.995,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 166,
+            "g": 162,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 842,
+      "t": 92.094,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 166,
+            "g": 162,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 843,
+      "t": 92.195,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 166,
+            "g": 162,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 844,
+      "t": 92.337,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 166,
+            "g": 162,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 845,
+      "t": 92.436,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 166,
+            "g": 162,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 846,
+      "t": 92.539,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 166,
+            "g": 162,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 847,
+      "t": 92.641,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 166,
+            "g": 162,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 848,
+      "t": 92.789,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 166,
+            "r": 101
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 849,
+      "t": 92.919,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 166,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 850,
+      "t": 93.06,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 166,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 851,
+      "t": 93.171,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 166,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 852,
+      "t": 93.291,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 166,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 853,
+      "t": 93.402,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 166,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 854,
+      "t": 93.527,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 166,
+            "r": 101
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 855,
+      "t": 93.628,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 168,
+            "g": 163,
+            "r": 100
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 856,
+      "t": 93.737,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 168,
+            "g": 162,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.5,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 857,
+      "t": 93.835,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 168,
+            "g": 163,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": [
+          {
+            "hp": 0.34,
+            "lit": 0.1,
+            "slot": 0
+          }
+        ]
+      }
+    },
+    {
+      "i": 858,
+      "t": 93.962,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 168,
+            "g": 163,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 859,
+      "t": 94.089,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 164,
+            "r": 101
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 860,
+      "t": 94.207,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 163,
+            "r": 100
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 861,
+      "t": 94.352,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 167,
+            "g": 161,
+            "r": 100
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 862,
+      "t": 94.487,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 160,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 863,
+      "t": 94.586,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 172,
+            "g": 163,
+            "r": 101
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 864,
+      "t": 94.686,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 162,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 865,
+      "t": 94.787,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 164,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 866,
+      "t": 94.889,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 160,
+            "r": 104
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 868,
+      "t": 95.093,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 172,
+            "g": 160,
+            "r": 104
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 869,
+      "t": 95.194,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 159,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 870,
+      "t": 95.295,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 160,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 871,
+      "t": 95.401,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 160,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 872,
+      "t": 95.502,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 161,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 873,
+      "t": 95.607,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 161,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 874,
+      "t": 95.708,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 161,
+            "r": 104
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 877,
+      "t": 96.012,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 166,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 882,
+      "t": 96.523,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 167,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 886,
+      "t": 96.936,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 167,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 887,
+      "t": 97.071,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 172,
+            "g": 167,
+            "r": 101
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 888,
+      "t": 97.174,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 167,
+            "r": 101
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 889,
+      "t": 97.28,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 172,
+            "g": 165,
+            "r": 104
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 890,
+      "t": 97.378,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 167,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 891,
+      "t": 97.48,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 166,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 892,
+      "t": 97.587,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 168,
+            "r": 104
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 893,
+      "t": 97.688,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 173,
+            "g": 169,
+            "r": 101
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 894,
+      "t": 97.79,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 159,
+            "r": 104
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 895,
+      "t": 97.891,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 157,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 896,
+      "t": 97.993,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 161,
+            "r": 105
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 897,
+      "t": 98.095,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 168,
+            "g": 157,
+            "r": 104
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 898,
+      "t": 98.196,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 168,
+            "g": 158,
+            "r": 101
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 899,
+      "t": 98.3,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 167,
+            "g": 159,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 900,
+      "t": 98.4,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 159,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 901,
+      "t": 98.502,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 160,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 902,
+      "t": 98.604,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 158,
+            "r": 104
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 903,
+      "t": 98.706,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 160,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 904,
+      "t": 98.808,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 162,
+            "r": 100
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 905,
+      "t": 98.908,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 168,
+            "g": 159,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 906,
+      "t": 99.009,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 168,
+            "g": 160,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 907,
+      "t": 99.123,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 162,
+            "r": 105
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 908,
+      "t": 99.25,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 161,
+            "r": 105
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 909,
+      "t": 99.391,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 160,
+            "r": 104
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 910,
+      "t": 99.489,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 163,
+            "r": 105
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 911,
+      "t": 99.591,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 171,
+            "g": 159,
+            "r": 103
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 912,
+      "t": 99.692,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 159,
+            "r": 105
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 913,
+      "t": 99.794,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 169,
+            "g": 161,
+            "r": 102
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    },
+    {
+      "i": 914,
+      "t": 99.901,
+      "snapshot": {
+        "fainted": [],
+        "myAlive": 2,
+        "myIcons": [
+          {
+            "b": 170,
+            "g": 159,
+            "r": 104
+          }
+        ],
+        "myName": "Melmetal",
+        "opponentAlive": 3,
+        "switchCards": []
+      }
+    }
+  ]
+}
