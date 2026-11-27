@@ -73,6 +73,7 @@ final class BattleDriver {
     var onChange: (() -> Void)?
     /// Each charge-up stroke's steering log (`BubbleTracker.drainLog`), for the recording.
     var onStrokeLog: (([String]) -> Void)?
+    var onDecisionInput: ((BattleDecisionFrame) -> Void)?
 
     private let scanner: ScreenScanner
     private var busy = false
@@ -301,16 +302,27 @@ final class BattleDriver {
         }
         guard let point = reader.windowPoint(screenX: action.target.x, y: action.target.y) else { return }
         lastDone = (action, t)
+        let decision = shadow.decisionFrame(at: t, source: .inputAttempt, action: action)
+        onDecisionInput?(decision)
         // The shadow battler hears about the tap now, as if the human had made it — except a shield answer: that's
         // only known to have taken when the prompt goes (and the count drops), so the offer keeps asking until then.
         if case .shield = action {} else { shadow.click(x: action.target.x, y: action.target.y, at: t) }
         if action != .fastMove { lastAction = Self.describe(action); onChange?() }
         busy = true
         let scanner = scanner, activeSlot = shadow.switches.active, faintedCount = shadow.switches.fainted.count
+        let onDecisionInput = onDecisionInput, submittedAt = ProcessInfo.processInfo.systemUptime
         Task { [weak self] in
             do {
                 _ = try await scanner.tapInSession(x: point.x, y: point.y)
+                var delivered = decision
+                delivered.source = .inputDelivered
+                delivered.inputCompletedAfter = ProcessInfo.processInfo.systemUptime - submittedAt
+                onDecisionInput?(delivered)
             } catch {
+                var failed = decision
+                failed.source = .inputFailed
+                failed.inputCompletedAfter = ProcessInfo.processInfo.systemUptime - submittedAt
+                onDecisionInput?(failed)
                 self?.stop(reason: "input failed: \(error.localizedDescription)")
             }
             guard let self else { return }

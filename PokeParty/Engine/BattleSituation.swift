@@ -9,7 +9,7 @@
 import Foundation
 
 /// What a shield or throw decision knows about the battle.
-nonisolated struct BattleSituation: Sendable {
+nonisolated struct BattleSituation: Codable, Sendable {
     var opponent: String
     /// The opponent's species with its form, as the opponent model resolved it ("Kyurem (White)" for "Kyurem").
     var opponentForm: String?
@@ -65,7 +65,7 @@ nonisolated struct BattleSituation: Sendable {
     }
     var myBenchHP: [Int: Double] = [:]
     /// Energy banked per Pokémon, each known by its charged moves (`EnergyTracker.energies`).
-    var myEnergies: [(moves: [String], energy: Double)] = []
+    var myEnergies: [BattleEnergyState] = []
     /// Opponents revealed so far, in order, and how many they have left.
     var opponents: [BattleOpponentState] = []
     var opponentActive: Int?
@@ -81,6 +81,44 @@ nonisolated struct BattleSituation: Sendable {
     var shieldOpportunity = 0
 }
 
+/// A named value rather than a tuple so observed bench energy survives recording and replay.
+nonisolated struct BattleEnergyState: Codable, Sendable {
+    var moves: [String]
+    var energy: Double
+}
+
+/// A trace records beliefs at decision time, never a reconstructed hidden opponent state.
+/// Attempts and successful transport delivery are distinct from the game accepting an action.
+nonisolated struct BattleDecisionFrame: Codable, Sendable {
+    enum Source: String, Codable, Sendable {
+        case observation, inputAttempt, inputDelivered, inputFailed
+    }
+
+    struct Action: Codable, Sendable, Equatable {
+        enum Kind: String, Codable, Sendable {
+            case fastMove, charge, shield, pick, switchTo
+        }
+
+        var kind: Kind
+        var slot: Int?
+        var name: String?
+        var shield: Bool?
+        var undercharge: Bool?
+    }
+
+    var schemaVersion = 1
+    var battleNumber: Int
+    /// Seconds on the recording clock, shared with frames.jsonl and clicks.jsonl.
+    var t: TimeInterval
+    var source: Source
+    var state: BattleSituation
+    var action: Action?
+    /// Present on an observation of the result screen; absent means unknown.
+    var outcome: String?
+    /// Transport completion latency; t and state remain those from the original decision.
+    var inputCompletedAfter: TimeInterval?
+}
+
 /// An opponent as the HUD's Opponent Check has it (picked, detected, or guessed from the rankings).
 nonisolated struct BattleKnownOpponent: Codable, Sendable, Equatable {
     var speciesId: String
@@ -94,7 +132,7 @@ nonisolated struct BattleKnownOpponent: Codable, Sendable, Equatable {
 }
 
 /// One revealed opponent as the trackers see it.
-nonisolated struct BattleOpponentState: Sendable, Equatable {
+nonisolated struct BattleOpponentState: Codable, Sendable, Equatable {
     var name: String
     /// Expected energy now, believed fast move, charged moves seen, last HP seen (nil: assume full).
     var energy: Double

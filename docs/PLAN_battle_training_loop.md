@@ -1,0 +1,132 @@
+# Battle training loop
+
+The first slice captures live decision states and makes a complete, isolated
+throw/hold policy improvement round runnable with one command. It does not
+automatically change the live player's weights.
+
+## Run an experiment
+
+From the repository root, build the generator and run the trainer with Python
+and NumPy (the existing `rl/venv` already supplies them):
+
+```sh
+zsh rl/build.sh
+rl/venv/bin/python rl/train_battler.py --run-dir rl/runs/round-001
+```
+
+For a small pipeline check:
+
+```sh
+rl/venv/bin/python rl/train_battler.py \
+    --run-dir rl/runs/smoke-001 \
+    --pool-size 40 --train-teams 12 --eval-teams 8 \
+    --eval-seeds 9090 --biases 0,10,20
+```
+
+Each run directory must be new. The runner snapshots the game data and deployed
+shield, switch, and throw weights; generates counterfactual throw labels; trains
+an additional conservative throw-policy round; and evaluates baseline and
+candidate against rules, engine-blind, nuke and spam opponents. Both seats and
+team assignments are played. Wins come from the simulator's winner, with half
+credit for ties. HP/battle rating is recorded separately.
+
+Training and evaluation use different seeds, and evaluation excludes every
+training roster even if its lead or moves differ. The trainer also uses its
+existing game-grouped validation split. Dataset ordering and exported team
+identities are stable across worker completion order. Generation rejects labels
+that fail its deterministic replay spot checks.
+
+Artifacts:
+
+- `manifest.json`: configuration, input/source/binary hashes, Python/NumPy
+  versions and completion/failure status.
+- `source/` and `engine/`: captured source files, trainer, executable and its
+  resource bundle, so later edits/rebuilds cannot silently alter this experiment.
+- `commands.jsonl` and logs: exact arguments and subprocess output.
+- `training_teams.json`, `throw_dataset.jsonl`, `throw_meta.json`: the curriculum
+  and labels used for this round.
+- `throw_candidate.json`: a new network stacked over the snapshotted baseline
+  using the configured override margin.
+- `eval-*.json`: exact evaluation teams and individual game outcomes.
+- `summary.json`: candidate versus baseline, plus their results against each
+  common opponent, separately for each seed and energy-error condition.
+
+The summary is descriptive, not a significance test. Seats and repeated team
+pairings are correlated. Nothing in this pipeline copies weights into app
+resources or automatically promotes a candidate. If any evaluated condition's
+mean field delta is nonpositive, it recommends keeping the baseline. Otherwise
+it recommends independent tests of the candidate, rather than deployment.
+
+## Supply hill-climber teams
+
+`--teams teams.json` replaces the random training curriculum with an array of
+teams. Each team is an array of three `TeamMember` values. At least four diverse
+teams are recommended to obtain both training and validation games:
+
+```json
+[
+  [
+    {"speciesId":"azumarill","fastMoveId":"BUBBLE","chargedMoveIds":["ICE_BEAM","PLAY_ROUGH"],"shadow":false},
+    {"speciesId":"skarmory","fastMoveId":"STEEL_WING","chargedMoveIds":["SKY_ATTACK","BRAVE_BIRD"],"shadow":false},
+    {"speciesId":"swampert","fastMoveId":"MUD_SHOT","chargedMoveIds":["HYDRO_CANNON","EARTHQUAKE"],"shadow":false}
+  ]
+]
+```
+
+The snippet illustrates one team's shape; supply additional teams. Use IDs and
+legal moves from the experiment's game master. The loader checks every member
+and rejects invalid moves, duplicate species/moves, and unsupported IV, buddy,
+or mega overrides. This version uses Great League (1500 CP), PvP-optimal stats,
+one or two charged moves, and the supplied lead order. Supplied teams retain
+their moves; random training/evaluation can include off-meta charged moves.
+
+Hill-climber results can be adapted with
+`results.teams.map { $0.members.map(\.member) }`. An automatic export action and
+alternating optimizer/training scheduler are future work. To continue a tested
+chain in another experiment, use `--base-chain` followed by the previous run's
+`inputs/throw_base_*.json` files in order and its `throw_candidate.json`.
+
+## Capture live feedback
+
+With the HUD's existing recording option enabled, a Read Screen session now
+saves `decisions.jsonl` alongside its frames, clicks, team and opponents. No
+extra UI step is needed. It contains:
+
+- Schema version, battle number and recording-relative time.
+- The player's believed `BattleSituation`: HP, energy bounds, shields, roster,
+  bench energy/HP, revealed opponents, moves, cooldowns and switch timers.
+- The planned action, including hold/fast move, charge, shield, replacement,
+  voluntary switch and undercharge choices.
+- Separate input attempt, delivery and failure events captured before tracker
+  mutation. Delivery means the transport returned successfully; game acceptance
+  must be checked against later observations.
+- The observed result when available. An absent result stays unknown.
+
+Observations are sampled twice a second and whenever the action/result changes.
+Driver inputs and transport completion latency are logged separately. Encoding and writing occur on the recording
+writer actor when the session closes. `session.json` records app build and trace
+write/failure counts. An interrupted process can lose the buffered trace; frame
+and click recordings retain their existing behavior. App build is not a hash of
+the complete live policy configuration.
+
+## Remaining steps
+
+1. Convert well-observed real decisions into resumable scenarios, preserving
+   uncertainty about opponent energy, moves and unrevealed slots. Compare
+   branches over plausible hidden states; skip positions that cannot be rebuilt.
+   These traces currently collect evidence; they are not automatically labels.
+2. Fix remaining privileged shield/switch features in simulator training, and
+   model observation error, timing and input delay. The current evaluator varies
+   throw energy bias but does not reproduce the entire live driver or its
+   safeguards. Validate that its branch predictions match recorded transitions.
+3. Extend policy improvement to shield/switch decisions with shared team context
+   and, if needed, recurrent memory. Include older policy versions as opponents.
+4. Freeze the player, hill-climb teams against a fixed opponent population, add
+   diverse strong teams/counterteams to training, retrain, then evaluate on an
+   independent population. Never use evaluation failures as training curriculum
+   while continuing to claim that same evaluation set is held out.
+5. Promote only after larger independent simulator checks and prospective live
+   comparisons. Keep the previous policy available for rollback.
+
+An LLM can explain branch evidence and suggest scenarios later. Outcome labels
+come from validated simulations and observations, not generated commentary.

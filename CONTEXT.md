@@ -86,6 +86,10 @@ Recently reworked. Notable structure:
   of `ShadowBattler`. The tracker produces it; `BattleAdvisor` consumes it and returns
   standalone shield, switch, and throw advice values. The advisor uses shared
   observation matching directly, without depending on tracker matching helpers.
+- Recorded HUD sessions save Codable decision states and driver input events to
+  `decisions.jsonl`. `rl/train_battler.py` runs isolated throw-policy improvement
+  rounds with roster-disjoint evaluation and versioned reports. See
+  `docs/PLAN_battle_training_loop.md` for operation and remaining feedback work.
 - `CoachingTasks` owns one task per advice kind. Stop, restart, and battle transitions
   invalidate pending work; publication checks both session and request identity.
   `SwitchTracker.battleNumber` detects explicit and inferred rematches. `ShadowBattler`

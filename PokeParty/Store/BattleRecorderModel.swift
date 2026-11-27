@@ -40,12 +40,17 @@ actor RecordingWriter {
         var windowHeight: Double
         /// Which window was captured ("iPhone Mirroring" / "Device Hub"); nil on older sessions.
         var source: String? = nil
+        /// Optional for compatibility with recordings made before decision traces.
+        var decisionFrames: Int? = nil
+        var decisionWriteFailures: Int? = nil
+        var appBuild: String? = nil
     }
 
     let folder: URL
     private let framesFolder: URL
     private let frameLog: FileHandle
     private let clickLog: FileHandle
+    private let decisionLog: FileHandle
     private var summary: Summary
 
     init(folder: URL, name: String, started: Date, source: String) throws {
@@ -58,6 +63,9 @@ actor RecordingWriter {
         FileManager.default.createFile(atPath: clickURL.path, contents: nil)
         frameLog = try FileHandle(forWritingTo: frameURL)
         clickLog = try FileHandle(forWritingTo: clickURL)
+        let decisionURL = folder.appending(path: "decisions.jsonl")
+        FileManager.default.createFile(atPath: decisionURL.path, contents: nil)
+        decisionLog = try FileHandle(forWritingTo: decisionURL)
         summary = Summary(name: name, started: started, frames: 0, clicks: 0, windowWidth: 0, windowHeight: 0, source: source)
     }
 
@@ -85,11 +93,31 @@ actor RecordingWriter {
         summary.windowHeight = size.height
     }
 
+    /// Called with a completed trace off the main actor, before closing the recording.
+    func writeDecisions(_ frames: [BattleDecisionFrame], appBuild: String) {
+        summary.appBuild = appBuild
+        summary.decisionFrames = 0
+        summary.decisionWriteFailures = 0
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        for frame in frames {
+            do {
+                var data = try encoder.encode(frame)
+                data.append(0x0A)
+                try decisionLog.write(contentsOf: data)
+                summary.decisionFrames = (summary.decisionFrames ?? 0) + 1
+            } catch {
+                summary.decisionWriteFailures = (summary.decisionWriteFailures ?? 0) + 1
+            }
+        }
+    }
+
     /// Flushes and closes the logs and writes session.json.
     func finish(at ended: Date) -> Summary {
         summary.ended = ended
         try? frameLog.close()
         try? clickLog.close()
+        try? decisionLog.close()
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]

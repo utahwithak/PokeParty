@@ -315,9 +315,13 @@ struct SplitMix64 {
 }
 
 /// Random valid trios (no shared species/family, shadow variants collapse).
-func buildTrios(count: Int, seed: UInt64) -> [[Int]] {
+func buildTrios(count: Int, seed: UInt64, excluding: Set<String> = []) -> [[Int]] {
     func family(_ id: String) -> String {
         id.hasSuffix("_shadow") ? String(id.dropLast("_shadow".count)) : id
+    }
+    let available = min(pool.count, flagValue("--trio-top", default: pool.count))
+    guard available > 0, Set(pool.prefix(available).map { family($0.id) }).count >= 3 else {
+        print("error: team generation requires at least three distinct species"); exit(1)
     }
     var rng = SplitMix64(state: seed)
     var trios: [[Int]] = []
@@ -328,12 +332,13 @@ func buildTrios(count: Int, seed: UInt64) -> [[Int]] {
         var members: [Int] = []
         var families = Set<String>()
         while members.count < 3 {
-            let i = rng.next(below: min(pool.count, flagValue("--trio-top", default: pool.count)))
+            let i = rng.next(below: available)
             let f = family(pool[i].id)
             if families.insert(f).inserted { members.append(i) }
         }
         members.sort()   // better-ranked mon leads, matching the finder
-        if seen.insert(members).inserted { trios.append(members) }
+        let key = rosterKey(members.map { pool[$0].id })
+        if !excluding.contains(key), seen.insert(members).inserted { trios.append(members) }
     }
     return trios
 }
@@ -345,6 +350,11 @@ func makeTrio(_ members: [Int]) -> [BattlePokemon]? {
 }
 
 func trioKey(_ members: [Int]) -> String { members.map { pool[$0].id }.joined(separator: "+") }
+
+/// Conservatively hold out a species roster across lead order and shadow ID conventions.
+func rosterKey(_ ids: [String]) -> String {
+    ids.map { $0.hasSuffix("_shadow") ? String($0.dropLast(7)) : $0 }.sorted().joined(separator: "|")
+}
 
 /// One switch decision labeled by rollout search.
 struct SwitchSample: Encodable {
@@ -901,15 +911,72 @@ if CommandLine.arguments.contains("--full-eval") {
 
 typealias BlindPlayer = (Battle, Int, BlindView) -> TimelineAction?
 
+/// Stable experiment identity, without app-side UUIDs or unrelated team settings.
+struct TrainingTeamMember: Encodable {
+    let speciesId: String
+    let fastMoveId: String
+    let chargedMoveIds: [String]
+    let shadow: Bool
+}
+
 /// Teams for blind play (some members off-meta, fixed per team) and the meta guess of an opponent's unseen moves.
 struct BlindSetup {
     let trios: [[Int]]
+    let members: [[TrainingTeamMember]]
     let team: (Int) -> [BattlePokemon]?
     let guess: (BattlePokemon, [String]) -> [BattleMove]
 }
 
 func makeBlindSetup(teamCount: Int, seed: UInt64, offMeta: Int) -> BlindSetup {
-    let trios = buildTrios(count: teamCount, seed: seed)
+    func readTeams(_ path: String) -> [[TeamMember]] {
+        do {
+            let teams = try JSONDecoder().decode([[TeamMember]].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+            guard teams.count >= 2, teams.allSatisfy({ $0.count == 3 }) else {
+                print("error: --teams expects at least two teams of three members"); exit(1)
+            }
+            return teams
+        } catch { print("error reading teams at \(path): \(error)"); exit(1) }
+    }
+    let excluded = Set(stringFlag("--exclude-teams").map(readTeams)?.map {
+        rosterKey($0.map(\.speciesId))
+    } ?? [])
+    let trios: [[Int]]
+    if let path = stringFlag("--teams") {
+        trios = readTeams(path).map { members in
+            let key = rosterKey(members.map(\.speciesId))
+            guard !excluded.contains(key) else { print("error: supplied team overlaps excluded teams"); exit(1) }
+            guard Set(members.map { $0.speciesId.replacingOccurrences(of: "_shadow", with: "") }).count == 3 else {
+                print("error: supplied team contains duplicate species"); exit(1)
+            }
+            var indices: [Int] = []
+            for member in members {
+                guard member.ivs == nil, !member.isBestBuddy, member.megaLevel == nil else {
+                    print("error: training teams currently require default PvP-optimal stats (no IV, buddy or mega overrides)"); exit(1)
+                }
+                guard let species = speciesById[member.speciesId],
+                      species.fastMoves.contains(member.fastMoveId),
+                      !member.chargedMoveIds.isEmpty, member.chargedMoveIds.count <= 2,
+                      Set(member.chargedMoveIds).count == member.chargedMoveIds.count,
+                      member.chargedMoveIds.allSatisfy({ species.chargedMoves.contains($0) }) else {
+                    print("error: invalid species or moves in supplied team: \(member.speciesId)"); exit(1)
+                }
+                let c = MatchupSimulator.Combatant(species: species, shadow: member.shadow,
+                                                  fastMoveId: member.fastMoveId, chargedMoveIds: member.chargedMoveIds)
+                guard let stats = MatchupSimulator.optimalStats(for: c, cpCap: 1500) else {
+                    print("error: cannot build supplied team member \(member.speciesId)"); exit(1)
+                }
+                indices.append(pool.count)
+                pool.append(PoolEntry(id: member.speciesId, combatant: c, stats: stats))
+            }
+            return indices
+        }
+    } else {
+        trios = buildTrios(count: teamCount, seed: seed, excluding: excluded)
+        guard trios.count == teamCount else {
+            print("error: could not generate requested number of distinct teams; increase the pool or reduce team count"); exit(1)
+        }
+    }
+    guard trios.count >= 2 else { print("error: need at least two teams after exclusions"); exit(1) }
     // Off-meta movesets, fixed per team (both seats play the same teams): one charged move swapped for another
     // the species learns, so the meta guess is wrong about it until it's thrown.
     var offMetaMoves: [[Int: [String]]] = Array(repeating: [:], count: trios.count)
@@ -955,7 +1022,22 @@ func makeBlindSetup(teamCount: Int, seed: UInt64, offMeta: Int) -> BlindSetup {
         cache.lock.withLock { cache.moves[key] = moves }
         return moves
     }
-    return BlindSetup(trios: trios, team: team, guess: guess)
+    let members = trios.enumerated().map { t, indices in
+        indices.enumerated().map { slot, index in
+            let c = pool[index].combatant
+            return TrainingTeamMember(speciesId: pool[index].id, fastMoveId: c.fastMoveId,
+                                      chargedMoveIds: offMetaMoves[t][slot] ?? c.chargedMoveIds, shadow: c.shadow)
+        }
+    }
+    if let path = stringFlag("--team-manifest") {
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            try encoder.encode(members).write(to: URL(fileURLWithPath: path), options: .atomic)
+        }
+        catch { print("error writing team manifest: \(error)"); exit(1) }
+    }
+    return BlindSetup(trios: trios, members: members, team: team, guess: guess)
 }
 
 func chargedAction(_ b: Battle, _ i: Int, _ index: Int?) -> TimelineAction? {
@@ -1051,6 +1133,11 @@ func blindPlayerRegistry() -> [(name: String, play: BlindPlayer?)] {
 /// One blind 3v3 (both sides on the learned shield + switch nets): team A's rating.
 func playBlind(_ setup: BlindSetup, _ ti: Int, _ tj: Int, _ a: BlindPlayer?, _ b: BlindPlayer?, bias: Int,
                shieldNet: ShieldPolicyNet, switchNet: SwitchPolicyNet) -> Int? {
+    playBlindResult(setup, ti, tj, a, b, bias: bias, shieldNet: shieldNet, switchNet: switchNet)?.ratingA
+}
+
+func playBlindResult(_ setup: BlindSetup, _ ti: Int, _ tj: Int, _ a: BlindPlayer?, _ b: BlindPlayer?, bias: Int,
+                     shieldNet: ShieldPolicyNet, switchNet: SwitchPolicyNet) -> TeamBattleResult? {
     guard let ta = setup.team(ti), let tb = setup.team(tj) else { return nil }
     var battle = ThreeVThreeBattle(teamA: ta, teamB: tb, optimalShields: false, voluntarySwitching: true,
                                    learnedShieldNet: shieldNet)
@@ -1058,7 +1145,7 @@ func playBlind(_ setup: BlindSetup, _ ti: Int, _ tj: Int, _ a: BlindPlayer?, _ b
     battle.blindPlayers = [a, b]
     battle.blindMoveGuess = setup.guess
     battle.blindEnergyBias = bias
-    return battle.run().ratingA
+    return battle.run()
 }
 
 // MARK: - --throw-gen: rollout labels for blind throw decisions
@@ -1067,6 +1154,9 @@ func playBlind(_ setup: BlindSetup, _ ti: Int, _ tj: Int, _ a: BlindPlayer?, _ b
 /// rating after each (the rest of the game played by the base policies).
 struct ThrowSample: Encodable {
     let g: String
+    let game: Int
+    let side: Int
+    let decision: Int
     let x: [Double]
     let legal: [Int]
     let v: [Int]
@@ -1158,14 +1248,23 @@ if CommandLine.arguments.contains("--throw-gen") {
                 rollouts += 1
                 v.append(run(force: (d.call, a), record: nil) ?? baseRating)
             }
-            samples.append(ThrowSample(g: key, x: d.x, legal: d.legal.map(\.rawValue), v: v, c: d.chosen.rawValue))
+            samples.append(ThrowSample(g: key, game: k, side: side, decision: d.call, x: d.x,
+                                       legal: d.legal.map(\.rawValue), v: v, c: d.chosen.rawValue))
         }
         out.lock.withLock { out.samples += samples; out.rollouts += rollouts }
     }
     let path = stringFlag("--out") ?? "\(outDir)/throw_dataset.jsonl"
     let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
     var text = ""
-    for sample in out.samples { text += String(decoding: try encoder.encode(sample), as: UTF8.self) + "\n" }
+    // Worker completion order must not change the trainer's minibatches on repeated seeded runs.
+    let orderedSamples = out.samples.sorted {
+        if $0.g != $1.g { return $0.g < $1.g }
+        if $0.game != $1.game { return $0.game < $1.game }
+        if $0.side != $1.side { return $0.side < $1.side }
+        return $0.decision < $1.decision
+    }
+    for sample in orderedSamples { text += String(decoding: try encoder.encode(sample), as: UTF8.self) + "\n" }
     try text.write(toFile: path, atomically: true, encoding: .utf8)
     // How much is at stake per decision: best minus worst action.
     let stakes = out.samples.map { ($0.v.max() ?? 0) - ($0.v.min() ?? 0) }
@@ -1174,6 +1273,9 @@ if CommandLine.arguments.contains("--throw-gen") {
                  out.samples.count, out.rollouts, Date().timeIntervalSince(started), path,
                  100 * real / max(stakes.count, 1)))
     print("replay check: \(out.nondeterministic) of \(games.count / 20 + 1) spot checks differed")
+    guard out.nondeterministic == 0, !out.samples.isEmpty else {
+        print("error: training labels are empty or failed deterministic replay checks"); exit(1)
+    }
     let featurePath = "\(outDir)/throw_meta.json"
     try JSONSerialization.data(withJSONObject: ["featureNames": ThrowObservation.featureNames]).write(to: URL(fileURLWithPath: featurePath))
     exit(0)
@@ -1259,18 +1361,36 @@ if CommandLine.arguments.contains("--blind-league") {
     let players = blindPlayerRegistry()
     let only = stringFlag("--players").map { Set($0.split(separator: ",").map(String.init)) }
     let active = players.indices.filter { only?.contains(players[$0].name) ?? true }
+    if let only, !only.isSubset(of: Set(players.map(\.name))) {
+        print("error: requested league player unavailable (check weight paths)"); exit(1)
+    }
+    guard active.count >= 2 else { print("error: league needs at least two players"); exit(1) }
+
+    struct LeagueGame: Encodable {
+        let playerA: String
+        let playerB: String
+        let teamA: Int
+        let teamB: Int
+        let scoreA: Double
+        let ratingA: Int
+    }
+    struct LeagueReport: Encodable {
+        let schemaVersion = 1
+        let seed: UInt64
+        let energyBias: Int
+        let offMetaPercent: Int
+        let teams: [[TrainingTeamMember]]
+        let players: [String]
+        let games: [LeagueGame]
+    }
 
     var pairs: [(Int, Int)] = []
     for i in 0..<trios.count { for j in (i + 1)..<trios.count { pairs.append((i, j)) } }
     print("Blind league: \(active.map { players[$0].name }.joined(separator: ", ")) · \(trios.count) teams, \(pairs.count) pairings × 2 seats · energy bias \(bias) · off-meta \(offMeta)%")
 
-    // Rating for player p (seat A) vs q (seat B) on teams (ti, tj).
-    func play(_ ti: Int, _ tj: Int, _ p: Int, _ q: Int) -> Int? {
-        playBlind(setup, ti, tj, players[p].play, players[q].play, bias: bias, shieldNet: shieldNet, switchNet: switchNet)
-    }
-
     final class Tally: @unchecked Sendable {   // guarded by `lock`
         var wins: [[Double]], rating: [[Double]], games: [[Int]]
+        var records: [LeagueGame] = []
         let lock = NSLock()
         init(_ n: Int) {
             wins = Array(repeating: Array(repeating: 0, count: n), count: n)
@@ -1286,12 +1406,19 @@ if CommandLine.arguments.contains("--blind-league") {
             let (ti, tj) = pairs[k]
             // Both seats, and both team assignments: p plays each team once from each side.
             for (x, y, ta, tb) in [(p, q, ti, tj), (q, p, ti, tj), (p, q, tj, ti), (q, p, tj, ti)] {
-                guard let r = play(ta, tb, x, y) else { continue }
+                guard let result = playBlindResult(setup, ta, tb, players[x].play, players[y].play,
+                                                   bias: bias, shieldNet: shieldNet, switchNet: switchNet) else { continue }
+                let r = result.ratingA
+                let scoreA: Double = result.winner == .teamA ? 1 : result.winner == .tie ? 0.5 : 0
                 let rp = x == p ? r : 1000 - r
                 tally.lock.withLock {
                     tally.games[p][q] += 1
                     tally.rating[p][q] += Double(rp)
-                    tally.wins[p][q] += rp > 500 ? 1 : (rp == 500 ? 0.5 : 0)
+                    tally.wins[p][q] += x == p ? scoreA : 1 - scoreA
+                    if stringFlag("--league-report") != nil {
+                        tally.records.append(LeagueGame(playerA: players[x].name, playerB: players[y].name,
+                                                        teamA: ta, teamB: tb, scoreA: scoreA, ratingA: r))
+                    }
                 }
             }
         }
@@ -1312,6 +1439,22 @@ if CommandLine.arguments.contains("--blind-league") {
         rows.append((players[p].name, 100 * w / max(g, 1), r / max(g, 1)))
     }
     for row in rows.sorted(by: { $0.1 > $1.1 }) { print(String(format: "  %-13@ %5.1f%%  %6.1f", row.0, row.1, row.2)) }
+    if let path = stringFlag("--league-report") {
+        guard tally.records.count == matchups.count * pairs.count * 4 else {
+            print("error: incomplete league; refusing to report it as an evaluation"); exit(1)
+        }
+        let records = tally.records.sorted {
+            if $0.playerA != $1.playerA { return $0.playerA < $1.playerA }
+            if $0.playerB != $1.playerB { return $0.playerB < $1.playerB }
+            if $0.teamA != $1.teamA { return $0.teamA < $1.teamA }
+            return $0.teamB < $1.teamB
+        }
+        let report = LeagueReport(seed: seed, energyBias: bias, offMetaPercent: offMeta,
+                                  teams: setup.members, players: active.map { players[$0].name }, games: records)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        try encoder.encode(report).write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
     print(String(format: "(%.0fs)", Date().timeIntervalSince(started)))
     exit(0)
 }

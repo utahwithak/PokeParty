@@ -66,6 +66,8 @@ recordings/
 tools/practice-battler/bin/
 # RL scratch runs (datasets + intermediate nets; hundreds of MB)
 rl/data_*/
+rl/runs/
+__pycache__/
 
 # Resource bundles copied beside standalone tools
 rl/PokePartyCore_BattleCore.bundle/

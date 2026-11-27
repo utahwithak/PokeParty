@@ -72,6 +72,10 @@ final class ScreenCoachSource {
     private var shadow: ShadowBattler?
     private var startUptime: TimeInterval = 0
     private var writer: RecordingWriter?
+    private var decisionFrames: [BattleDecisionFrame] = []
+    private var lastDecisionAt: TimeInterval = -100
+    private var lastDecisionAction: BattleDecisionFrame.Action?
+    private var lastDecisionOutcome: String?
     /// When the result screen was first read this session (the recording closes `recordingTail` after).
     private var battleEndedAt: TimeInterval?
     /// The recording runs on this long past the result screen, so it has the result.
@@ -122,6 +126,14 @@ final class ScreenCoachSource {
                 try? text.write(to: url, atomically: true, encoding: .utf8)
             }
         }
+        driver.onDecisionInput = { [weak self] frame in
+            guard let self, adviceTasks.sessionID == sessionID, writer != nil else { return }
+            decisionFrames.append(frame)
+        }
+        decisionFrames = []
+        lastDecisionAt = -100
+        lastDecisionAction = nil
+        lastDecisionOutcome = nil
         let reader = ShadowReader(source: source)
         startUptime = ProcessInfo.processInfo.systemUptime
         recordedFrames = 0
@@ -152,6 +164,17 @@ final class ScreenCoachSource {
                 rollOutShield()
                 adviseSwitch(at: t - startUptime)
                 adviseEndgame()
+            }
+            if writer != nil, let shadow {
+                let frame = shadow.decisionFrame(at: t - startUptime, outcome: snapshot.result?.rawValue)
+                // Two observations a second plus every changed action/result. Input attempts are logged separately.
+                if frame.t - lastDecisionAt >= 0.5 || frame.action != lastDecisionAction
+                    || frame.outcome != lastDecisionOutcome {
+                    decisionFrames.append(frame)
+                    lastDecisionAt = frame.t
+                    lastDecisionAction = frame.action
+                    lastDecisionOutcome = frame.outcome
+                }
             }
             if driver.isDriving, shadow != nil, let reader = self.reader {
                 driver.step(&shadow!, snapshot: snapshot, reader: reader, at: t - startUptime)
@@ -324,6 +347,10 @@ final class ScreenCoachSource {
         // Taken first, so a second call (the battle-end close, then the session's end) does nothing.
         guard let writer else { return }
         self.writer = nil
+        let frames = decisionFrames
+        decisionFrames = []
+        let appBuild = "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"))"
+        await writer.writeDecisions(frames, appBuild: appBuild)
         _ = await writer.finish(at: Date())
         if let shadow {
             try? shadow.report().write(to: writer.folder.appending(path: "shadow.txt"), atomically: true, encoding: .utf8)

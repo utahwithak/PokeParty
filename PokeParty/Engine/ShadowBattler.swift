@@ -183,6 +183,30 @@ nonisolated struct ShadowBattler: Sendable {
         }
     }
 
+    /// Capture the same observed state the player uses, before the driver mutates its trackers.
+    func decisionFrame(at t: TimeInterval, source: BattleDecisionFrame.Source = .observation,
+                       action: Action? = nil, outcome: String? = nil) -> BattleDecisionFrame {
+        let observedEnergy = shields.awaitingDecision
+            ? opponent.energyBeforeLastThrow() : opponent.estimate(at: t)?.energy
+        return BattleDecisionFrame(
+            battleNumber: switches.battleNumber, t: t, source: source,
+            state: situation(opponentEnergy: observedEnergy, at: t),
+            action: (action ?? plannedAction(at: t)).map { action in
+                switch action {
+                case .fastMove:
+                    .init(kind: .fastMove)
+                case .charge(let slot, _, let name, let undercharge):
+                    .init(kind: .charge, slot: slot, name: name, undercharge: undercharge)
+                case .shield(let shield):
+                    .init(kind: .shield, shield: shield)
+                case .pick(_, let name):
+                    .init(kind: .pick, name: name)
+                case .switchTo(let card, let name):
+                    .init(kind: .switchTo, slot: card, name: name)
+                }
+            }, outcome: outcome)
+    }
+
     /// Open field for fast-move taps: clear of the buttons (y ≥ 0.85), the switch cards (x ≥ 0.84) and the header.
     static let fieldTap = (x: 0.45, y: 0.5)
     /// The forced prompt's portraits sit just above the names (y ≈ 0.915).
@@ -807,7 +831,7 @@ nonisolated struct ShadowBattler: Sendable {
         s.myBenchHP = Dictionary(switches.bench.compactMap { slot in
             slot.name.flatMap { name in myLastHP.first { PokemonNameMatching.matches($0.key, name) }?.value }.map { (slot.partyIndex, $0) }
         }, uniquingKeysWith: { a, _ in a })
-        s.myEnergies = energy.energies
+        s.myEnergies = energy.energies.map { BattleEnergyState(moves: $0.moves, energy: $0.energy) }
         let at = t ?? 0
         s.opponents = opponent.pokemon.indices.map { i in
             let estimate = opponent.estimate(for: i, at: at)
