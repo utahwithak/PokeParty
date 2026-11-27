@@ -427,7 +427,7 @@ nonisolated enum BattleReplay {
         guard catalog != nil else { return text + "\n  no catalog\n" }
         var covered = 0, priorCovered = 0, scored = 0, surpluses: [Double] = []
         for item in model.throwsAtUs {
-            guard let p = model.pokemon.first(where: { SwitchTracker.matches($0.name, item.pokemon) }) else { continue }
+            guard let p = model.pokemon.first(where: { PokemonNameMatching.matches($0.name, item.pokemon) }) else { continue }
             let best = p.ranked.first?.move.name
             let prior = p.candidates.max { $0.move.prior < $1.move.prior }?.move.name
             let cost = Double(item.cost ?? 0)
@@ -634,7 +634,7 @@ nonisolated enum BattleReplay {
                 let bench = tracker.bench
                 let shown = prompt.options.map(\.name).joined(separator: ", ")
                 let predicted = bench.map { $0.name ?? "?" }.joined(separator: ", ")
-                let agree = zip(prompt.options, bench).allSatisfy { option, slot in slot.name.map { SwitchTracker.matches(option.name, $0) } ?? false }
+                let agree = zip(prompt.options, bench).allSatisfy { option, slot in slot.name.map { PokemonNameMatching.matches(option.name, $0) } ?? false }
                 let line = "\(agree ? "ok  " : "DIFF") shown [\(shown)] · bench [\(predicted)]"
                 if promptOrders.last.map({ !$0.hasSuffix(line) }) ?? true { promptOrders.append("\(BattleReplay.format(t)) \(line)") }
             }
@@ -678,7 +678,7 @@ nonisolated enum BattleReplay {
                     unknown += 1
                     verdict = "unknown → \(outcome) (learned)"
                 case (let predicted?, let outcome?):
-                    if SwitchTracker.matches(predicted, outcome) { right += 1; verdict = "ok \(predicted)" } else {
+                    if PokemonNameMatching.matches(predicted, outcome) { right += 1; verdict = "ok \(predicted)" } else {
                         wrong += 1
                         verdict = "WRONG predicted \(predicted), got \(outcome)"
                     }

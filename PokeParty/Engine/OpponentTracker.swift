@@ -36,6 +36,7 @@
 //  times are seconds on any steady clock.
 //
 
+import BattleObservation
 import BattleTracking
 import BattleCore
 import Foundation
@@ -230,7 +231,7 @@ nonisolated struct OpponentTracker: Sendable {
                              at t: TimeInterval) {
         guard !name.isEmpty else { return }
         // The CP can come a frame after the name: look again at the form once it shows.
-        if let a = active, SwitchTracker.matches(pokemon[a].name, name) {
+        if let a = active, PokemonNameMatching.matches(pokemon[a].name, name) {
             if pokemon[a].clues.cp == nil, clues.cp != nil {
                 pokemon[a].clues.cp = clues.cp
                 if !clues.icons.isEmpty { pokemon[a].clues.icons = clues.icons }
@@ -240,7 +241,7 @@ nonisolated struct OpponentTracker: Sendable {
         }
         let running = runningSince != nil
         if running { endStretch(at: hiddenAt ?? t) }
-        if let i = pokemon.firstIndex(where: { SwitchTracker.matches($0.name, name) }) {
+        if let i = pokemon.firstIndex(where: { PokemonNameMatching.matches($0.name, name) }) {
             active = i
         } else {
             var clues = clues
@@ -294,9 +295,9 @@ nonisolated struct OpponentTracker: Sendable {
 
     /// A "<name> used <move>!" banner. Names the latest throw by that opponent, if it's recent.
     mutating func moveBanner(user: String, move: String, at t: TimeInterval) {
-        guard let i = throwsAtUs.lastIndex(where: { !$0.settled && SwitchTracker.matches($0.pokemon, user) }),
+        guard let i = throwsAtUs.lastIndex(where: { !$0.settled && PokemonNameMatching.matches($0.pokemon, user) }),
               t - throwsAtUs[i].t <= Self.nameWindow,
-              let p = pokemon.firstIndex(where: { SwitchTracker.matches($0.name, user) }) else { return }
+              let p = pokemon.firstIndex(where: { PokemonNameMatching.matches($0.name, user) }) else { return }
         // A move this form doesn't know: another form sharing the name may ("Kyurem used Fusion Flare").
         if EnergyTracker.match(move, in: pokemon[p].species?.chargedCosts ?? [:]) == nil { resolveForm(p, seen: move) }
         let costs = pokemon[p].species?.chargedCosts ?? [:]
@@ -415,7 +416,7 @@ nonisolated struct OpponentTracker: Sendable {
     /// every candidate fast move that's still likely), for working out which move it can be.
     func energyBeforeLastThrow() -> Double? {
         guard let item = throwsAtUs.last,
-              let p = pokemon.first(where: { SwitchTracker.matches($0.name, item.pokemon) }), !p.candidates.isEmpty else { return nil }
+              let p = pokemon.first(where: { PokemonNameMatching.matches($0.name, item.pokemon) }), !p.candidates.isEmpty else { return nil }
         let probability = Dictionary(p.ranked.map { ($0.move.name, $0.probability) }, uniquingKeysWith: { a, _ in a })
         let best = p.ranked.first?.move.name
         return zip(p.candidates, item.highs)
@@ -484,7 +485,7 @@ nonisolated struct OpponentTracker: Sendable {
         // Its throws keep energies per candidate in candidate order: carry them to the new order by move. A move the
         // old form didn't have could have afforded anything (no evidence against it).
         let order = pokemon[i].candidates.map { c in old.firstIndex { $0.move.name == c.move.name } }
-        for t in throwsAtUs.indices where SwitchTracker.matches(throwsAtUs[t].pokemon, pokemon[i].name) {
+        for t in throwsAtUs.indices where PokemonNameMatching.matches(throwsAtUs[t].pokemon, pokemon[i].name) {
             let highs = throwsAtUs[t].highs, lows = throwsAtUs[t].lows
             throwsAtUs[t].highs = order.map { $0.flatMap { highs.indices.contains($0) ? highs[$0] : nil } ?? Self.maxEnergy }
             throwsAtUs[t].lows = order.map { $0.flatMap { lows.indices.contains($0) ? lows[$0] : nil } ?? 0 }
@@ -494,7 +495,7 @@ nonisolated struct OpponentTracker: Sendable {
 
     private mutating func applyKnown(_ i: Int) {
         let key = OpponentCatalog.key(pokemon[i].name)
-        guard let move = knownFastMoves.first(where: { SwitchTracker.matches($0.key, key) })?.value,
+        guard let move = knownFastMoves.first(where: { PokemonNameMatching.matches($0.key, key) })?.value,
               pokemon[i].candidates.contains(where: { EnergyTracker.sameMove($0.move.name, move) }) else { return }
         for c in pokemon[i].candidates.indices {
             pokemon[i].candidates[c].logWeight = EnergyTracker.sameMove(pokemon[i].candidates[c].move.name, move) ? 0 : -100
@@ -542,7 +543,7 @@ nonisolated struct OpponentTracker: Sendable {
     private mutating func settle(_ i: Int) {
         throwsAtUs[i].settled = true
         guard let cost = throwsAtUs[i].cost,
-              let p = pokemon.firstIndex(where: { SwitchTracker.matches($0.name, throwsAtUs[i].pokemon) }) else { return }
+              let p = pokemon.firstIndex(where: { PokemonNameMatching.matches($0.name, throwsAtUs[i].pokemon) }) else { return }
         for (c, high) in throwsAtUs[i].highs.enumerated() where c < pokemon[p].candidates.count && high < Double(cost) {
             pokemon[p].candidates[c].logWeight += Self.impossibleThrow
         }

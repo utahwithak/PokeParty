@@ -110,6 +110,40 @@ import Testing
         #expect(ShadowBattler.endgameThrow(call, position: position, current: current, age: 0.1) == nil)
     }
 
+    @Test func `Cancelled searches never produce winning advice`() async {
+        let (me, them) = pair(hp: 14, energy: 35)
+        let state = EndgameSolver.State(mine: [me], hp: [me.hp], active: 0, them: them, theirHP: them.hp,
+                                        myShields: 0, theirShields: 1)
+        let worker = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return (EndgameSolver.analyze(state), EndgameSolver.analyzeShield(state, moves: [0]))
+        }
+        let (analysis, shields) = await worker.value
+        #expect(analysis.exhausted)
+        #expect(analysis.segments == 0)
+        #expect(analysis.wins.isEmpty)
+        #expect(shields.decision == nil)
+    }
+
+    @Test func `A new battle can request advice while the old battle request is unfinished`() throws {
+        var shadow = ShadowBattler()
+        shadow.wantsSwitchAdvice = true
+        let start = BattleSnapshot(myName: "Lapras", myIcons: [], myAlive: 3, opponentAlive: 3,
+                                   battleStarted: true, chargedMoves: [.init(name: "Surf", x: 0.5)])
+        shadow.apply(start, at: 1)
+        let firstPending = shadow.takeSwitchRequest()
+        let first = try #require(firstPending)
+        shadow.apply(BattleSnapshot(myIcons: [], result: .win), at: 20)
+        shadow.apply(start, at: 30)
+        let secondPending = shadow.takeSwitchRequest()
+        let second = try #require(secondPending)
+        #expect(first.id != second.id)
+        shadow.refineSwitch(.init(switchTo: "Wrong", reason: "old battle"), id: first.id, at: 30.1)
+        #expect(shadow.switchAdvice == nil)
+        shadow.refineSwitch(.init(switchTo: nil, reason: "new battle"), id: second.id, at: 30.2)
+        #expect(shadow.switchAdvice?.advice.reason == "new battle")
+    }
+
     @Test func endgameRequiresAThrowOnlyWhenHoldingIsKnownToLose() {
         let (me, them) = pair(hp: 14, energy: 35)
         let state = EndgameSolver.State(mine: [me], hp: [me.hp], active: 0, them: them, theirHP: them.hp,

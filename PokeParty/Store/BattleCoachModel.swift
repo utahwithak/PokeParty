@@ -303,7 +303,7 @@ final class BattleCoachModel {
         func moves(of member: TeamMember) -> [String] { member.chargedMoveIds.compactMap { store.movesById[$0]?.name } }
         func named(_ member: TeamMember, _ name: String) -> Bool {
             let species = store.name(forSpeciesId: member.speciesId)
-            return ShadowBattler.samePokemon(String(species.prefix { $0 != "(" }), name)
+            return PokemonNameMatching.samePokemon(String(species.prefix { $0 != "(" }), name)
         }
         // Ours: the member whose charged moves are on the buttons.
         let overlap = team.map { m in moves(of: m).filter { name in t.myMoves.contains { EnergyTracker.sameMove($0, name) } }.count }
@@ -330,7 +330,7 @@ final class BattleCoachModel {
         var energy: [Int: Int] = [:]
         for (index, member) in opponents.enumerated() {
             guard let name = store.pokemonById[member.speciesId]?.speciesName,
-                  let estimate = estimates.first(where: { SwitchTracker.matches(OpponentCatalog.key($0.name), OpponentCatalog.key(name)) })
+                  let estimate = estimates.first(where: { PokemonNameMatching.matches(OpponentCatalog.key($0.name), OpponentCatalog.key(name)) })
             else { continue }
             energy[index] = Int(estimate.energy / 5) * 5
         }

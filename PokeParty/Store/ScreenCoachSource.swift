@@ -63,6 +63,7 @@ final class ScreenCoachSource {
 
     private let scanner = ScreenScanner()
     private var task: Task<Void, Never>?
+    private let adviceTasks = CoachingTasks()
     private var reader: ShadowReader?
     private var shadow: ShadowBattler?
     private var startUptime: TimeInterval = 0
@@ -87,6 +88,7 @@ final class ScreenCoachSource {
     func start(into link: PhoneLinkServer, moves: some Collection<Move>, catalog: OpponentCatalog?,
                advisor: BattleAdvisor? = nil, team: [TeamMember] = []) {
         guard !isRunning else { return }
+        let sessionID = adviceTasks.startSession()
         errorMessage = nil
         shadowIntent = nil
         shadowCalls = []
@@ -134,12 +136,18 @@ final class ScreenCoachSource {
             }
         }
         reader.onSnapshot = { [weak self, weak link] snapshot, t in
+            guard let self, adviceTasks.sessionID == sessionID else { return }
             link?.receiveLocally(.snapshot(snapshot))
-            guard let self else { return }
+            let battleNumber = shadow?.switches.battleNumber
             shadow?.apply(snapshot, at: t - startUptime)
-            rollOutShield()
-            adviseSwitch(at: t - startUptime)
-            adviseEndgame()
+            if shadow?.switches.battleNumber != battleNumber || shadow?.switches.inBattle != true {
+                adviceTasks.cancelAll()
+            }
+            if shadow?.switches.inBattle == true {
+                rollOutShield()
+                adviseSwitch(at: t - startUptime)
+                adviseEndgame()
+            }
             if driver.isDriving, shadow != nil, let reader = self.reader {
                 driver.step(&shadow!, snapshot: snapshot, reader: reader, at: t - startUptime)
             }
@@ -159,12 +167,12 @@ final class ScreenCoachSource {
             }
         }
         reader.onSprite = { [weak self] print, t in
-            guard let self else { return }
+            guard let self, adviceTasks.sessionID == sessionID else { return }
             shadow?.opponentSprite(print, at: t - startUptime)
         }
         reader.onOpponent = { [weak self, weak link] reading, icons, t in
+            guard let self, adviceTasks.sessionID == sessionID else { return }
             link?.receiveLocally(.opponent(name: reading.name, cp: reading.cp, icons: icons))
-            guard let self else { return }
             shadow?.opponentSeen(reading.name, cp: reading.cp, icons: icons, at: t - startUptime)
         }
         self.reader = reader
@@ -176,9 +184,11 @@ final class ScreenCoachSource {
             guard let self else { return }
             do {
                 await scanner.use(source)
+                try Task.checkCancellation()
                 if drives {
                     do { try await driver.start() } catch { errorMessage = "Couldn't take the input: \(error.localizedDescription)" }
                 }
+                try Task.checkCancellation()
                 if self.writer != nil { await startClicks() }
                 // 30 fps for the minigame's bubbles (they move ~0.5 of the screen a second); the readers take every
                 // third (`ShadowReader.fullInterval`) and the recording 10 fps, as before.
@@ -198,6 +208,7 @@ final class ScreenCoachSource {
             } catch {
                 errorMessage = error.localizedDescription
             }
+            adviceTasks.stopSession()
             await finishRecording()
             isRunning = false
             self.reader = nil
@@ -206,6 +217,7 @@ final class ScreenCoachSource {
     }
 
     func stop() {
+        adviceTasks.stopSession()
         driver.stop()
         task?.cancel()
         task = nil
@@ -217,8 +229,7 @@ final class ScreenCoachSource {
     /// offer shows) and replace the quick call when they land.
     private func rollOutShield() {
         guard let advisor, let request = shadow?.takeRolloutRequest() else { return }
-        Task { [weak self] in
-            let advice = await Task.detached(priority: .userInitiated) { advisor.shieldByRollout(request.situation) }.value
+        adviceTasks.submit(.shield, operation: { advisor.shieldByRollout(request.situation) }) { [weak self] advice in
             guard let self, let advice else { return }
             shadow?.refineShield(advice, throwIndex: request.throwIndex)
             publish()
@@ -251,17 +262,14 @@ final class ScreenCoachSource {
         guard let advisor else { return }
         if let request = shadow?.takePickRequest() {
             let situation = request.situation, fainted = request.fainted
-            Task { [weak self] in
-                let advice = await Task.detached(priority: .userInitiated) { advisor.forcedPick(situation, fainted: fainted) }.value
+            adviceTasks.submit(.pick, operation: { advisor.forcedPick(situation, fainted: fainted) }) { [weak self] advice in
                 self?.shadow?.refinePick(advice, callIndex: request.callIndex)
                 self?.publish()
             }
         }
         guard let request = shadow?.takeSwitchRequest() else { return }
         let situation = request.situation
-        Task { [weak self] in
-            // Detached: the rollouts are CPU-bound and must stay off the main actor.
-            let advice = await Task.detached(priority: .userInitiated) { await advisor.switchAdvice(situation) }.value
+        adviceTasks.submit(.switchAdvice, operation: { await advisor.switchAdvice(situation) }) { [weak self] advice in
             guard let self else { return }
             shadow?.refineSwitch(advice, id: request.id, at: ProcessInfo.processInfo.systemUptime - startUptime)
             publish()
@@ -272,9 +280,7 @@ final class ScreenCoachSource {
     private func adviseEndgame() {
         guard let advisor, let request = shadow?.takeEndgameRequest() else { return }
         let situation = request.situation
-        Task { [weak self] in
-            // Detached: the search is CPU-bound and must stay off the main actor.
-            let call = await Task.detached(priority: .userInitiated) { advisor.endgame(situation) }.value
+        adviceTasks.submit(.endgame, operation: { advisor.endgame(situation) }) { [weak self] call in
             guard let self else { return }
             shadow?.refineEndgame(call, id: request.id, at: ProcessInfo.processInfo.systemUptime - startUptime)
             publish()

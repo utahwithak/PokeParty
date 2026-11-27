@@ -180,7 +180,7 @@ final class BattleDriver {
             if line.text.uppercased().hasPrefix("EXCELLENT") { return true }
             if undercharging, line.text.uppercased().hasPrefix("NICE") { return true }
             guard let r = line.text.range(of: " used ", options: .caseInsensitive), let mine = shadow.switches.activeName else { return false }
-            return ShadowBattler.samePokemon(String(line.text[..<r.lowerBound]), mine)
+            return PokemonNameMatching.samePokemon(String(line.text[..<r.lowerBound]), mine)
         }) {
             minigameOver.set()
             pendingCharge = nil
@@ -403,7 +403,7 @@ final class BattleDriver {
             if text.hasPrefix("BLOCKED") || text.contains("ATTACK INCOMING") || text.contains("PROTECT SHIELD")
                 || text.hasPrefix("NOT NOW") { return true }
             guard let r = line.text.range(of: " used ", options: .caseInsensitive) else { return false }
-            return mine.map { !ShadowBattler.samePokemon(String(line.text[..<r.lowerBound]), $0) } ?? false
+            return mine.map { !PokemonNameMatching.samePokemon(String(line.text[..<r.lowerBound]), $0) } ?? false
         }
     }
 
@@ -472,7 +472,7 @@ final class BattleDriver {
         }
     }
 
-    /// The party-select screen: the party shown is checked against the HUD's team (`SwitchTracker.partyMatch`);
+    /// The party-select screen: the party shown is checked against the HUD's team (`PokemonNameMatching.partyMatch`);
     /// ours is started with "USE THIS PARTY", anything else is swiped past to find it.
     private func stepParty(_ screen: PartyScreen, team: [String], family: ((String) -> String?)?, reader: ShadowReader,
                            at t: TimeInterval) {
@@ -480,14 +480,14 @@ final class BattleDriver {
         guard team.count == 3 else { stop(reason: "no team in the HUD to check the party against"); return }
         let names = screen.members.map(\.name)
         guard names.count == 3, let title = screen.title else { return }
-        if let read = partyRead, read.title == title, zip(read.names, names).allSatisfy({ ShadowBattler.samePokemon($0, $1) }) {
+        if let read = partyRead, read.title == title, zip(read.names, names).allSatisfy({ PokemonNameMatching.samePokemon($0, $1) }) {
             partyRead?.count += 1
         } else {
             partyRead = (title, names, 1)
         }
         guard let read = partyRead, read.count >= Self.partyReads else { return }
 
-        switch SwitchTracker.partyMatch(names, team: team, family: family) {
+        switch PokemonNameMatching.partyMatch(names, team: team, family: family) {
         case .matches:
             if let used = partyUsedAt, t - used < Self.partyUseRetry { return }
             guard partyUses < Self.partyUseTries else {

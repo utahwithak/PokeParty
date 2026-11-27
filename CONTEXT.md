@@ -78,13 +78,20 @@ Recently reworked. Notable structure:
   by transport, recordings, readers, and trackers. It depends only on Foundation.
   Text parsers and pixel readers stay in the app; the replay CLI uses the same
   outcome type instead of a stub.
-- `Sources/BattleTracking` owns HP, energy, shields, and switch timers, depending
-  on `BattleObservation` and `BattleCore`. Screen tap coordinates stay in the app.
-  `SwitchTracker` stays in the app until its roster-matching dependencies are separated.
+- `Sources/BattleTracking` owns HP, energy, shields, switch timers, and roster/switch
+  state, depending on `BattleObservation` and `BattleCore`. Screen tap coordinates
+  stay in the app. `PokemonNameMatching` and party-slot interpretation live in
+  `BattleObservation`; neither requires trackers or screen readers.
 - `BattleSituation.swift` defines the observation-to-advice contract independently
   of `ShadowBattler`. The tracker produces it; `BattleAdvisor` consumes it and returns
-  standalone shield, switch, and throw advice values. Catalog name normalization
-  remains in the app adapter.
+  standalone shield, switch, and throw advice values. The advisor uses shared
+  observation matching directly, without depending on tracker matching helpers.
+- `CoachingTasks` owns one task per advice kind. Stop, restart, and battle transitions
+  invalidate pending work; publication checks both session and request identity.
+  `SwitchTracker.battleNumber` detects explicit and inferred rematches. `ShadowBattler`
+  clears pending-advice latches before requesting advice for a new battle.
+  Endgame search checks cancellation at search boundaries; rollouts check between
+  batches. Cancelled computations cannot publish results.
 - Keep UI state on `MainActor`; package targets have no default actor isolation.
   Transfer Sendable values to explicit background computation, and keep simulation
   configuration per instance (including `ThreeVThreeBattle.ratesCarriedState`).

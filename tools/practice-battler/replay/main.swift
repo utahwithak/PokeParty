@@ -80,7 +80,7 @@ if !CommandLine.arguments.contains("--no-advisor"), let gm = try? JSONDecoder().
             guard key.count >= 4, let species = byKey[key] ?? byKey.filter({ $0.key.hasPrefix(key) && entries[$0.value.speciesId] != nil })
                 .min(by: { $0.key.count < $1.key.count })?.value else { continue }
             // Its two charged moves seen most while it was out (any seen, when it never was).
-            let seen = labelsBy.filter { SwitchTracker.matches($0.key, name) }.values.reduce(into: [String: Int]()) { $0.merge($1, uniquingKeysWith: +) }
+            let seen = labelsBy.filter { PokemonNameMatching.matches($0.key, name) }.values.reduce(into: [String: Int]()) { $0.merge($1, uniquingKeysWith: +) }
             func count(_ id: String) -> Int {
                 guard let m = movesById[id] else { return 0 }
                 return seen.filter { EnergyTracker.sameMove($0.key, m.name) }.values.reduce(0, +)

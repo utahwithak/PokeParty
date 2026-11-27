@@ -340,3 +340,16 @@ public nonisolated struct IconColor: Equatable, Sendable, Codable {
 public nonisolated enum BattleOutcome: String, Codable, Sendable {
     case win, loss
 }
+
+public extension PartyScreen {
+    /// Party order when all names are present; otherwise the canonical screen positions identify slots.
+    var slots: [(slot: Int, member: PartyMember)] {
+        if members.count == 3 { return members.enumerated().map { ($0.offset, $0.element) } }
+        let positions = [0.23, 0.50, 0.76]
+        return members.compactMap { member in
+            guard let slot = positions.indices.min(by: { abs(positions[$0] - member.x) < abs(positions[$1] - member.x) }),
+                  abs(positions[slot] - member.x) < 0.07 else { return nil }
+            return (slot, member)
+        }
+    }
+}

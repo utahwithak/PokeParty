@@ -224,11 +224,11 @@ nonisolated struct ShadowBattler: Sendable {
             guard let i = switchCall, calls[i].human == nil, calls[i].reason != nil || t - calls[i].t >= Self.pickWait,
                   case let name = String(calls[i].intended.dropFirst("pick ".count)),
                   // Someone already came in (the pick went, and the prompt is read on for a moment): no second pick.
-                  switches.activeName.map({ active in fainted.map { Self.samePokemon(active, $0) } ?? true }) ?? true,
-                  let option = prompt.options.first(where: { Self.samePokemon($0.name, name) })
+                  switches.activeName.map({ active in fainted.map { PokemonNameMatching.samePokemon(active, $0) } ?? true }) ?? true,
+                  let option = prompt.options.first(where: { PokemonNameMatching.samePokemon($0.name, name) })
                       // The first option only when the pick's name wasn't read on the prompt at all — not when it
                       // was and has gone (it's the one coming in; the option left is the wrong Pokémon).
-                      ?? (lastPromptOptions.contains { Self.samePokemon($0, name) } ? nil : prompt.options.first)
+                      ?? (lastPromptOptions.contains { PokemonNameMatching.samePokemon($0, name) } ? nil : prompt.options.first)
             else { return nil }
             return .pick(x: option.x, name: option.name)
         }
@@ -262,7 +262,7 @@ nonisolated struct ShadowBattler: Sendable {
                     return .fastMove
                 case .switchTo(let name):
                     if switches.switchReadyIn(at: t) == 0, !switches.cardTapPending(at: t),
-                       let slot = switches.bench.first(where: { $0.name.map { Self.samePokemon($0, name) } ?? false })
+                       let slot = switches.bench.first(where: { $0.name.map { PokemonNameMatching.samePokemon($0, name) } ?? false })
                            ?? switches.benchSlot(forSpecies: name) {
                         return .switchTo(card: slot.card, name: slot.name ?? name)
                     }
@@ -288,7 +288,7 @@ nonisolated struct ShadowBattler: Sendable {
            switches.myAlive != 1,
            switches.switchReadyIn(at: t) == 0, !switches.cardTapPending(at: t),
            // By name; with one on the bench (names unknown without a party screen) it's that card.
-           let slot = switches.bench.first(where: { $0.name.map { Self.samePokemon($0, target) } ?? false })
+           let slot = switches.bench.first(where: { $0.name.map { PokemonNameMatching.samePokemon($0, target) } ?? false })
                ?? switches.benchSlot(forSpecies: target)
                ?? (switches.bench.count == 1 ? switches.bench.first : nil) {
             return .switchTo(card: slot.card, name: slot.name ?? target)
@@ -342,12 +342,12 @@ nonisolated struct ShadowBattler: Sendable {
 
     private mutating func notePrey(user: String, move: String, at t: TimeInterval) {
         let key = EnergyTracker.key(move)
-        if let a = opponent.active, SwitchTracker.matches(opponent.pokemon[a].name, user) {
+        if let a = opponent.active, PokemonNameMatching.matches(opponent.pokemon[a].name, user) {
             // Their Surf / Dive: a catch (only Cramorant's counts — others' are just moves, and harmless to track).
             if key == "SURF" || key == "DIVE", OpponentCatalog.key(opponent.pokemon[a].name).hasPrefix("cramorant") {
                 preyHeld[opponent.pokemon[a].name] = (hp.theirs.level ?? 1) > 0.5
             }
-        } else if let mine = switches.activeName, Self.samePokemon(user, mine), let a = opponent.active,
+        } else if let mine = switches.activeName, PokemonNameMatching.samePokemon(user, mine), let a = opponent.active,
                   preyHeld[opponent.pokemon[a].name] != nil, ourHitOnPrey == nil {
             ourHitOnPrey = (opponent.pokemon[a].name, t)
         }
@@ -635,7 +635,7 @@ nonisolated struct ShadowBattler: Sendable {
             let into = switches.activeName ?? "?"
             if let i = voluntaryCall {
                 let intended = String(calls[i].intended.dropFirst("switch to ".count))
-                close(i, human: "switched to \(into)", at: last, agrees: Self.samePokemon(intended, into))
+                close(i, human: "switched to \(into)", at: last, agrees: PokemonNameMatching.samePokemon(intended, into))
                 voluntaryCall = nil
             } else if let advice = switchAdvice, advice.advice.switchTo == nil, last - advice.t < Self.switchCallWindow,
                       // Advice within a reaction time of the switch showing came after the tap (the header lags it).
@@ -805,7 +805,7 @@ nonisolated struct ShadowBattler: Sendable {
         // A benched Pokémon's HP: its bar from when it was last out; one that hasn't been out is full. (The
         // switch cards' HP reads are biased low — a full Blastoise read 0.34–0.66 — so they aren't used.)
         s.myBenchHP = Dictionary(switches.bench.compactMap { slot in
-            slot.name.flatMap { name in myLastHP.first { SwitchTracker.matches($0.key, name) }?.value }.map { (slot.partyIndex, $0) }
+            slot.name.flatMap { name in myLastHP.first { PokemonNameMatching.matches($0.key, name) }?.value }.map { (slot.partyIndex, $0) }
         }, uniquingKeysWith: { a, _ in a })
         s.myEnergies = energy.energies
         let at = t ?? 0
@@ -865,6 +865,27 @@ nonisolated struct ShadowBattler: Sendable {
         prompt.options.first
     }
 
+    /// A rematch must not inherit in-flight latches or results from the previous battle.
+    private mutating func invalidatePendingAdvice() {
+        switchRequest = nil
+        switchInFlight = false
+        switchAskedFor = nil
+        switchAdvice = nil
+        switchRequestsMade += 1
+        pickRequest = nil
+        rolloutRequest = nil
+        shieldAdvice = nil
+        rolledShield = [:]
+        throwAdvice = nil
+        endgameRequest = nil
+        endgameInFlight = false
+        endgameAskedAt = nil
+        endgamePosition = nil
+        endgameDirective = nil
+        endgameCall = nil
+        endgameRequestsMade += 1
+    }
+
     // MARK: - Input
 
     mutating func apply(_ s: BattleSnapshot, at t: TimeInterval) {
@@ -878,7 +899,9 @@ nonisolated struct ShadowBattler: Sendable {
                 if let slot = buttons.min(by: { abs($0.1 - label.x) < abs($1.1 - label.x) })?.0 { effects[slot] = label.effect }
             }
         }
+        let previousBattle = switches.battleNumber
         switches.apply(s, at: t)
+        if switches.battleNumber != previousBattle { invalidatePendingAdvice() }
         shields.apply(s, at: t)
         energy.apply(s, at: t)
         _ = switches.takeNotes()
@@ -900,8 +923,8 @@ nonisolated struct ShadowBattler: Sendable {
             guard text.lowercased().hasPrefix("go,") else { continue }
             let name = String(text.dropFirst(3)).trimmingCharacters(in: CharacterSet(charactersIn: " !."))
             guard name.filter(\.isLetter).count >= 3,
-                  !switches.teamNames.contains(where: { Self.samePokemon($0, name) }),
-                  !switches.roster.contains(where: { $0.map { Self.samePokemon($0, name) } ?? false }) else { continue }
+                  !switches.teamNames.contains(where: { PokemonNameMatching.samePokemon($0, name) }),
+                  !switches.roster.contains(where: { $0.map { PokemonNameMatching.samePokemon($0, name) } ?? false }) else { continue }
             sendInAt = t
         }
     }
@@ -979,7 +1002,7 @@ nonisolated struct ShadowBattler: Sendable {
             opponent.mine = name
             opponent.hitShare = { them, move in catalog?.hitShare(opponent: them, fastMove: move, mine: name) }
             opponent.hitEffect = { them, move in catalog?.effectiveness(attacker: them, fastMove: move, defender: name) }
-            let ours = myFastMoves.first { Self.samePokemon($0.key, name) }?.value
+            let ours = myFastMoves.first { PokemonNameMatching.samePokemon($0.key, name) }?.value
             opponent.ourEffect = { them in ours.flatMap { catalog?.effectiveness(attacker: name, fastMove: $0, defender: them) } }
         }
         if let flash = s.flash {
@@ -1018,7 +1041,7 @@ nonisolated struct ShadowBattler: Sendable {
             let thrown = banner.flatMap { line -> EnergyTracker.Move? in
                 guard let range = line.range(of: " used ", options: .caseInsensitive) else { return nil }
                 let mine = hidden.active.flatMap { switches.roster[$0] } ?? switches.activeName
-                guard let mine, Self.samePokemon(String(line[..<range.lowerBound]), mine) else { return nil }
+                guard let mine, PokemonNameMatching.samePokemon(String(line[..<range.lowerBound]), mine) else { return nil }
                 let move = EnergyTracker.key(String(line[range.upperBound...]))
                 return hidden.ready.first { EnergyTracker.sameMove($0.name, move) }
             }
@@ -1089,10 +1112,10 @@ nonisolated struct ShadowBattler: Sendable {
         }
         if let pick = pickedAfter {
             // The next name in that's one of the options (the header shows other text mid-animation).
-            if let name = switches.activeName, !(pick.before.map { SwitchTracker.matches($0, name) } ?? false),
-               pick.options.isEmpty || pick.options.contains(where: { Self.samePokemon($0, name) }) {
+            if let name = switches.activeName, !(pick.before.map { PokemonNameMatching.matches($0, name) } ?? false),
+               pick.options.isEmpty || pick.options.contains(where: { PokemonNameMatching.samePokemon($0, name) }) {
                 let intended = calls[pick.index].intended.dropFirst("pick ".count)
-                close(pick.index, human: "picked \(name)", at: nil, agrees: Self.samePokemon(String(intended), name))
+                close(pick.index, human: "picked \(name)", at: nil, agrees: PokemonNameMatching.samePokemon(String(intended), name))
                 pickedAfter = nil
             } else if t - pick.t > Self.pickWindow {
                 close(pick.index, human: "no pick seen", at: nil, agrees: nil)
@@ -1107,7 +1130,7 @@ nonisolated struct ShadowBattler: Sendable {
         if let i = switchCall, let prompt = switches.prompt, y > 0.76, y < 0.96,
            let option = prompt.options.min(by: { abs($0.x - x) < abs($1.x - x) }) {
             close(i, human: "picked \(option.name)", at: t,
-                  agrees: Self.samePokemon(String(calls[i].intended.dropFirst("pick ".count)), option.name))
+                  agrees: PokemonNameMatching.samePokemon(String(calls[i].intended.dropFirst("pick ".count)), option.name))
             switchCall = nil
             return
         }
@@ -1218,12 +1241,6 @@ nonisolated struct ShadowBattler: Sendable {
         }
     }
 
-    /// Whether two names are the same Pokémon: a species name vs a nickname that starts like it, or OCR slips.
-    static func samePokemon(_ a: String, _ b: String) -> Bool {
-        let ka = OpponentCatalog.key(a), kb = OpponentCatalog.key(b)
-        return SwitchTracker.matches(a, b) || (min(ka.count, kb.count) >= 4 && (ka.hasPrefix(kb) || kb.hasPrefix(ka)))
-    }
-
     /// Whether a call's move is the one thrown (engine names vs button names: "Rock Wrecker" / "ROCKWRECKER").
     private static func same(_ intended: String?, _ thrown: String) -> Bool {
         intended.map { EnergyTracker.sameMove($0, thrown) } ?? false
@@ -1240,16 +1257,16 @@ nonisolated struct ShadowBattler: Sendable {
     /// A charged move's banner: the hit to put in once it's known whether a shield took it.
     private mutating func noteHit(user: String, move: String, at t: TimeInterval) {
         guard let ours = switches.activeName else { return }
-        if Self.samePokemon(user, ours) { energy.noteThrow(named: move) }
+        if PokemonNameMatching.samePokemon(user, ours) { energy.noteThrow(named: move) }
         guard let catalog, let a = opponent.active else { return }
         if let last = lastHitBanner, t - last.t < Self.sameBannerWindow,
-           Self.samePokemon(last.user, user), EnergyTracker.sameMove(last.move, move) { return }
+           PokemonNameMatching.samePokemon(last.user, user), EnergyTracker.sameMove(last.move, move) { return }
         resolveHit(at: t, force: true)
         let them = opponent.pokemon[a], form = them.species?.name ?? them.name
-        if Self.samePokemon(user, ours), let share = catalog.chargedShare(attacker: ours, move: move, defender: form) {
+        if PokemonNameMatching.samePokemon(user, ours), let share = catalog.chargedShare(attacker: ours, move: move, defender: form) {
             pendingHit = PendingHit(onTheirs: true, defender: them.name, move: move, share: share, at: t,
                                     levelBefore: hp.theirs.level, shieldsBefore: shields.opponentShields)
-        } else if Self.samePokemon(user, them.name), let share = catalog.chargedShare(attacker: form, move: move, defender: ours) {
+        } else if PokemonNameMatching.samePokemon(user, them.name), let share = catalog.chargedShare(attacker: form, move: move, defender: ours) {
             pendingHit = PendingHit(onTheirs: false, defender: ours, move: move, share: share, at: t,
                                     levelBefore: hp.mine.level, shieldsBefore: shields.myShields)
         } else {
@@ -1273,7 +1290,7 @@ nonisolated struct ShadowBattler: Sendable {
         guard !shielded else { return }
         let bar = hit.onTheirs ? hp.theirs : hp.mine
         let out = hit.onTheirs ? opponent.active.map { opponent.pokemon[$0].name } : switches.activeName
-        guard let out, Self.samePokemon(out, hit.defender), let level = bar.level, let before = hit.levelBefore,
+        guard let out, PokemonNameMatching.samePokemon(out, hit.defender), let level = bar.level, let before = hit.levelBefore,
               level > before - hit.share / 2 else { return }
         let estimate = max(0, before - hit.share)
         hp.estimate(hit.onTheirs ? .theirs : .mine, level: estimate, at: t)

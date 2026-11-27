@@ -74,7 +74,7 @@ nonisolated struct BattleAdvisor: Sendable {
         self.nets = nets
         self.shieldsByNet = shieldsByNet
         self.team = team.map { Member(battler: $0.battler, names: [$0.speciesName]) }
-        pokemonByName = Dictionary(pokemon.filter { !$0.isShadow }.map { (OpponentCatalog.key($0.speciesName), $0) },
+        pokemonByName = Dictionary(pokemon.filter { !$0.isShadow }.map { (PokemonNameMatching.speciesKey($0.speciesName), $0) },
                                    uniquingKeysWith: { a, _ in a })
         entries = Dictionary(rankings.map { ($0.speciesId, $0) }, uniquingKeysWith: { a, _ in a })
         self.moves = Dictionary(moves.map { ($0.moveId, $0) }, uniquingKeysWith: { a, _ in a })
@@ -267,8 +267,8 @@ nonisolated struct BattleAdvisor: Sendable {
         guard moves.count > 1 else { return (moves, moves.map { _ in 1 }) }
 
         // Known for sure: thrown this battle, or set in the HUD's Opponent Check.
-        let key = OpponentCatalog.key(c.opponent)
-        let known = c.knownOpponents.first { $0.screenKey == key || SwitchTracker.matches($0.screenKey, key) }?.chargedMoveIds ?? []
+        let key = PokemonNameMatching.speciesKey(c.opponent)
+        let known = c.knownOpponents.first { $0.screenKey == key || PokemonNameMatching.matches($0.screenKey, key) }?.chargedMoveIds ?? []
         func isKnown(_ m: BattleMove) -> Bool {
             known.contains(m.moveId) || c.opponentSeenMoves.contains { ObservationTextMatching.sameMove($0, m.name) }
         }
@@ -452,6 +452,7 @@ nonisolated struct BattleAdvisor: Sendable {
     /// (`ThreeVThreeBattle.quickSwapTurns`), as the engine's own switches pay. Slow; run it off the main
     /// thread. Nil when the state can't be set up.
     func switchAdvice(_ c: BattleSituation) async -> BattleSwitchAdvice? {
+        guard !Task.isCancelled else { return nil }
         guard c.mySwitchIn <= 0 else { return nil }
         // Preserve a winning alignment before considering emergency rules or speculative back-line rollouts.
         if let winning = winningMatchup(c) { return winning }
@@ -468,6 +469,7 @@ nonisolated struct BattleAdvisor: Sendable {
         let stayScore = score(stay, against: fields)
         var best: (name: String, score: Double)?
         for j in s.mine.indices where j != s.myActive {
+            guard !Task.isCancelled else { return nil }
             var line = base
             line.lead = j
             line.swappingIn = true
@@ -475,6 +477,7 @@ nonisolated struct BattleAdvisor: Sendable {
             if value > best?.score ?? -1 { best = (s.mine[j].speciesName, value) }
         }
         func pct(_ x: Double) -> String { "\(Int((x * 100).rounded()))" }
+        guard !Task.isCancelled else { return nil }
         guard let best, best.score - stayScore >= Self.switchMargin else {
             return .init(switchTo: nil, reason: "stay \(pct(stayScore))" + (best.map { " vs \($0.name) \(pct($0.score))" } ?? ""))
         }
@@ -573,9 +576,10 @@ nonisolated struct BattleAdvisor: Sendable {
     /// The forced pick after a faint: whichever of our others plays out best from here, staying in against their
     /// active (no switch cost — a forced switch is free). Nil when the state can't be set up.
     func forcedPick(_ c: BattleSituation, fainted: String?) -> BattleSwitchAdvice? {
+        guard !Task.isCancelled else { return nil }
         var c = c
         // The fainted one is out of the reckoning: mark it so `rolloutState` drops it.
-        if let fainted, let index = c.myRoster.firstIndex(where: { $0.map { SwitchTracker.matches($0, fainted) } ?? false }) {
+        if let fainted, let index = c.myRoster.firstIndex(where: { $0.map { PokemonNameMatching.matches($0, fainted) } ?? false }) {
             c.myFainted.insert(index)
         }
         // The prompt lists exactly who's left; the roster's faints are a fallback (without a party screen the
@@ -625,6 +629,7 @@ nonisolated struct BattleAdvisor: Sendable {
         guard let fields = sampleFields(c, revealed: revealed, size: max(revealed.count, min(3, c.opponentAlive ?? 3))) else { return nil }
         var scored: [(name: String, score: Double)] = []
         for j in mine.indices {
+            guard !Task.isCancelled else { return nil }
             // Locked in like `switchAdvice`'s lines: each pick has to face their active first. Unlocked, the
             // rollout switches straight to whoever it likes and the pick barely counts — it chose Crustle into
             // Swalot, then the switch call said Gastrodon a few seconds later.
@@ -633,6 +638,7 @@ nonisolated struct BattleAdvisor: Sendable {
                             locked: true, theirSwitchIn: Int(c.opponentSwitchIn * 1000))
             scored.append((mine[j].speciesName, score(line, against: fields)))
         }
+        guard !Task.isCancelled else { return nil }
         scored.sort { $0.score > $1.score }
         func pct(_ x: Double) -> String { "\(Int((x * 100).rounded()))" }
         return .init(switchTo: scored[0].name, reason: scored.map { "\($0.name) \(pct($0.score))" }.joined(separator: " vs "))
@@ -645,6 +651,7 @@ nonisolated struct BattleAdvisor: Sendable {
     /// the Pokémon can be the better line. Slow (tens of 3v3 battles per move): run it off the main thread.
     /// Nil when the state can't be set up (team / opponent unknown); then the quick call stands.
     func shieldByRollout(_ c: BattleSituation) -> BattleShieldAdvice? {
+        guard !Task.isCancelled else { return nil }
         if let left = c.myShields, left <= 0 { return .init(shield: false, reason: "no shields left") }
         // Search the actual remaining team first, including on neutral, nonlethal hits. The learned
         // policy must not spend a shield that belongs to a proven farm-down / back-line continuation.
@@ -664,6 +671,7 @@ nonisolated struct BattleAdvisor: Sendable {
         struct Outcome { var name: String; var shield: Double; var take: Double; var lethal: Bool; var next: String? }
         var outcomes: [Outcome] = []
         for move in candidates {
+            guard !Task.isCancelled else { return nil }
             var me = mine[myActive], attacker = them
             me.startHp = Self.hp(c.myHP, of: me)
             me.reset(opponent: attacker)
@@ -722,6 +730,7 @@ nonisolated struct BattleAdvisor: Sendable {
             }
             outcomes.append(Outcome(name: move.name, shield: shield, take: take, lethal: lethal, next: next))
         }
+        guard !Task.isCancelled else { return nil }
         // Only a hit that would faint us is the rollouts' call (take the KO and farm with the next one, or
         // not): elsewhere the quick 1v1 call matched the human far better (30/44 vs 20/44 on 11 HUD sessions).
         let superEffective = zip(candidates, odds).contains { move, p in
@@ -802,6 +811,7 @@ nonisolated struct BattleAdvisor: Sendable {
     /// playing both sides with the learned shield / switch / farm policies.
     private func score(_ line: Line, against fields: [[BattlePokemon]]) -> Double {
         let shieldNet = nets.shield, switchNet = nets.switch, farmNet = nets.farm
+        guard !Task.isCancelled else { return 0 }
         let scores = Self.parallelMap(fields.count) { k in
             var battle = ThreeVThreeBattle(
                 teamA: line.team, teamB: fields[k], leadA: line.lead, leadB: line.theirActive,
@@ -869,8 +879,8 @@ nonisolated struct BattleAdvisor: Sendable {
     }
 
     private func member(_ m: Int, isNamed name: String) -> Bool {
-        let key = OpponentCatalog.key(name)
-        return team[m].names.contains { OpponentCatalog.key($0).hasPrefix(key) || SwitchTracker.matches($0, name) }
+        let key = PokemonNameMatching.speciesKey(name)
+        return team[m].names.contains { PokemonNameMatching.speciesKey($0).hasPrefix(key) || PokemonNameMatching.matches($0, name) }
     }
 
     private func benchHP(_ c: BattleSituation, member m: Int) -> Double? {
@@ -950,6 +960,7 @@ nonisolated struct BattleAdvisor: Sendable {
     /// Search the known remaining teams with their carried resources. Run off the main thread.
     /// Nil when the remaining roster or the required current-state readings are unavailable.
     func endgame(_ c: BattleSituation, budget: Int = EndgameSolver.defaultBudget) -> EndgameSolver.Call? {
+        guard !Task.isCancelled else { return nil }
         guard let state = endgameState(c) else { return nil }
         let analysis = EndgameSolver.analyze(state, budget: budget)
         // Do not delay a live directive for repeated energy-sensitivity searches.
@@ -1041,6 +1052,7 @@ nonisolated struct BattleAdvisor: Sendable {
     /// Unlike the net, this compares winning continuations with the same shield choice for every
     /// candidate move. Never uses a future move banner to decide whether to shield now.
     func winningShield(_ c: BattleSituation, budget: Int = EndgameSolver.defaultBudget) -> BattleShieldAdvice? {
+        guard !Task.isCancelled else { return nil }
         guard let state = endgameState(c), state.myShields > 0 else { return nil }
         var me = state.mine[state.active], them = state.them
         me.reset(opponent: them)
@@ -1125,8 +1137,8 @@ nonisolated struct BattleAdvisor: Sendable {
         }
         if let best = team.max(by: { overlap($0) < overlap($1) }), overlap(best) > 0 { return best.battler }
         guard let name = c.myName else { return nil }
-        let key = OpponentCatalog.key(name)
-        return team.first { m in m.names.contains { OpponentCatalog.key($0).hasPrefix(key) || SwitchTracker.matches($0, name) } }?.battler
+        let key = PokemonNameMatching.speciesKey(name)
+        return team.first { m in m.names.contains { PokemonNameMatching.speciesKey($0).hasPrefix(key) || PokemonNameMatching.matches($0, name) } }?.battler
     }
 
     /// Theirs at the rankings' stats and moveset, with the believed fast move and the moves seen.
@@ -1137,11 +1149,11 @@ nonisolated struct BattleAdvisor: Sendable {
 
     private func opponentPokemon(name: String, form: String? = nil, fastMove: String?, seenMoves: [String], shields: Int?,
                                  known: [BattleKnownOpponent] = []) -> BattlePokemon? {
-        let key = OpponentCatalog.key(name)
+        let key = PokemonNameMatching.speciesKey(name)
         // As the HUD has it (exact species and form, moveset, shadow): the believed fast move unless it was
         // picked by hand, and charged moves seen thrown first.
-        if let k = known.first(where: { $0.screenKey == key || SwitchTracker.matches($0.screenKey, key) }),
-           let species = pokemonByName[OpponentCatalog.key(k.speciesName)] ?? pokemonByName.values.first(where: { $0.speciesId == k.speciesId }) {
+        if let k = known.first(where: { $0.screenKey == key || PokemonNameMatching.matches($0.screenKey, key) }),
+           let species = pokemonByName[PokemonNameMatching.speciesKey(k.speciesName)] ?? pokemonByName.values.first(where: { $0.speciesId == k.speciesId }) {
             let fast = k.fastConfirmed ? k.fastMoveId : (fastMove.flatMap { moveIdsByName[ObservationTextMatching.moveKey($0)] } ?? k.fastMoveId)
             var charged = seenMoves.compactMap { name in
                 species.chargedMoves.first { id in moves[id].map { ObservationTextMatching.sameMove($0.name, name) } ?? false }
@@ -1156,9 +1168,9 @@ nonisolated struct BattleAdvisor: Sendable {
         }
         // The form the opponent model resolved from the CP, icons and moves seen ("Kyurem" → Kyurem (White)).
         // Else forms show without theirs ("Gourgeist" is "Gourgeist (Average)"): a ranked one starting with the name.
-        guard let species = form.flatMap({ pokemonByName[OpponentCatalog.key($0)] })
+        guard let species = form.flatMap({ pokemonByName[PokemonNameMatching.speciesKey($0)] })
                 ?? pokemonByName[key]
-                ?? pokemonByName.first(where: { SwitchTracker.matches($0.key, key) })?.value
+                ?? pokemonByName.first(where: { PokemonNameMatching.matches($0.key, key) })?.value
                 ?? pokemonByName.filter({ key.count >= 4 && $0.key.hasPrefix(key) })
                     .min(by: { (entries[$0.value.speciesId] == nil ? 1 : 0, $0.key.count) < (entries[$1.value.speciesId] == nil ? 1 : 0, $1.key.count) })?.value
         else { return nil }

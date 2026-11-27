@@ -86,7 +86,7 @@ nonisolated struct OpponentCatalog: Sendable {
     }
 
     static func key(_ name: String) -> String {
-        SwitchTracker.latinLookalikes(name).lowercased().filter { $0.isLetter && $0.isASCII }
+        PokemonNameMatching.speciesKey(name)
     }
 
     /// The species an opponent's name (as read) is: exact, else the closest within the tracker's tolerance,
@@ -94,7 +94,7 @@ nonisolated struct OpponentCatalog: Sendable {
     private func entry(opponent name: String) -> Entry? {
         let k = Self.key(name)
         if let e = entries[k] { return e }
-        let close = entries.keys.filter { SwitchTracker.matches($0, k) }
+        let close = entries.keys.filter { PokemonNameMatching.matches($0, k) }
         if let best = close.min(by: { (ranked.contains($0) ? 0 : 1, FaintedMessage.editDistance($0, k)) < (ranked.contains($1) ? 0 : 1, FaintedMessage.editDistance($1, k)) }) {
             return entries[best]
         }

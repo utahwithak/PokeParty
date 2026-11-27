@@ -116,6 +116,9 @@ nonisolated enum EndgameSolver {
         var lines: [Action: [String]] = [:]
         for option in options where option.outcome == .win { lines[option.action] = search.line(from: state, first: option.action) }
         let line = options.first(where: { $0.outcome == .win }).flatMap { lines[$0.action] } ?? []
+        guard !Task.isCancelled else {
+            return Analysis(options: [], line: [], segments: search.segments, exhausted: true)
+        }
         return Analysis(options: options, lines: lines, line: line, segments: search.segments, exhausted: search.exhausted)
     }
 
@@ -152,6 +155,7 @@ nonisolated enum EndgameSolver {
         let take = outcome(shield: false)
         // A proven tanking win already answers the resource decision.
         let shield = take == .win ? Outcome.unknown : outcome(shield: true)
+        guard !Task.isCancelled else { return ShieldAnalysis(shield: .unknown, take: .unknown) }
         return ShieldAnalysis(shield: shield, take: take)
     }
 
@@ -177,6 +181,7 @@ nonisolated enum EndgameSolver {
         if winnable(100) { return 100 }
         var low = 0, high = 100   // winnable at low, not at high
         while high - low > 2 {
+            guard !Task.isCancelled else { return nil }
             let mid = (low + high) / 2
             if winnable(mid) { low = mid } else { high = mid }
         }
@@ -199,7 +204,7 @@ nonisolated enum EndgameSolver {
         let budget: Int
         var segments = 0
         private let deadline = ProcessInfo.processInfo.systemUptime + 0.8
-        var exhausted: Bool { segments >= budget || ProcessInfo.processInfo.systemUptime >= deadline }
+        var exhausted: Bool { Task.isCancelled || segments >= budget || ProcessInfo.processInfo.systemUptime >= deadline }
         private var memo: [Key: Outcome] = [:]
         /// A winning choice at each node solved as a win (for spelling out the line).
         private var winning: [Key: Action] = [:]

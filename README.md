@@ -45,18 +45,21 @@ configured) to fetch data on first launch.
   policy inference. Its policy JSON files are package resources, loaded through
   `Bundle.module`. Both the Xcode app and the benchmark CLI consume this module.
 - `Sources/BattleObservation/` — Foundation-only snapshot and HUD values used
-  by the phone link, recorded sessions, screen readers, and trackers.
-- `Sources/BattleTracking/` — HP, energy, shield, and switch-timer state machines.
+  by the phone link, recorded sessions, screen readers, and trackers. Shared
+  species, nickname, and party matching also lives here, independently of trackers.
+- `Sources/BattleTracking/` — HP, energy, shield, switch-timer, and roster/switch
+  state machines.
   Depends on `BattleObservation` and `BattleCore`; no screen-reader or UI dependencies.
 - `PokeParty/Engine/` — team analysis, ranking/search orchestration, coaching,
-  and roster/switch recognition that still depends on app-specific matching.
+  and opponent inference.
   `BattleSituation.swift` defines the values passed from tracking to coaching;
   the advisor uses these independently of `ShadowBattler`.
 - `PokeParty/Services/` — data loading (`DataService` + SwiftData-backed
   `ResourceCache`) and screen readers. Pure IV math lives in `BattleCore`; the main-actor
   `IVRankCache` remains in the app.
 - `PokeParty/Store/` / `PokeParty/Views/` — observable state and the SwiftUI
-  front end.
+  front end. `CoachingTasks` owns background advice by session and advice kind,
+  forwards cancellation, and rejects superseded or stopped-session results.
 
 ## Package tests and command-line tools
 

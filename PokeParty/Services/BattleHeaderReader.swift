@@ -252,9 +252,6 @@ nonisolated enum ShieldPromptText {
 // MARK: - Party select
 
 nonisolated enum PartySelectText {
-    /// Where the three names sit, roughly (fractions of the screen's width); the carousel moves them a little.
-    static let slotX = [0.23, 0.50, 0.76]
-
     static func parse(_ lines: [ScreenLine]) -> PartyScreen? {
         let keys = lines.map { $0.text.uppercased().filter(\.isLetter) }
         // "CHOOSE YOUR PARTY" sometimes reads as "CHOOSE 4497 PARTY"; the button is the other anchor.
@@ -283,15 +280,7 @@ nonisolated enum PartySelectText {
         return PartyScreen(title: title, members: members.sorted { $0.x < $1.x }, useButtonX: use.map { $0.x ?? 0.5 }, useButtonY: use?.y)
     }
 
-    /// Which party slot (0, 1, 2) each name is in: by order when all three were read, else by position.
-    static func slots(_ screen: PartyScreen) -> [(slot: Int, member: PartyMember)] {
-        if screen.members.count == 3 { return screen.members.enumerated().map { ($0.offset, $0.element) } }
-        return screen.members.compactMap { member in
-            guard let slot = slotX.indices.min(by: { abs(slotX[$0] - member.x) < abs(slotX[$1] - member.x) }),
-                  abs(slotX[slot] - member.x) < 0.07 else { return nil }
-            return (slot, member)
-        }
-    }
+
 }
 
 // MARK: - Faint messages

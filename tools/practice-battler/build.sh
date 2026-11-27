@@ -28,7 +28,7 @@ OPPONENT=($E/OpponentTracker.swift $E/OpponentCatalog.swift
 ENGINE=($E/BattleSituation.swift $E/BattleAdvisor.swift $E/EndgameSolver.swift $E/ThrowRules.swift $E/ThrowObservation.swift
         $E/ThrowAlert.swift $E/BattleCoach.swift $E/BackLineGuess.swift $E/TeamFinder.swift
         $E/MetaGame.swift $M/Team.swift $M/League.swift)
-swiftc -O "${CORE_FLAGS[@]}" -D BETA_SCAN -o bin/replay replay/main.swift ../../PokeParty/Store/BattleReplay.swift $E/SwitchTracker.swift $E/ShadowBattler.swift "${OPPONENT[@]}" "${ENGINE[@]}" "${READERS[@]}"
+swiftc -O "${CORE_FLAGS[@]}" -D BETA_SCAN -o bin/replay replay/main.swift ../../PokeParty/Store/BattleReplay.swift $E/ShadowBattler.swift "${OPPONENT[@]}" "${ENGINE[@]}" "${READERS[@]}"
 swiftc -O "${CORE_FLAGS[@]}" -o bin/hud hud/main.swift "${READERS[@]}"
 swiftc -O "${CORE_FLAGS[@]}" -o bin/view view/main.swift $S/ScreenCrop.swift
 swiftc -O "${CORE_FLAGS[@]}" -o bin/buttons buttons/main.swift "${READERS[@]}"
