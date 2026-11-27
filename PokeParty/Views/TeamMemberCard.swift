@@ -116,13 +116,21 @@ struct TeamMemberCard: View {
             HStack(spacing: 0) {
                 Button { model.move(from: index, to: index - 1) } label: {
                     Image(systemName: "chevron.left")
-                        .touchTarget(width: 28, height: 24)
+                        .fontWeight(.semibold)
+                        // Explicit hit area on every platform: touchTarget is a
+                        // no-op on macOS, leaving only the tiny glyph clickable.
+                        .frame(width: 28, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Move earlier")
                 .disabled(index == 0)
                 Button { model.move(from: index, to: index + 1) } label: {
                     Image(systemName: "chevron.right")
-                        .touchTarget(width: 28, height: 24)
+                        .fontWeight(.semibold)
+                        // Explicit hit area on every platform: touchTarget is a
+                        // no-op on macOS, leaving only the tiny glyph clickable.
+                        .frame(width: 28, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Move later")
                 .disabled(index >= model.members.count - 1)
