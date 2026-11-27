@@ -35,7 +35,7 @@ let speciesById = Dictionary(uniqueKeysWithValues: gm.pokemon.map { ($0.speciesI
 
 // MARK: - Build a realistic Great League pool from the rankings
 
-struct PoolEntry {
+struct PoolEntry: Sendable {
     let combatant: MatchupSimulator.Combatant
     let stats: BattlePokemon.Stats
 }
@@ -60,9 +60,10 @@ print("Pool: \(pool.count) Great League mons (ranked order, real movesets)")
 
 // MARK: - Timing helpers
 
-func measure(_ name: String, battles: Int, _ block: () -> Void) -> Double {
+@MainActor
+func measure(_ name: String, battles: Int, _ block: () async -> Void) async -> Double {
     let start = ContinuousClock.now
-    block()
+    await block()
     let elapsed = ContinuousClock.now - start
     let seconds = Double(elapsed.components.seconds)
         + Double(elapsed.components.attoseconds) / 1e18
@@ -112,7 +113,7 @@ for (i, j) in pairs.prefix(200) {
     }
 }
 
-let rate1v1Single = measure("1v1 single-thread", battles: pairs.count) {
+let rate1v1Single = await measure("1v1 single-thread", battles: pairs.count) {
     for (i, j) in pairs {
         if let r = MatchupSimulator.rate(pool[i].combatant, statsA: pool[i].stats,
                                          pool[j].combatant, statsB: pool[j].stats,
@@ -123,7 +124,7 @@ let rate1v1Single = measure("1v1 single-thread", battles: pairs.count) {
 }
 
 // Setup-only cost: build the BattlePokemon pair but skip simulate().
-let rateSetupOnly = measure("1v1 setup only  ", battles: pairs.count) {
+let rateSetupOnly = await measure("1v1 setup only  ", battles: pairs.count) {
     for (i, j) in pairs {
         let pa = MatchupSimulator.makeBattlePokemon(pool[i].combatant, stats: pool[i].stats,
                                                     movesById: movesById, shields: 1)
@@ -136,24 +137,34 @@ let rateSetupOnly = measure("1v1 setup only  ", battles: pairs.count) {
 // Parallel across cores, chunked like TeamFinder.
 let cores = ProcessInfo.processInfo.activeProcessorCount
 let chunkCount = cores * 8
-var partial = [Int](repeating: 0, count: chunkCount)
-let rate1v1Parallel = measure("1v1 all cores   ", battles: pairs.count) {
-    DispatchQueue.concurrentPerform(iterations: chunkCount) { c in
+var parallelChecksum = 0
+let rate1v1Parallel = await measure("1v1 all cores   ", battles: pairs.count) {
+    parallelChecksum = await chunkedChecksum(count: chunkCount) { [pool, pairs, movesById] c in
         var local = 0
         var k = c
         while k < pairs.count {
             let (i, j) = pairs[k]
-            if let r = MatchupSimulator.rate(pool[i].combatant, statsA: pool[i].stats,
-                                             pool[j].combatant, statsB: pool[j].stats,
-                                             movesById: movesById, shieldsA: 1, shieldsB: 1) {
-                local &+= r.a
+            if let result = MatchupSimulator.rate(pool[i].combatant, statsA: pool[i].stats,
+                                                  pool[j].combatant, statsB: pool[j].stats,
+                                                  movesById: movesById, shieldsA: 1, shieldsB: 1) {
+                local &+= result.a
             }
             k += chunkCount
         }
-        partial[c] = local
+        return local
     }
 }
-checksum &+= partial.reduce(0, &+)
+checksum &+= parallelChecksum
+
+/// Children return independent checksums; only the parent owns aggregation.
+func chunkedChecksum(count: Int, body: @escaping @Sendable (Int) -> Int) async -> Int {
+    await withTaskGroup(of: Int.self) { group in
+        for index in 0..<count { group.addTask { body(index) } }
+        var sum = 0
+        for await value in group { sum &+= value }
+        return sum
+    }
+}
 
 // MARK: - Bench 2: 3v3 round-robin path (ThreeVThreeBattle, bestMatchup, greedy shields)
 
@@ -162,53 +173,52 @@ let trios: [[PoolEntry]] = (0..<teamCount).map { t in [pool[3 * t], pool[3 * t +
 var teamPairs: [(Int, Int)] = []
 for i in 0..<teamCount { for j in (i + 1)..<teamCount { teamPairs.append((i, j)) } }
 
-func makeTeam(_ members: [PoolEntry]) -> [BattlePokemon]? {
+func makeTeam(_ members: [PoolEntry], movesById: [String: Move]) -> [BattlePokemon]? {
     ThreeVThreeBattle.makeTeam(members.map(\.combatant), stats: members.map(\.stats), movesById: movesById)
 }
 
-func fight3v3(_ i: Int, _ j: Int) -> Int {
-    guard let a = makeTeam(trios[i]), let b = makeTeam(trios[j]) else { return 0 }
+func fight3v3(_ i: Int, _ j: Int, trios: [[PoolEntry]], movesById: [String: Move]) -> Int {
+    guard let a = makeTeam(trios[i], movesById: movesById), let b = makeTeam(trios[j], movesById: movesById) else { return 0 }
     let result = ThreeVThreeBattle(teamA: a, teamB: b,
                                    switchPolicy: .bestMatchup, optimalShields: false).run()
     return result.ratingA
 }
 
 // Warmup
-for (i, j) in teamPairs.prefix(30) { checksum &+= fight3v3(i, j) }
+for (i, j) in teamPairs.prefix(30) { checksum &+= fight3v3(i, j, trios: trios, movesById: movesById) }
 
 let singleSubset = Array(teamPairs.prefix(200))
-let rate3v3Single = measure("3v3 single-thread", battles: singleSubset.count) {
-    for (i, j) in singleSubset { checksum &+= fight3v3(i, j) }
+let rate3v3Single = await measure("3v3 single-thread", battles: singleSubset.count) {
+    for (i, j) in singleSubset { checksum &+= fight3v3(i, j, trios: trios, movesById: movesById) }
 }
 
-var partial3 = [Int](repeating: 0, count: chunkCount)
-let rate3v3Parallel = measure("3v3 all cores   ", battles: teamPairs.count) {
-    DispatchQueue.concurrentPerform(iterations: chunkCount) { c in
+let rate3v3Parallel = await measure("3v3 all cores   ", battles: teamPairs.count) {
+    parallelChecksum = await chunkedChecksum(count: chunkCount) { [teamPairs, trios, movesById] c in
         var local = 0
         var k = c
         while k < teamPairs.count {
-            local &+= fight3v3(teamPairs[k].0, teamPairs[k].1)
+            local &+= fight3v3(teamPairs[k].0, teamPairs[k].1, trios: trios, movesById: movesById)
             k += chunkCount
         }
-        partial3[c] = local
+        return local
     }
 }
-checksum &+= partial3.reduce(0, &+)
+checksum &+= parallelChecksum
 
 // MARK: - Bench 3: 3v3 with the game-theoretic shield search per segment
 
-func fightOptimal(_ i: Int, _ j: Int) -> Int {
-    guard let a = makeTeam(trios[i]), let b = makeTeam(trios[j]) else { return 0 }
+func fightOptimal(_ i: Int, _ j: Int, trios: [[PoolEntry]], movesById: [String: Move]) -> Int {
+    guard let a = makeTeam(trios[i], movesById: movesById), let b = makeTeam(trios[j], movesById: movesById) else { return 0 }
     return ThreeVThreeBattle(teamA: a, teamB: b,
                              switchPolicy: .bestMatchup, optimalShields: true).run().ratingA
 }
 
 // Warmup
-for (i, j) in teamPairs.prefix(5) { checksum &+= fightOptimal(i, j) }
+for (i, j) in teamPairs.prefix(5) { checksum &+= fightOptimal(i, j, trios: trios, movesById: movesById) }
 
 let optimalSubset = Array(teamPairs.prefix(40))
-let rateOptimalSingle = measure("3v3 optimal shld", battles: optimalSubset.count) {
-    for (i, j) in optimalSubset { checksum &+= fightOptimal(i, j) }
+let rateOptimalSingle = await measure("3v3 optimal shld", battles: optimalSubset.count) {
+    for (i, j) in optimalSubset { checksum &+= fightOptimal(i, j, trios: trios, movesById: movesById) }
 }
 
 // MARK: - Extrapolation to the real TeamFinder workload

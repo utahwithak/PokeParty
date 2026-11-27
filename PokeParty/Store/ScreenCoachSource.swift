@@ -31,7 +31,8 @@ import Foundation
 @Observable
 final class ScreenCoachSource {
     /// Which window to read.
-    var source = ScreenScanner.CaptureSource.iPhoneMirroring
+    var target = ScreenScanner.CaptureTarget.iPhoneMirroring
+    var source: ScreenScanner.CaptureSource { target.source }
     /// Also save the session as a Battle Recorder recording.
     var records = false
     /// The bot taps: the shadow battler's decisions are carried out on the phone (`BattleDriver`).
@@ -54,6 +55,9 @@ final class ScreenCoachSource {
     private(set) var botSwitchTarget: String?
     /// The win con once their remaining team is known (`ShadowBattler.endgameCall`).
     private(set) var endgameCall: EndgameSolver.Call?
+    /// The form the opponent model settled on for each opponent seen (sprite votes, moves, CP, type icons),
+    /// as its species name with the form ("Palkia (Origin)"), by `OpponentCatalog.key` of the name on screen.
+    private(set) var opponentForms: [String: String] = [:]
     /// Our Pokémon's energy as read off the buttons, each by its charged moves (see `EnergyTracker.energies`).
     @ObservationIgnored var onEnergy: (([(moves: [String], energy: Double)]) -> Void)?
     /// HP and who's out, as the trackers see them, for the HUD coach's inputs.
@@ -94,13 +98,14 @@ final class ScreenCoachSource {
         shadowCalls = []
         opponentLine = nil
         endgameCall = nil
+        opponentForms = [:]
         let charged = moves.filter { $0.energy > 0 }
         shadow = ShadowBattler(
             costs: Dictionary(charged.map { (EnergyTracker.key($0.name), $0.energy) }, uniquingKeysWith: { a, _ in a }),
             powers: Dictionary(charged.map { (EnergyTracker.key($0.name), $0.power) }, uniquingKeysWith: { a, _ in a }),
             catalog: catalog)
         if let advisor { shadow?.use(advisor) }
-        shadow?.formGallery = FormGalleryStore.shared
+        shadow?.formGallery = FormGalleryStore.snapshot()
         self.advisor = advisor
         driver.moveTypes = Dictionary(charged.map { (EnergyTracker.key($0.name), $0.type) }, uniquingKeysWith: { a, _ in a })
         // The steering log goes in the recording (strokes.jsonl). Its times are uptime; each stroke's first line
@@ -117,7 +122,7 @@ final class ScreenCoachSource {
                 try? text.write(to: url, atomically: true, encoding: .utf8)
             }
         }
-        let reader = ShadowReader(deviceHub: source == .deviceHub)
+        let reader = ShadowReader(source: source)
         startUptime = ProcessInfo.processInfo.systemUptime
         recordedFrames = 0
         recordingSaved = false
@@ -177,13 +182,13 @@ final class ScreenCoachSource {
         }
         self.reader = reader
         isRunning = true
-        link.receiveLocally(.hello(deviceName: source.rawValue))
+        link.receiveLocally(.hello(deviceName: target.name))
 
-        let source = source
+        let target = target
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                await scanner.use(source)
+                await scanner.use(target)
                 try Task.checkCancellation()
                 if drives {
                     do { try await driver.start() } catch { errorMessage = "Couldn't take the input: \(error.localizedDescription)" }
@@ -209,8 +214,11 @@ final class ScreenCoachSource {
                 errorMessage = error.localizedDescription
             }
             adviceTasks.stopSession()
+            shadow?.commitPendingLabels()
+            FormGalleryStore.save(learningFrom: shadow?.formGallery)
             await finishRecording()
             isRunning = false
+            self.reader?.stop()
             self.reader = nil
             link.endLocal()
         }
@@ -219,17 +227,18 @@ final class ScreenCoachSource {
     func stop() {
         adviceTasks.stopSession()
         driver.stop()
+        reader?.stop()
         task?.cancel()
         task = nil
         shadow?.commitPendingLabels()
-        FormGalleryStore.save()
+        FormGalleryStore.save(learningFrom: shadow?.formGallery)
     }
 
     /// A throw at us: the 3v3 shield rollouts run in the background (well under the ~1.3 s before the
     /// offer shows) and replace the quick call when they land.
     private func rollOutShield() {
         guard let advisor, let request = shadow?.takeRolloutRequest() else { return }
-        adviceTasks.submit(.shield, operation: { advisor.shieldByRollout(request.situation) }) { [weak self] advice in
+        adviceTasks.submit(.shield, operation: { await advisor.shieldByRollout(request.situation) }) { [weak self] advice in
             guard let self, let advice else { return }
             shadow?.refineShield(advice, throwIndex: request.throwIndex)
             publish()
@@ -262,7 +271,7 @@ final class ScreenCoachSource {
         guard let advisor else { return }
         if let request = shadow?.takePickRequest() {
             let situation = request.situation, fainted = request.fainted
-            adviceTasks.submit(.pick, operation: { advisor.forcedPick(situation, fainted: fainted) }) { [weak self] advice in
+            adviceTasks.submit(.pick, operation: { await advisor.forcedPick(situation, fainted: fainted) }) { [weak self] advice in
                 self?.shadow?.refinePick(advice, callIndex: request.callIndex)
                 self?.publish()
             }
@@ -334,6 +343,10 @@ final class ScreenCoachSource {
         if opponentLine != line { opponentLine = line }
         if botSwitchTarget != shadow.adviceSwitchTarget { botSwitchTarget = shadow.adviceSwitchTarget }
         if endgameCall != shadow.endgameCall?.call { endgameCall = shadow.endgameCall?.call }
+        let forms = Dictionary(shadow.opponent.pokemon.compactMap { p in
+            p.species.map { (OpponentCatalog.key(p.name), $0.name) }
+        }, uniquingKeysWith: { _, newer in newer })
+        if opponentForms != forms { opponentForms = forms }
     }
 }
 

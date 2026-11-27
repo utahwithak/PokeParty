@@ -33,6 +33,9 @@ struct GiftSenderView: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 10) {
+            CaptureTargetPicker(selection: $model.target)
+                .disabled(model.isRunning)
+
             Button {
                 if model.isRunning {
                     model.stop()
@@ -48,7 +51,7 @@ struct GiftSenderView: View {
             .tint(model.isRunning ? .red : .accentColor)
             .controlSize(.large)
 
-            Text("Open iPhone Mirroring with Pokémon GO's Friends list showing, then press Send Gifts. "
+            Text("Open Pokémon GO's Friends list in the window picked above, then press Send Gifts. "
                  + "It re-sorts the list by \"Can receive a gift\" (which puts it at the top) and sends a gift to each friend in turn. "
                  + "Gifts friends sent you are closed unopened unless Open received gifts is on.")
                 .font(.caption)

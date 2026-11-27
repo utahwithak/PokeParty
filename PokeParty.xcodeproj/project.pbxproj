@@ -8,10 +8,10 @@
 
 /* Begin PBXBuildFile section */
 		BC0000000000000000000001 /* BattleCore in Frameworks */ = {isa = PBXBuildFile; productRef = BC0000000000000000000011 /* BattleCore */; };
-		BO0000000000000000000001 /* BattleObservation in Frameworks */ = {isa = PBXBuildFile; productRef = BO0000000000000000000011 /* BattleObservation */; };
-		BT0000000000000000000001 /* BattleTracking in Frameworks */ = {isa = PBXBuildFile; productRef = BT0000000000000000000011 /* BattleTracking */; };
 		BC0000000000000000000002 /* BattleCore in Frameworks */ = {isa = PBXBuildFile; productRef = BC0000000000000000000012 /* BattleCore */; };
+		BO0000000000000000000001 /* BattleObservation in Frameworks */ = {isa = PBXBuildFile; productRef = BO0000000000000000000011 /* BattleObservation */; };
 		BO0000000000000000000002 /* BattleObservation in Frameworks */ = {isa = PBXBuildFile; productRef = BO0000000000000000000012 /* BattleObservation */; };
+		BT0000000000000000000001 /* BattleTracking in Frameworks */ = {isa = PBXBuildFile; productRef = BT0000000000000000000011 /* BattleTracking */; };
 		BT0000000000000000000002 /* BattleTracking in Frameworks */ = {isa = PBXBuildFile; productRef = BT0000000000000000000012 /* BattleTracking */; };
 /* End PBXBuildFile section */
 
@@ -233,11 +233,11 @@
 			);
 			mainGroup = 8F94F9C82FF2AC3700E64E14;
 			minimizedProjectReferenceProxies = 1;
-			preferredProjectObjectVersion = 77;
-			productRefGroup = 8F94F9D22FF2AC3700E64E14 /* Products */;
 			packageReferences = (
 				BC0000000000000000000020 /* XCLocalSwiftPackageReference "." */,
 			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 8F94F9D22FF2AC3700E64E14 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -308,40 +308,6 @@
 			targetProxy = 8F94F9E92FF2AC3700E64E14 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
-
-/* Begin XCLocalSwiftPackageReference section */
-		BC0000000000000000000020 /* XCLocalSwiftPackageReference "." */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = .;
-		};
-/* End XCLocalSwiftPackageReference section */
-
-/* Begin XCSwiftPackageProductDependency section */
-		BC0000000000000000000011 /* BattleCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = BattleCore;
-		};
-		BC0000000000000000000012 /* BattleCore */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = BattleCore;
-		};
-		BO0000000000000000000011 /* BattleObservation */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = BattleObservation;
-		};
-		BO0000000000000000000012 /* BattleObservation */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = BattleObservation;
-		};
-		BT0000000000000000000011 /* BattleTracking */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = BattleTracking;
-		};
-		BT0000000000000000000012 /* BattleTracking */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = BattleTracking;
-		};
-/* End XCSwiftPackageProductDependency section */
 
 /* Begin XCBuildConfiguration section */
 		8F94F9F02FF2AC3700E64E14 /* Debug */ = {
@@ -925,6 +891,40 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		BC0000000000000000000020 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		BC0000000000000000000011 /* BattleCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BattleCore;
+		};
+		BC0000000000000000000012 /* BattleCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BattleCore;
+		};
+		BO0000000000000000000011 /* BattleObservation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BattleObservation;
+		};
+		BO0000000000000000000012 /* BattleObservation */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BattleObservation;
+		};
+		BT0000000000000000000011 /* BattleTracking */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BattleTracking;
+		};
+		BT0000000000000000000012 /* BattleTracking */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = BattleTracking;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 8F94F9C92FF2AC3700E64E14 /* Project object */;
 }

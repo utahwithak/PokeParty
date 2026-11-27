@@ -466,14 +466,14 @@ nonisolated struct BattleAdvisor: Sendable {
                         theirShields: theirShields, locked: true, theirSwitchIn: Int(c.opponentSwitchIn * 1000))
         var stay = base
         stay.locked = true
-        let stayScore = score(stay, against: fields)
+        let stayScore = await score(stay, against: fields)
         var best: (name: String, score: Double)?
         for j in s.mine.indices where j != s.myActive {
             guard !Task.isCancelled else { return nil }
             var line = base
             line.lead = j
             line.swappingIn = true
-            let value = score(line, against: fields)
+            let value = await score(line, against: fields)
             if value > best?.score ?? -1 { best = (s.mine[j].speciesName, value) }
         }
         func pct(_ x: Double) -> String { "\(Int((x * 100).rounded()))" }
@@ -575,7 +575,7 @@ nonisolated struct BattleAdvisor: Sendable {
 
     /// The forced pick after a faint: whichever of our others plays out best from here, staying in against their
     /// active (no switch cost — a forced switch is free). Nil when the state can't be set up.
-    func forcedPick(_ c: BattleSituation, fainted: String?) -> BattleSwitchAdvice? {
+    func forcedPick(_ c: BattleSituation, fainted: String?) async -> BattleSwitchAdvice? {
         guard !Task.isCancelled else { return nil }
         var c = c
         // The fainted one is out of the reckoning: mark it so `rolloutState` drops it.
@@ -636,7 +636,7 @@ nonisolated struct BattleAdvisor: Sendable {
             let line = Line(team: mine, lead: j, myHP: myHP, myEnergy: myEnergy, myShields: c.myShields ?? 0,
                             theirHP: theirHP, theirEnergy: theirEnergy, theirActive: theirActive, theirShields: c.opponentShields ?? 1,
                             locked: true, theirSwitchIn: Int(c.opponentSwitchIn * 1000))
-            scored.append((mine[j].speciesName, score(line, against: fields)))
+            scored.append((mine[j].speciesName, await score(line, against: fields)))
         }
         guard !Task.isCancelled else { return nil }
         scored.sort { $0.score > $1.score }
@@ -650,7 +650,7 @@ nonisolated struct BattleAdvisor: Sendable {
     /// opponent teams completed from the meta. So "it would faint you" isn't an automatic shield: losing
     /// the Pokémon can be the better line. Slow (tens of 3v3 battles per move): run it off the main thread.
     /// Nil when the state can't be set up (team / opponent unknown); then the quick call stands.
-    func shieldByRollout(_ c: BattleSituation) -> BattleShieldAdvice? {
+    func shieldByRollout(_ c: BattleSituation) async -> BattleShieldAdvice? {
         guard !Task.isCancelled else { return nil }
         if let left = c.myShields, left <= 0 { return .init(shield: false, reason: "no shields left") }
         // Search the actual remaining team first, including on neutral, nonlethal hits. The learned
@@ -683,7 +683,7 @@ nonisolated struct BattleAdvisor: Sendable {
             let energyAfter = max(0, Int((c.opponentEnergy ?? Double(move.energy)).rounded()) - move.energy)
 
             /// One line of play from after their throw: our team (with `lead` in), and A's blended score.
-            func play(team: [BattlePokemon], lead: Int, hp: [Int: Double], energy: [Int: Int], shields: Int, shielded: Bool) -> Double {
+            func play(team: [BattlePokemon], lead: Int, hp: [Int: Double], energy: [Int: Int], shields: Int, shielded: Bool) async -> Double {
                 var theirE = theirEnergy, theirBuffs: [Int: [Int]] = [:], myBuffs: [Int: [Int]] = [:]
                 theirE[theirActive] = energyAfter
                 if certain {
@@ -693,7 +693,7 @@ nonisolated struct BattleAdvisor: Sendable {
                     default: break
                     }
                 }
-                return score(Line(team: team, lead: lead, myHP: hp, myEnergy: energy, myShields: shields, myBuffs: myBuffs,
+                return await score(Line(team: team, lead: lead, myHP: hp, myEnergy: energy, myShields: shields, myBuffs: myBuffs,
                                   theirHP: theirHP, theirEnergy: theirE, theirActive: theirActive,
                                   theirShields: theirShields, theirBuffs: theirBuffs,
                                   mySwitchIn: Int(c.mySwitchIn * 1000), theirSwitchIn: Int(c.opponentSwitchIn * 1000)), against: fields)
@@ -702,7 +702,7 @@ nonisolated struct BattleAdvisor: Sendable {
             // Shielded: a chip of 1 HP, one shield fewer.
             var shieldHP = myHP
             shieldHP[myActive] = max(0.01, (c.myHP ?? 1) - 1 / Double(max(me.stats.hp, 1)))
-            let shield = play(team: mine, lead: myActive, hp: shieldHP, energy: myEnergy, shields: myShields - 1, shielded: true)
+            let shield = await play(team: mine, lead: myActive, hp: shieldHP, energy: myEnergy, shields: myShields - 1, shielded: true)
 
             // Taken: the damage lands; a KO brings in whichever of the others plays out best.
             let take: Double
@@ -717,7 +717,7 @@ nonisolated struct BattleAdvisor: Sendable {
                         let team = others.map { mine[$0] }
                         let remap = { (d: [Int: Double]) in Dictionary(uniqueKeysWithValues: others.enumerated().compactMap { j, i in d[i].map { (j, $0) } }) }
                         let remapE = { (d: [Int: Int]) in Dictionary(uniqueKeysWithValues: others.enumerated().compactMap { j, i in d[i].map { (j, $0) } }) }
-                        let score = play(team: team, lead: others.firstIndex(of: o)!, hp: remap(myHP), energy: remapE(myEnergy),
+                        let score = await play(team: team, lead: others.firstIndex(of: o)!, hp: remap(myHP), energy: remapE(myEnergy),
                                          shields: myShields, shielded: false)
                         if score > best { best = score; next = mine[o].speciesName }
                     }
@@ -726,7 +726,7 @@ nonisolated struct BattleAdvisor: Sendable {
             } else {
                 var takeHP = myHP
                 takeHP[myActive] = max(0.01, Double(me.hp - damage) / Double(max(me.stats.hp, 1)))
-                take = play(team: mine, lead: myActive, hp: takeHP, energy: myEnergy, shields: myShields, shielded: false)
+                take = await play(team: mine, lead: myActive, hp: takeHP, energy: myEnergy, shields: myShields, shielded: false)
             }
             outcomes.append(Outcome(name: move.name, shield: shield, take: take, lethal: lethal, next: next))
         }
@@ -809,10 +809,10 @@ nonisolated struct BattleAdvisor: Sendable {
 
     /// The line's blended score (wins + HP margin, as `BattleCoach.Option.score`), averaged over `fields`,
     /// playing both sides with the learned shield / switch / farm policies.
-    private func score(_ line: Line, against fields: [[BattlePokemon]]) -> Double {
+    private func score(_ line: Line, against fields: [[BattlePokemon]]) async -> Double {
         let shieldNet = nets.shield, switchNet = nets.switch, farmNet = nets.farm
         guard !Task.isCancelled else { return 0 }
-        let scores = Self.parallelMap(fields.count) { k in
+        let scores = await Self.parallelMap(fields.count) { k in
             var battle = ThreeVThreeBattle(
                 teamA: line.team, teamB: fields[k], leadA: line.lead, leadB: line.theirActive,
                 shieldsA: line.myShields, shieldsB: line.theirShields, switchPolicy: .bestMatchup,
@@ -895,18 +895,17 @@ nonisolated struct BattleAdvisor: Sendable {
     }
 
     /// `body(0..<count)` across the cores, results in order.
-    private static func parallelMap(_ count: Int, _ body: @Sendable (Int) -> Double) -> [Double] {
-        final class Results: @unchecked Sendable {   // each index written once, guarded by `lock`
-            var values: [Double]
-            let lock = NSLock()
-            init(_ count: Int) { values = Array(repeating: 0, count: count) }
+    private static func parallelMap(_ count: Int, _ body: @escaping @Sendable (Int) -> Double) async -> [Double] {
+        await withTaskGroup(of: (Int, Double).self) { group in
+            for index in 0..<count {
+                group.addTask { (index, Task.isCancelled ? 0 : body(index)) }
+            }
+            // Only the parent mutates the array. Preserve sample order so floating
+            // point aggregation stays deterministic regardless of task completion.
+            var values = [Double](repeating: 0, count: count)
+            for await (index, value) in group { values[index] = value }
+            return values
         }
-        let results = Results(count)
-        DispatchQueue.concurrentPerform(iterations: count) { k in
-            let value = body(k)
-            results.lock.withLock { results.values[k] = value }
-        }
-        return results.values
     }
 
     private static func add(_ a: [Int], _ b: [Int]) -> [Int] {

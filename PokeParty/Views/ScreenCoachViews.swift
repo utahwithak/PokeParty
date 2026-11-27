@@ -23,12 +23,8 @@ struct ScreenCoachRow: View {
             HStack(spacing: 10) {
                 Image(systemName: "rectangle.on.rectangle")
                     .foregroundStyle(source.isRunning ? .green : .secondary)
-                Picker("Read from", selection: $source.source) {
-                    ForEach(ScreenScanner.CaptureSource.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-                .disabled(source.isRunning)
+                CaptureTargetPicker(selection: $source.target)
+                    .disabled(source.isRunning)
                 Toggle("Record", isOn: $source.records)
                     .disabled(source.isRunning)
                     .help("Also save the frames and your clicks as a Battle Recorder session, to replay and score offline.")

@@ -90,16 +90,28 @@ final class OpponentScreenStream: NSObject, SCContentSharingPickerObserver {
 
         let relay = StreamRelay(
             onReading: { [weak self] reading, icons, lines in
-                Task { @MainActor in self?.received(reading, icons: icons, rawLines: lines) }
+                Task { @MainActor in
+                    guard let self, self.generation == generation else { return }
+                    self.received(reading, icons: icons, rawLines: lines)
+                }
             },
             onAppraisalFrame: { [weak self] image in
-                Task { @MainActor in self?.onAppraisalFrame?(image) }
+                Task { @MainActor in
+                    guard let self, self.generation == generation else { return }
+                    self.onAppraisalFrame?(image)
+                }
             },
             onSnapshot: { [weak self] snapshot in
-                Task { @MainActor in self?.onSnapshot?(snapshot) }
+                Task { @MainActor in
+                    guard let self, self.generation == generation else { return }
+                    self.onSnapshot?(snapshot)
+                }
             },
             onHeaderDebug: { [weak self] text in
-                Task { @MainActor in self?.debugHeader = text }
+                Task { @MainActor in
+                    guard let self, self.generation == generation else { return }
+                    self.debugHeader = text
+                }
             },
             onStop: { [weak self] message in
                 Task { @MainActor in
@@ -133,84 +145,87 @@ final class OpponentScreenStream: NSObject, SCContentSharingPickerObserver {
     }
 }
 
-/// Receives frames on its own queue and hands them to `BattleFrameReader`, so
-/// none of the OCR touches the main actor. Plain non-isolated class because
-/// `SCStreamOutput` needs `NSObjectProtocol` (same reason `ScreenScanner` has
-/// `FrameStreamRelay`).
-nonisolated private final class StreamRelay: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+/// Synchronous ScreenCaptureKit adapter. Its only mutable channel is an
+/// AsyncStream continuation; all reader and throttle state belongs to actors.
+nonisolated private final class StreamRelay: NSObject, SCStreamOutput, SCStreamDelegate, Sendable {
     let queue = DispatchQueue(label: "PokeParty.OpponentScreenStream", qos: .userInitiated)
-
-    private let onAppraisalFrame: @Sendable (CGImage) -> Void
+    private let context = CIContext()
+    private let frames: AsyncStream<StreamFrame>.Continuation
+    private let consumer: Task<Void, Never>
     private let onStop: @Sendable (String?) -> Void
-    private let battleReader: BattleFrameReader
-    private let appraisalDetector = AppraisalScreenDetector()
-    private let ciContext = CIContext()
-
-    /// iOS has no `minimumFrameInterval`, so frames arriving faster than this are dropped here.
-    private static let minimumInterval: TimeInterval = 0.12
-    /// How often to look for the appraisal screen while no battle panel is
-    /// showing. The IV reading needs two matching frames, so this sets how
-    /// quickly a result appears.
-    private static let appraisalInterval: TimeInterval = 0.5
-    /// The appraisal check waits this long after a battle was last seen.
-    private static let battleQuietPeriod: TimeInterval = 3
-
-    // Only touched on `queue`.
-    private var lastHandled: TimeInterval = 0
-    private var lastAppraisalCheck: TimeInterval = 0
 
     init(onReading: @escaping @Sendable (OpponentReading?, [IconColor], [String]) -> Void,
          onAppraisalFrame: @escaping @Sendable (CGImage) -> Void,
          onSnapshot: @escaping @Sendable (BattleSnapshot) -> Void,
          onHeaderDebug: @escaping @Sendable (String) -> Void,
          onStop: @escaping @Sendable (String?) -> Void) {
-        self.onAppraisalFrame = onAppraisalFrame
         self.onStop = onStop
-        // The full-screen OCR runs on its own queue, beside `queue`, so it never holds up the quick readers.
-        battleReader = BattleFrameReader(textMode: .background(
-            queue: DispatchQueue(label: "PokeParty.OpponentScreenStream.text", qos: .userInitiated),
-            callbackQueue: queue))
+        let (stream, continuation) = AsyncStream<StreamFrame>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        frames = continuation
+        let worker = StreamFrameWorker(handlers: .init(onReading: onReading, onSnapshot: onSnapshot,
+                                                      onHeaderDebug: onHeaderDebug),
+                                       onAppraisalFrame: onAppraisalFrame)
+        consumer = Task.detached(priority: .userInitiated) {
+            for await frame in stream {
+                guard !Task.isCancelled else { break }
+                await worker.process(frame)
+            }
+        }
         super.init()
-        battleReader.onReading = onReading
-        battleReader.onSnapshot = onSnapshot
-        battleReader.onHeaderDebug = onHeaderDebug
+    }
+
+    deinit {
+        frames.finish()
+        consumer.cancel()
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen,
-              let attachmentsArray = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
-              let statusRawValue = attachmentsArray.first?[.status] as? Int,
-              // Only `.complete` is a genuinely new frame.
-              SCFrameStatus(rawValue: statusRawValue) == .complete,
-              let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+              let status = attachments.first?[.status] as? Int,
+              SCFrameStatus(rawValue: status) == .complete,
+              let buffer = CMSampleBufferGetImageBuffer(sampleBuffer)
         else { return }
-
-        let now = ProcessInfo.processInfo.systemUptime
-        battleReader.noteFrameDelivered()
-        guard now - lastHandled >= Self.minimumInterval else { return }
-        lastHandled = now
-
-        // Without a readable opponent panel, the frame might be an appraisal screen instead.
-        if !battleReader.process(pixelBuffer, now: now) {
-            checkForAppraisal(pixelBuffer, now: now)
-        }
-    }
-
-    /// Cheaply checks for the appraisal screen and, only if it's showing,
-    /// hands the whole frame on for the full OCR + bar reading.
-    private func checkForAppraisal(_ pixelBuffer: CVPixelBuffer, now: TimeInterval) {
-        guard now - lastAppraisalCheck >= Self.appraisalInterval else { return }
-        // A battle on screen isn't an appraisal screen, and this check is a full-frame OCR.
-        guard now - battleReader.lastBattleSeen >= Self.battleQuietPeriod else { return }
-        lastAppraisalCheck = now
-        guard battleReader.timed("appraisal", { appraisalDetector.isAppraisalScreen(pixelBuffer) }) else { return }
-        let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-        guard let image = ciContext.createCGImage(ciImage, from: ciImage.extent) else { return }
-        onAppraisalFrame(image)
+        // Capture buffers never cross the concurrency boundary. CGImage owns
+        // immutable pixels, and the newest-only channel bounds retained frames.
+        let source = CIImage(cvPixelBuffer: buffer)
+        guard let image = context.createCGImage(source, from: source.extent) else { return }
+        frames.yield(StreamFrame(image: image, now: ProcessInfo.processInfo.systemUptime))
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
+        frames.finish()
+        consumer.cancel()
         onStop(error.localizedDescription)
+    }
+}
+
+private struct StreamFrame: Sendable {
+    let image: CGImage
+    let now: TimeInterval
+}
+
+private actor StreamFrameWorker {
+    private let reader: LiveBattleFrameReader
+    private let appraisalDetector = AppraisalScreenDetector()
+    private let onAppraisalFrame: @Sendable (CGImage) -> Void
+    private var lastHandled: TimeInterval = 0
+    private var lastAppraisalCheck: TimeInterval = 0
+
+    init(handlers: LiveBattleFrameReader.Handlers, onAppraisalFrame: @escaping @Sendable (CGImage) -> Void) {
+        reader = LiveBattleFrameReader(handlers: handlers)
+        self.onAppraisalFrame = onAppraisalFrame
+    }
+
+    func process(_ frame: StreamFrame) async {
+        guard frame.now - lastHandled >= 0.12 else { return }
+        lastHandled = frame.now
+        guard let result = await reader.process(frame.image, now: frame.now), !Task.isCancelled, !result.panel,
+              frame.now - lastAppraisalCheck >= 0.5, frame.now - result.lastBattleSeen >= 3 else { return }
+        lastAppraisalCheck = frame.now
+        guard let buffer = BattleFrameReader.pixelBuffer(from: frame.image),
+              appraisalDetector.isAppraisalScreen(buffer) else { return }
+        onAppraisalFrame(frame.image)
     }
 }
 

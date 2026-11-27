@@ -273,13 +273,22 @@ struct BattleHUDDetailView: View {
     @State private var screenSource = ScreenCoachSource()
     #endif
 
+    /// The forms the screen coach told apart (sprites, moves, CP), for opponents whose name fits several.
+    private var suggestedForms: [String: String] {
+        #if os(macOS) && BETA_SCAN
+        return screenSource.opponentForms
+        #else
+        return [:]
+        #endif
+    }
+
     /// Where the coach's live readings come from right now.
     private var detectionSource: String? {
         #if os(iOS)
         if scan.isScanning { return "this iPad" }
         #endif
         #if os(macOS) && BETA_SCAN
-        if screenSource.isRunning { return screenSource.source.rawValue }
+        if screenSource.isRunning { return screenSource.target.name }
         #endif
         return phoneLink.phoneName != nil ? "your iPhone" : nil
     }
@@ -437,6 +446,7 @@ struct BattleHUDDetailView: View {
                             screenSource.formPicked(speciesId, store: store)
                             #endif
                         },
+                        suggestedForms: suggestedForms,
                         resetToken: resetToken,
                         faintedOpponents: coach.inputs.opponentFainted,
                         onToggleOpponentFainted: { index in

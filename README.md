@@ -74,12 +74,34 @@ Package tests run without an app host. App integration and observation tests
 remain in the Xcode `PokePartyTests` target; run both suites when changing the
 shared simulation code.
 
+Concurrency protection is checked with:
+
+```sh
+zsh scripts/check-concurrency.sh
+```
+
+CI runs this check and the package tests. The check rejects unchecked concurrency
+escapes in the shared libraries and the hardened app readers, advice, optimizer,
+and gallery code. It also compiles positive `Sendable` checks for shared values
+and verifies that mutable `Battle` and `BlindLedger` instances cannot be shared
+as `Sendable` values. All package targets, including the benchmark, use Swift 6.
+Plain `nonisolated` declarations retain normal compiler checking.
+
+Live reading owns mutable frame state and full-screen Vision requests on separate
+actors. Replay owns a synchronous, non-Sendable reader. The optimizer's memo
+shards and pruning threshold are actors; simulations run outside them. Gallery
+sessions own value snapshots and merge learning through the main actor when they
+stop. Advice rollouts return task-local results for aggregation by their parent.
+
 `rl/build.sh` and `tools/practice-battler/build.sh` still compile their app-specific
 analyses/readers, but link `BattleCoreStatic`, `BattleObservationStatic`, and `BattleTrackingStatic` built
 by `scripts/build-core.sh`.
 They copy the core resource bundle beside their executables. `BattleCore` is the
 automatically linked product for Xcode; the explicit static product supports
-these existing `swiftc` entry points.
+these existing `swiftc` entry points. The reader tools explicitly use Swift 6.
+The offline RL generator still uses its legacy Swift language mode and has
+unchecked parallel collection code; it is outside the hardened concurrency
+boundary and needs a separate migration.
 
 ## Credits & license
 

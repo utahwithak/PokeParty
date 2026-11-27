@@ -11,7 +11,7 @@
 
 import Foundation
 
-nonisolated final class CoreLimitedExecutor: TaskExecutor, @unchecked Sendable {
+nonisolated final class CoreLimitedExecutor: TaskExecutor, Sendable {
     private let queue: OperationQueue = {
         let q = OperationQueue()
         q.name = "PokeParty.CoreLimitedExecutor"

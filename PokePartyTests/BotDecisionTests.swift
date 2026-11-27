@@ -255,7 +255,7 @@ import Testing
         #expect(result.decision == nil)
     }
 
-    @Test func `Melmetal saves its shield for White Kyurem rather than a survivable Origin Pulse`() throws {
+    @Test func `Melmetal saves its shield for White Kyurem rather than a survivable Origin Pulse`() async throws {
         // The recording's species and moves, with explicit carried state. This verifies the known-team
         // search; these HP/energy inputs are a reproducible fixture, not an exact OCR replay.
         struct GameMaster: Decodable { var pokemon: [Pokemon]; var moves: [Move] }
@@ -311,7 +311,7 @@ import Testing
         #expect(tracked.theirBench.first?.speciesId == "kyurem_white")
         #expect(tracked.theirSwitchUnlockAt == 30_000)
         // This path runs even without a sampled meta pool and bypasses the nonlethal rollout veto.
-        let recommendation = try #require(advisor.shieldByRollout(c))
+        let recommendation = try #require(await advisor.shieldByRollout(c))
         #expect(!recommendation.shield)
         #expect(recommendation.reason.hasPrefix("win con:"))
     }

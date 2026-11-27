@@ -48,7 +48,7 @@ struct AutoTraderView: View {
             .tint(model.isRunning ? .red : .accentColor)
             .controlSize(.large)
 
-            Text("Open the same friend's profile on both phones — one in iPhone Mirroring, the other in Device Hub's View Screen — then press Start Trading. Settings are in the main view.")
+            Text("Open the same friend's profile on both phones — each in iPhone Mirroring or its own Device Hub View Screen window — then press Start Trading. Settings are in the main view.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
@@ -150,16 +150,20 @@ struct AutoTraderChecksView: View {
     @ViewBuilder
     private var settings: some View {
         Section {
+            CaptureTargetPicker(title: "Window", selection: $model.firstWindow, excluding: model.secondWindow)
+                .disabled(model.isRunning)
             TextField("Search", text: $model.mirroringSearch, prompt: Text("e.g. #trade"))
             Toggle("Check & transfer", isOn: $model.mirroringChecks)
         } header: {
-            Text("iPhone Mirroring")
+            Text("First phone")
         }
         Section {
+            CaptureTargetPicker(title: "Window", selection: $model.secondWindow, excluding: model.firstWindow)
+                .disabled(model.isRunning)
             TextField("Search", text: $model.deviceHubSearch, prompt: Text("e.g. #trade"))
             Toggle("Check & transfer", isOn: $model.deviceHubChecks)
         } header: {
-            Text("Device Hub")
+            Text("Second phone")
         } footer: {
             Text("Each phone types its own search into its Pokémon list and trades the first match.")
         }

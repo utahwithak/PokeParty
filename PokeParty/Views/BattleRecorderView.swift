@@ -20,7 +20,7 @@ struct BattleRecorderView: View {
             VStack(alignment: .leading, spacing: 12) {
                 controls
                 Divider()
-                LatencyProbeView(probe: model.probe, source: model.source,
+                LatencyProbeView(probe: model.probe, source: model.target,
                                  disabled: model.isRecording || model.replaying != nil)
                 Divider()
                 sessionList
@@ -38,11 +38,8 @@ struct BattleRecorderView: View {
             TextField("Note (league, teams…)", text: $model.sessionName)
                 .disabled(model.isRecording)
 
-            Picker("Window", selection: $model.source) {
-                ForEach(ScreenScanner.CaptureSource.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .disabled(model.isRecording)
+            CaptureTargetPicker(title: "Window", selection: $model.target)
+                .disabled(model.isRecording)
 
             Picker("Frame rate", selection: $model.framesPerSecond) {
                 Text("5 fps").tag(5)
@@ -165,13 +162,13 @@ struct BattleRecorderView: View {
 /// Runs the tap-to-screen latency test (see `LatencyProbe`) in the window chosen above.
 struct LatencyProbeView: View {
     @Bindable var probe: LatencyProbeModel
-    var source: ScreenScanner.CaptureSource
+    var source: ScreenScanner.CaptureTarget
     var disabled: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Latency test").font(.headline)
-            Text("Taps the main-menu button on Pokémon GO's map \(probe.taps) times (opening and closing the menu) in \(source.rawValue) and times how long the screen takes to respond. "
+            Text("Taps the main-menu button on Pokémon GO's map \(probe.taps) times (opening and closing the menu) in \(source.name) and times how long the screen takes to respond. "
                  + "Put Pokémon GO on the map first: the taps land on whatever is showing.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

@@ -82,6 +82,8 @@ extension ScreenScanner {
     /// With background input on, nothing is raised: the window is only
     /// remembered as where events go.
     func raiseMirroringIfNeeded() async throws -> pid_t? {
+        // ADB taps don't need a window in front.
+        if source == .android { return nil }
         let target = try await mirroringWindowTarget()
         if usesBackgroundInput, let app = target.app {
             backgroundTarget = BackgroundInput.Target(pid: app.processIdentifier, windowID: target.windowID)
@@ -120,6 +122,18 @@ extension ScreenScanner {
         // Re-read the frame: raising the window can move or resize it.
         let frame = try await mirroringWindowFrame()
         try await postTap(at: CGPoint(x: frame.minX + frame.width * x, y: frame.minY + frame.height * y))
+    }
+
+    /// `tapMirroring` at a point given as fractions of the phone's screen (see
+    /// `phoneScreen(in:)`), whichever window shows it.
+    func tapPhoneScreen(x: Double, y: Double) async throws {
+        if source == .android {
+            let pixel = try await androidPixel(fromScreen: CGPoint(x: x, y: y))
+            try await ADB.tap(x: pixel.x, y: pixel.y, on: try await androidSerial())
+            return
+        }
+        let point = try await windowPoint(fromScreen: CGPoint(x: x, y: y))
+        try await tapMirroring(x: point.x, y: point.y)
     }
 
     /// When a click's events were posted, in `systemUptime` seconds.
@@ -282,11 +296,26 @@ extension ScreenScanner {
         try await postDrag(from: place(start), to: place(end), duration: duration)
     }
 
+    /// `swipeMirroring` between points given as fractions of the phone's screen.
+    func swipePhoneScreen(from start: CGPoint, to end: CGPoint, duration: Duration = .milliseconds(150)) async throws {
+        if source == .android {
+            let parts = duration.components
+            let milliseconds = Int(parts.seconds) * 1000 + Int(parts.attoseconds / 1_000_000_000_000_000)
+            try await ADB.swipe(from: try await androidPixel(fromScreen: start), to: try await androidPixel(fromScreen: end),
+                                milliseconds: milliseconds, on: try await androidSerial())
+            return
+        }
+        let from = try await windowPoint(fromScreen: start)
+        let to = try await windowPoint(fromScreen: end)
+        try await swipeMirroring(from: from, to: to, duration: duration)
+    }
+
     /// Taps the white "next" triangle at the right edge of the Pokémon
     /// detail screen, which advances to the next Pokémon much faster than a
-    /// swipe. Located as a fraction of the mirroring window (right edge,
-    /// ~81% down). If iPhone Mirroring isn't frontmost it's raised for the
-    /// tap and the app the user was in is brought back afterward.
+    /// swipe. Located as a fraction of the phone's screen (right edge, ~81%
+    /// down; measured as 0.96, 0.81 of the iPhone Mirroring window). If the
+    /// window's app isn't frontmost it's raised for the tap and the app the
+    /// user was in is brought back afterward.
     func tapNextPokemon() async throws {
         guard hasAccessibilityAccess(prompt: true) else {
             throw BetaScanError.accessibilityDenied
@@ -297,7 +326,7 @@ extension ScreenScanner {
                 Task { await bringToFront(pid: previousPid) }
             }
         }
-        try await tapMirroring(x: 0.96, y: 0.81)
+        try await tapPhoneScreen(x: 0.981, y: 0.809)
     }
 
     /// Brings the capture window itself to the front and makes it main, not
@@ -306,6 +335,7 @@ extension ScreenScanner {
     /// two windows are driven in turn (the Auto Trader), call this before
     /// each one's taps and typing.
     func focusMirroringWindow() async throws {
+        if source == .android { return }
         guard hasAccessibilityAccess(prompt: true) else {
             throw BetaScanError.accessibilityDenied
         }
@@ -550,8 +580,12 @@ final class AutoAdvanceModel {
         if !enabled { pausedReason = nil }
     }
 
+    /// The scan whose window the taps go to.
+    private weak var scan: ScanModel?
+
     /// Hooks into `scan` so each newly committed reading can trigger a swipe.
     func attach(to scan: ScanModel, store: RankingsStore) {
+        self.scan = scan
         scan.onReadingCommitted = { [weak self, weak scan] in
             guard let self, let scan else { return }
             await self.handleCommittedReading(scan: scan, store: store)
@@ -604,6 +638,7 @@ final class AutoAdvanceModel {
     @discardableResult
     private func performSwipe() async -> Bool {
         do {
+            if let target = scan?.target { await scanner.use(target) }
             try await scanner.tapNextPokemon()
             swipeError = nil
             swipeErrorNeedsAccessibility = false

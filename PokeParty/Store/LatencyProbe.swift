@@ -18,7 +18,7 @@ import CoreGraphics
 import Foundation
 
 nonisolated struct LatencyReport: Sendable {
-    var source: ScreenScanner.CaptureSource
+    var source: ScreenScanner.CaptureTarget
     var taps: Int
     var x: Double
     var y: Double
@@ -47,7 +47,7 @@ nonisolated struct LatencyReport: Sendable {
         }
         let frameRate = gaps.sorted().isEmpty ? "—" : String(format: "median gap %.0f ms (≈%.0f fps)", gaps.sorted()[gaps.count / 2], 1000 / max(gaps.sorted()[gaps.count / 2], 1))
         return """
-        Latency — \(source.rawValue) — \(taps) taps at (\(String(format: "%.2f, %.2f", x, y))) — \(session ? "session input (window cached)" : "per-tap window lookup")\(session && quick ? ", quick click" : "")
+        Latency — \(source.name) — \(taps) taps at (\(String(format: "%.2f, %.2f", x, y))) — \(session ? "session input (window cached)" : "per-tap window lookup")\(session && quick ? ", quick click" : "")
         Click → changed frame, from mouse-down: \(stat(fromDown))
         Click → changed frame, from mouse-up:   \(stat(fromUp))
         No visible response: \(noResponse) of \(taps)
@@ -124,14 +124,14 @@ nonisolated enum LatencyProbe {
     /// Taps (`x`, `y`) — fractions of the phone's screen, 0,0 top-left — `taps` times, a
     /// second apart, and times each response. `@concurrent` keeps the polling off the main actor.
     @concurrent
-    static func run(source: ScreenScanner.CaptureSource, x: Double, y: Double, taps: Int, session: Bool, quick: Bool,
+    static func run(source: ScreenScanner.CaptureTarget, x: Double, y: Double, taps: Int, session: Bool, quick: Bool,
                     status: @escaping @Sendable (String) -> Void) async throws -> LatencyReport {
         let scanner = ScreenScanner()
         await scanner.use(source)
 
         // Find the phone's screen once, from a few screenshots, so the timed part is just cropping.
         status("Finding the phone's screen…")
-        let cropper = ScreenCropper(style: source == .deviceHub ? .deviceFrame : .uniformBezel)
+        let cropper = ScreenCropper(style: source.source == .deviceHub ? .deviceFrame : .uniformBezel)
         var rect: CGRect?
         var size = (width: 0, height: 0)
         for _ in 0..<6 {
@@ -241,7 +241,7 @@ final class LatencyProbeModel {
 
     private var task: Task<Void, Never>?
 
-    func start(source: ScreenScanner.CaptureSource) {
+    func start(source: ScreenScanner.CaptureTarget) {
         guard !isRunning, confirmedOnMap else { return }
         isRunning = true
         report = nil

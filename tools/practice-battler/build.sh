@@ -19,7 +19,7 @@ cd "$(dirname "$0")"
 S=../../PokeParty/Services
 mkdir -p bin
 CORE_BIN=$(../../scripts/build-core.sh)
-CORE_FLAGS=(-I "$CORE_BIN" -I "$CORE_BIN/Modules" -L "$CORE_BIN" -lBattleCoreStatic -lBattleObservationStatic -lBattleTrackingStatic)
+CORE_FLAGS=(-swift-version 6 -strict-concurrency=complete -I "$CORE_BIN" -I "$CORE_BIN/Modules" -L "$CORE_BIN" -lBattleCoreStatic -lBattleObservationStatic -lBattleTrackingStatic)
 READERS=($S/BubbleReader.swift $S/BattleFrameReader.swift $S/BattleHeaderReader.swift $S/OpponentStripReader.swift $S/OpponentTypeReader.swift $S/ShieldReadingFilter.swift $S/PhoneLink.swift $S/ScreenCrop.swift $S/BattleHUDReader.swift $S/TouchRingReader.swift $S/OpponentSprite.swift)
 E=../../PokeParty/Engine M=../../PokeParty/Models
 # App observation and advice remain outside the packaged simulation core.

@@ -33,6 +33,7 @@ for e in stride(from: 0, to: entries.count, by: max(1, entries.count / 25)) { if
 var li = 0, labels: [MoveLabel] = [], shownAt = -1.0
 var series: [Int: [Double]] = [:]
 var outliers = 0, readings = 0, frames = 0
+@MainActor
 func score() {
     for values in series.values where values.count >= 5 {
         for i in 2..<(values.count - 2) {

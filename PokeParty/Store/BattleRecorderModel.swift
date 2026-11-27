@@ -173,7 +173,8 @@ final class BattleRecorderModel {
     /// Optional note saved with the next session (league, teams, …).
     var sessionName = ""
     /// Which window to record: iPhone Mirroring, or the wired view in Device Hub.
-    var source = ScreenScanner.CaptureSource.iPhoneMirroring
+    var target = ScreenScanner.CaptureTarget.iPhoneMirroring
+    var source: ScreenScanner.CaptureSource { target.source }
     /// Capture rate cap. The stream only delivers frames when the screen
     /// changed, so a static screen costs nothing.
     var framesPerSecond = 10
@@ -259,11 +260,11 @@ final class BattleRecorderModel {
         isRecording = true
         startShadow()
 
-        let fps = Int32(framesPerSecond), source = source
+        let fps = Int32(framesPerSecond), target = target
         task = Task { [weak self] in
             guard let self else { return }
             do {
-                await scanner.use(source)
+                await scanner.use(target)
                 await refreshWindowFrame()
                 await startClickMonitor()
                 let frames = try await scanner.startFrameStream(framesPerSecond: fps)
@@ -289,9 +290,10 @@ final class BattleRecorderModel {
     }
 
     func stop() {
+        shadowReader?.stop()
         task?.cancel()
         shadow?.commitPendingLabels()
-        FormGalleryStore.save()
+        FormGalleryStore.save(learningFrom: shadow?.formGallery)
     }
 
     func revealInFinder(_ session: Session? = nil) {
@@ -358,6 +360,9 @@ final class BattleRecorderModel {
     // MARK: - Private
 
     private func finish() async {
+        shadowReader?.stop()
+        shadow?.commitPendingLabels()
+        FormGalleryStore.save(learningFrom: shadow?.formGallery)
         stopClickMonitor()
         if let writer {
             _ = await writer.finish(at: Date())
@@ -403,7 +408,7 @@ final class BattleRecorderModel {
         shadowCalls = []
         opponentLine = nil
         guard shadowMode else { return }
-        let reader = ShadowReader(deviceHub: source == .deviceHub)
+        let reader = ShadowReader(source: source)
         reader.onSnapshot = { [weak self] snapshot, t in
             guard let self, shadow != nil else { return }
             // On the recording's clock, so shadow.txt lines up with its clicks and a replay.
@@ -419,7 +424,7 @@ final class BattleRecorderModel {
             shadow?.opponentSprite(print, at: t - startUptime)
         }
         shadow = ShadowBattler(costs: chargedMoveCosts, powers: chargedMovePowers, catalog: catalog)
-        shadow?.formGallery = FormGalleryStore.shared
+        shadow?.formGallery = FormGalleryStore.snapshot()
         shadowReader = reader
     }
 

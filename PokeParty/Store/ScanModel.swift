@@ -153,6 +153,8 @@ final class ScanModel {
     #endif
     #if os(macOS)
     private var liveTask: Task<Void, Never>?
+    /// Which window to read: iPhone Mirroring or one of Device Hub's.
+    var target = ScreenScanner.CaptureTarget.iPhoneMirroring
     #endif
 
     /// One frame's OCR + bar reading, compared against the previous frame's
@@ -219,10 +221,12 @@ final class ScanModel {
     private func runFrameLoop(store: RankingsStore) async {
         while !Task.isCancelled {
             do {
+                await scanner.use(target)
                 let frames = try await scanner.startFrameStream()
                 liveStatus = .scanning
                 for try await image in frames {
-                    try await processFrame(image, store: store)
+                    // The phone's screen only, so Device Hub's sidebar and toolbar text stay out of the OCR.
+                    try await processFrame(await scanner.phoneScreen(in: image), store: store)
                 }
                 return // Stream ended normally (deliberate stop).
             } catch ScanError.windowNotFound {

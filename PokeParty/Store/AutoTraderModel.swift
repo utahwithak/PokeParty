@@ -116,8 +116,10 @@ nonisolated struct TradeScreen: Sendable {
     }
 
     /// The search field's line on the Pokémon list: the line just above the
-    /// SHOW EVOLUTIONARY LINE toggle (the "(127)" count sits further up). Falls
-    /// back to the "Search" placeholder when the toggle wasn't read.
+    /// SHOW EVOLUTIONARY LINE toggle (the "(127)" count sits further up). Some
+    /// lists show neither the toggle nor a trades-remaining counter, so the
+    /// top row of CP labels stands in for it; failing both, the "Search"
+    /// placeholder.
     ///
     /// OCR can split that row into pieces — the back chevron to the field's
     /// left reads as its own "<" line, the clear button as another — so the
@@ -126,11 +128,14 @@ nonisolated struct TradeScreen: Sendable {
     /// the chevron would leave the list).
     var searchField: OCRLine? {
         // Some lists show "SPECIAL TRADES REMAINING: n" there instead of the toggle.
-        guard let toggle = line(containing: "EVOLUTIONARY") ?? line(containing: "TRADES REMAINING") else {
+        // The top CP row sits about a quarter down; a lower first cell means
+        // the top row went unread, and the line above it would be a name.
+        let topCell = pokemonCells.first.flatMap { $0.box.minY < 0.35 ? $0 : nil }
+        guard let anchor = line(containing: "EVOLUTIONARY") ?? line(containing: "TRADES REMAINING") ?? topCell else {
             return line(containing: "SEARCH")
         }
         guard let lowest = lines
-            .filter({ $0.box.maxY <= toggle.box.minY + 0.01 && toggle.box.minY - $0.box.maxY < 0.1 })
+            .filter({ $0.box.maxY <= anchor.box.minY + 0.01 && anchor.box.minY - $0.box.maxY < 0.1 })
             .max(by: { $0.box.maxY < $1.box.maxY }) else { return nil }
         let row = lines
             .filter { $0.box.midY > lowest.box.minY && $0.box.midY < lowest.box.maxY }
@@ -215,6 +220,7 @@ enum AutoTraderError: LocalizedError {
     case screenRecordingDenied
     case missingSearch(device: String)
     case windowNotFound(device: String)
+    case sameWindow
     case screenNotFound(device: String)
     case notOnProfile(device: String, saw: String)
     case unexpectedScreen(device: String, expected: String, saw: String)
@@ -243,9 +249,11 @@ enum AutoTraderError: LocalizedError {
         case .missingSearch(let device):
             "Enter what to search for on \(device)."
         case .windowNotFound(let device):
-            device == ScreenScanner.CaptureSource.deviceHub.rawValue
-                ? "Device Hub's View Screen window wasn't found. Open it for the wired phone, then try again."
+            device.hasPrefix(ScreenScanner.CaptureSource.deviceHub.rawValue)
+                ? "\(device)'s window wasn't found. Open Device Hub's View Screen for the phone, then try again."
                 : "iPhone Mirroring window not found. Open iPhone Mirroring, then try again."
+        case .sameWindow:
+            "Both phones are set to the same window. Pick a different window for each."
         case .screenNotFound(let device):
             "Couldn't find the phone's screen inside the \(device) window."
         case .notOnProfile(let device, let saw):
@@ -279,7 +287,7 @@ enum AutoTraderError: LocalizedError {
 @MainActor
 final class TradeInputLock {
     /// The phone whose window was last raised and made main.
-    var focused: ScreenScanner.CaptureSource?
+    var focused: ScreenScanner.CaptureTarget?
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
@@ -304,7 +312,8 @@ final class TradeInputLock {
 /// target) and its own measurement of where the screen sits in the window.
 @MainActor
 final class TradeDevice {
-    let source: ScreenScanner.CaptureSource
+    let target: ScreenScanner.CaptureTarget
+    var source: ScreenScanner.CaptureSource { target.source }
     let search: String
     /// After each trade, appraise the Pokémon received and transfer it when
     /// it ranks worse than the keep ranks in every league.
@@ -316,20 +325,20 @@ final class TradeDevice {
     /// fractions of the window — for fixed-position taps without a fresh read.
     private var screenRect: CGRect?
 
-    var name: String { source.rawValue }
+    var name: String { target.name }
 
     /// The app that owns this phone's window.
     private var bundleIdentifier: String {
         source == .deviceHub ? "com.apple.dt.Devices" : "com.apple.ScreenContinuity"
     }
 
-    init(source: ScreenScanner.CaptureSource, search: String, checksAndTransfers: Bool, input: TradeInputLock) async {
-        self.source = source
+    init(target: ScreenScanner.CaptureTarget, search: String, checksAndTransfers: Bool, input: TradeInputLock) async {
+        self.target = target
         self.search = search
         self.checksAndTransfers = checksAndTransfers
         self.input = input
-        cropper = ScreenCropper(style: source == .deviceHub ? .deviceFrame : .uniformBezel)
-        await scanner.use(source)
+        cropper = ScreenCropper(style: target.source == .deviceHub ? .deviceFrame : .uniformBezel)
+        await scanner.use(target)
     }
 
     /// Reads this phone's appraisals; kept for the whole run so its species
@@ -405,11 +414,11 @@ final class TradeDevice {
     private func withInput(_ body: @escaping @MainActor () async throws -> Void) async throws {
         try await windowCall {
             try await self.input.run {
-                if self.input.focused != self.source
+                if self.input.focused != self.target
                     || NSWorkspace.shared.frontmostApplication?.bundleIdentifier != self.bundleIdentifier {
                     self.input.focused = nil
                     try await self.scanner.focusMirroringWindow()
-                    self.input.focused = self.source
+                    self.input.focused = self.target
                 }
                 try await body()
             }
@@ -492,11 +501,17 @@ final class AutoTraderModel {
         static let deviceHubChecks = "autoTrader.deviceHubChecks"
     }
 
-    /// What the iPhone Mirroring phone types into its Pokémon list's search.
+    /// The two phones' windows. The settings below named for iPhone Mirroring go
+    /// with the first, those for Device Hub with the second (as they were saved
+    /// before either could be any window).
+    var firstWindow = ScreenScanner.CaptureTarget.iPhoneMirroring
+    var secondWindow = ScreenScanner.CaptureTarget.deviceHub
+
+    /// What the first phone types into its Pokémon list's search.
     var mirroringSearch: String {
         didSet { UserDefaults.standard.set(mirroringSearch, forKey: DefaultsKey.mirroringSearch) }
     }
-    /// What the Device Hub phone types into its Pokémon list's search.
+    /// What the second phone types into its Pokémon list's search.
     var deviceHubSearch: String {
         didSet { UserDefaults.standard.set(deviceHubSearch, forKey: DefaultsKey.deviceHubSearch) }
     }
@@ -505,11 +520,11 @@ final class AutoTraderModel {
         didSet { UserDefaults.standard.set(maxTrades, forKey: DefaultsKey.maxTrades) }
     }
 
-    /// Check & transfer on the iPhone Mirroring phone (see `TradeDevice.checksAndTransfers`).
+    /// Check & transfer on the first phone (see `TradeDevice.checksAndTransfers`).
     var mirroringChecks: Bool {
         didSet { UserDefaults.standard.set(mirroringChecks, forKey: DefaultsKey.mirroringChecks) }
     }
-    /// Check & transfer on the Device Hub phone.
+    /// Check & transfer on the second phone.
     var deviceHubChecks: Bool {
         didSet { UserDefaults.standard.set(deviceHubChecks, forKey: DefaultsKey.deviceHubChecks) }
     }
@@ -643,16 +658,17 @@ final class AutoTraderModel {
     private func run() async throws -> String {
         let mirroring = mirroringSearch.trimmingCharacters(in: .whitespaces)
         let deviceHub = deviceHubSearch.trimmingCharacters(in: .whitespaces)
-        guard !mirroring.isEmpty else { throw AutoTraderError.missingSearch(device: ScreenScanner.CaptureSource.iPhoneMirroring.rawValue) }
-        guard !deviceHub.isEmpty else { throw AutoTraderError.missingSearch(device: ScreenScanner.CaptureSource.deviceHub.rawValue) }
+        guard firstWindow != secondWindow else { throw AutoTraderError.sameWindow }
+        guard !mirroring.isEmpty else { throw AutoTraderError.missingSearch(device: firstWindow.name) }
+        guard !deviceHub.isEmpty else { throw AutoTraderError.missingSearch(device: secondWindow.name) }
         guard CGPreflightScreenCaptureAccess() else {
             CGRequestScreenCaptureAccess()
             throw AutoTraderError.screenRecordingDenied
         }
         let input = TradeInputLock()
         devices = [
-            await TradeDevice(source: .iPhoneMirroring, search: mirroring, checksAndTransfers: mirroringChecks, input: input),
-            await TradeDevice(source: .deviceHub, search: deviceHub, checksAndTransfers: deviceHubChecks, input: input),
+            await TradeDevice(target: firstWindow, search: mirroring, checksAndTransfers: mirroringChecks, input: input),
+            await TradeDevice(target: secondWindow, search: deviceHub, checksAndTransfers: deviceHubChecks, input: input),
         ]
         guard await devices[0].hasAccessibilityAccess() else {
             throw BetaScanError.accessibilityDenied

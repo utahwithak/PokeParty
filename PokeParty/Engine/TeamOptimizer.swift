@@ -863,7 +863,7 @@ nonisolated enum TeamOptimizer {
     ) async -> OptimizedTeam {
         let pool = env.pool
         var current = start
-        var currentScore = env.score(team: current)
+        var currentScore = await env.score(team: current)
 
         // When pre-filtering: evaluate only the topK most-promising swaps per step,
         // then validate with a full sweep once the filtered climb stalls. If the
@@ -902,7 +902,7 @@ nonisolated enum TeamOptimizer {
             // to lose the matchups `current` loses. Playing those first lets most
             // neighbors be rejected after a handful of battles (exact — a neighbor
             // is only dropped once it provably can't beat the best score).
-            let order = env.matchupOrder(for: current)
+            let order = await env.matchupOrder(for: current)
             let threshold = SharedThreshold(currentScore)
 
             // Evaluate in parallel chunks; keep the best improvement found.
@@ -919,9 +919,9 @@ nonisolated enum TeamOptimizer {
                         if Task.isCancelled { return nil }
                         var localBest: (Double, [Int])? = nil
                         for neighbor in chunk {
-                            guard let sc = env.score(
+                            guard let sc = await env.score(
                                 team: neighbor, order: order, threshold: threshold) else { continue }
-                            threshold.raise(to: sc)
+                            await threshold.raise(to: sc)
                             if sc > (localBest?.0 ?? -.infinity) {
                                 localBest = (sc, neighbor)
                             }
@@ -958,14 +958,14 @@ nonisolated enum TeamOptimizer {
         var bestOrder = current
         var bestOrderScore = currentScore
         for perm in orderPermutations(current) where perm != current {
-            let sc = env.score(team: perm)
+            let sc = await env.score(team: perm)
             if sc > bestOrderScore { bestOrderScore = sc; bestOrder = perm }
         }
         current = bestOrder
         currentScore = bestOrderScore
 
         // Win/loss/tie breakdown vs meta field for display.
-        let outcomes = env.outcomes(team: current)
+        let outcomes = await env.outcomes(team: current)
         let wins = outcomes.filter { $0 == .win }.count
         let losses = outcomes.filter { $0 == .loss }.count
         let ties = outcomes.filter { $0 == .tie }.count
@@ -989,18 +989,16 @@ nonisolated enum TeamOptimizer {
 
     /// Best score seen so far in the current climb step, shared by the parallel
     /// chunks so each can reject neighbors against the global best.
-    private final class SharedThreshold: @unchecked Sendable {
-        private let lock = NSLock()
-        private var value: Double
-        init(_ value: Double) { self.value = value }
-        var current: Double { lock.lock(); defer { lock.unlock() }; return value }
-        func raise(to v: Double) { lock.lock(); if v > value { value = v }; lock.unlock() }
+    private actor SharedThreshold {
+        private(set) var current: Double
+        init(_ value: Double) { current = value }
+        func raise(to value: Double) { current = max(current, value) }
     }
 
     /// Everything the climbers share while scoring teams against the meta field:
     /// the battle settings, and a memo of (ordered team, meta team) → outcome.
     /// The engine is deterministic, so a memoized outcome is exact.
-    private final class EvalEnv: @unchecked Sendable {
+    private final class EvalEnv: Sendable {
         let pool: [Candidate]
         private let metaWeights: [Double]
         private let totalWeight: Double
@@ -1016,14 +1014,23 @@ nonisolated enum TeamOptimizer {
         /// ones (see `PlaySkill`). 0 = flawless play, the classic behavior.
         private let mistakeRate: Double
 
-        // Memo, sharded to keep lock contention negligible next to a 3v3 sim.
+        // Memo actors keep independent shards available while simulations run outside them.
         // Outcomes pack 2 bits per meta team into `outcomes`; `known` marks which
         // meta teams have been simulated. Disabled past 32 meta teams.
-        private struct Key: Hashable { let a: Int32, b: Int32, c: Int32 }
-        private struct Entry { var known: UInt32 = 0; var outcomes: UInt64 = 0 }
-        private final class Shard: @unchecked Sendable {
-            let lock = NSLock()
-            var map: [Key: Entry] = [:]
+        private struct Key: Hashable, Sendable { let a: Int32, b: Int32, c: Int32 }
+        private struct Entry: Sendable { var known: UInt32 = 0; var outcomes: UInt64 = 0 }
+        private actor Shard {
+            private var map: [Key: Entry] = [:]
+
+            func entry(for key: Key) -> Entry { map[key] ?? Entry() }
+
+            func merge(_ entry: Entry, for key: Key) {
+                guard map.count < EvalEnv.maxEntriesPerShard || map[key] != nil else { return }
+                var merged = map[key] ?? Entry()
+                merged.known |= entry.known
+                merged.outcomes |= entry.outcomes
+                map[key] = merged
+            }
         }
         private let shards: [Shard]
         private let memoEnabled: Bool
@@ -1110,35 +1117,37 @@ nonisolated enum TeamOptimizer {
         /// Meta-team evaluation order for neighbors of `team`: matchups `team`
         /// doesn't win first (losses, then ties), so neighbors that fail to flip
         /// them are pruned immediately.
-        func matchupOrder(for team: [Int]) -> [Int] {
-            let results = outcomes(team: team)
+        func matchupOrder(for team: [Int]) async -> [Int] {
+            let results = await outcomes(team: team)
             return results.indices.sorted { results[$0].rawValue < results[$1].rawValue }
         }
 
         /// Per-meta-team outcomes for `team`, simulating whatever isn't memoized.
         /// Meta teams that can't be built count as losses (matching a score of 0).
-        func outcomes(team: [Int]) -> [Outcome] {
+        func outcomes(team: [Int]) async -> [Outcome] {
             var out = [Outcome](repeating: .loss, count: metaWeights.count)
-            _ = evaluate(team: team, order: Array(out.indices), threshold: nil, outcomes: &out)
+            _ = await evaluate(team: team, order: Array(out.indices), threshold: nil, outcomes: &out)
             return out
         }
 
         /// Weighted win rate vs the meta field (0…1), no pruning.
-        func score(team: [Int]) -> Double {
+        func score(team: [Int]) async -> Double {
             var out = [Outcome](repeating: .loss, count: metaWeights.count)
-            return evaluate(team: team, order: Array(out.indices), threshold: nil, outcomes: &out) ?? 0
+            return await evaluate(team: team, order: Array(out.indices), threshold: nil, outcomes: &out) ?? 0
         }
 
         /// Weighted win rate, or nil when the team provably can't exceed
         /// `threshold`'s current value (remaining battles can't make up the gap).
-        func score(team: [Int], order: [Int], threshold: SharedThreshold) -> Double? {
+        func score(team: [Int], order: [Int], threshold: SharedThreshold) async -> Double? {
+            // A stale lower bound only reduces pruning; it cannot discard a better team.
+            let lowerBound = await threshold.current
             var out = [Outcome](repeating: .loss, count: metaWeights.count)
-            return evaluate(team: team, order: order, threshold: threshold, outcomes: &out)
+            return await evaluate(team: team, order: order, threshold: lowerBound, outcomes: &out)
         }
 
         private func evaluate(
-            team: [Int], order: [Int], threshold: SharedThreshold?, outcomes out: inout [Outcome]
-        ) -> Double? {
+            team: [Int], order: [Int], threshold: Double?, outcomes out: inout [Outcome]
+        ) async -> Double? {
             guard team.count == 3,
                   let battleTeam = makeTeam(team.map { pool[$0] }, movesById: movesById)
             else { return threshold == nil ? 0 : nil }
@@ -1147,7 +1156,7 @@ nonisolated enum TeamOptimizer {
             var entry = Entry()
             if memoEnabled {
                 let s = shard(for: key)
-                s.lock.lock(); entry = s.map[key] ?? Entry(); s.lock.unlock()
+                entry = await s.entry(for: key)
             }
             let startKnown = entry.known
 
@@ -1171,7 +1180,7 @@ nonisolated enum TeamOptimizer {
                 }
                 out[m] = outcome
                 partial += metaWeights[m] * value(outcome)
-                if let threshold, partial + remaining + 1e-9 <= threshold.current {
+                if let threshold, partial + remaining + 1e-9 <= threshold {
                     pruned = true
                     break
                 }
@@ -1179,15 +1188,7 @@ nonisolated enum TeamOptimizer {
 
             if memoEnabled, entry.known != startKnown {
                 let s = shard(for: key)
-                s.lock.lock()
-                if s.map.count < Self.maxEntriesPerShard || s.map[key] != nil {
-                    // Merge with anything another climber stored meanwhile.
-                    var merged = s.map[key] ?? Entry()
-                    merged.known |= entry.known
-                    merged.outcomes |= entry.outcomes
-                    s.map[key] = merged
-                }
-                s.lock.unlock()
+                await s.merge(entry, for: key)
             }
 
             if pruned { return nil }

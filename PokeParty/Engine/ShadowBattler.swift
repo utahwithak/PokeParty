@@ -379,7 +379,7 @@ nonisolated struct ShadowBattler: Sendable {
     /// seen already settled its form among those sharing the name, the print is a labelled example for the
     /// gallery; when several still fit, it votes among them (`OpponentTracker.spriteVote`).
     mutating func opponentSprite(_ print: [Float], at t: TimeInterval) {
-        guard let gallery = formGallery, let catalog, let a = opponent.active else { return }
+        guard formGallery != nil, let catalog, let a = opponent.active else { return }
         commitLabels(before: t - Self.labelSettle)
         // Not during the countdown: its frames show an empty field under their bar (114714: two "3" frames taken
         // for Zygarde; the buttons already show then). After "GO" when it was read, else the lead's first
@@ -396,7 +396,7 @@ nonisolated struct ShadowBattler: Sendable {
         let label = fitting.count == 1 ? fitting[0] : p.clues.picked.flatMap { fitting.contains($0) ? $0 : nil }
         if let label {
             pendingLabels.append((t, print, label, p.name))
-        } else if fitting.count > 1, let vote = gallery.vote(print, among: fitting) {
+        } else if fitting.count > 1, let vote = formGallery?.vote(print, among: fitting) {
             spriteVotes[p.name, default: [:]][vote.form, default: 0] += 1
             opponent.spriteVote(vote.form, for: a)
         }
@@ -404,10 +404,10 @@ nonisolated struct ShadowBattler: Sendable {
 
     /// Moves the labelled prints older than `cutoff` into the gallery.
     private mutating func commitLabels(before cutoff: TimeInterval) {
-        guard let gallery = formGallery else { return }
+        guard formGallery != nil else { return }
         while let first = pendingLabels.first, first.t <= cutoff {
             pendingLabels.removeFirst()
-            if gallery.add(first.print, form: first.form) { spriteLabels[first.name, default: 0] += 1 }
+            if formGallery?.add(first.print, form: first.form) == true { spriteLabels[first.name, default: 0] += 1 }
         }
     }
 

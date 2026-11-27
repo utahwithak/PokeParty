@@ -35,12 +35,14 @@ func load(_ url: URL) -> CGImage? {
 /// `--box l,r,b`: a different box under the bar than `OpponentSprite`'s, to try.
 var boxOverride: (left: Double, right: Double, below: Double)?
 
+@MainActor
 func box(under bar: HPBar) -> CGRect {
     guard let o = boxOverride else { return OpponentSprite.box(under: bar) }
     let x0 = max(0, bar.x - o.left), x1 = min(1, bar.x + o.right)
     return CGRect(x: x0, y: bar.y + 0.005, width: x1 - x0, height: min(1, bar.y + o.below) - bar.y - 0.005)
 }
 
+@MainActor
 func export(to out: String, sessions: [String], labels: [String: String]) throws {
     var lines: [String] = []
     for path in sessions {
@@ -106,6 +108,7 @@ func percentile(_ v: [Float], _ p: Double) -> Float {
 /// `--accept d --margin m`: other `FormPrintGallery.vote` thresholds to try.
 var accept: Float?, margin: Float?
 
+@MainActor
 func evaluate(_ all: [Row]) {
     let labelled = all.filter { $0.label != nil }
     let prints = labelled.map { FormPrintGallery.decode($0.print)! }
@@ -134,9 +137,8 @@ func evaluate(_ all: [Row]) {
         for b in species[(n + 1)...] {
             for target in [a, b] {
                 for session in sessionsBySpecies[target]!.sorted() {
-                    let gallery = FormPrintGallery()
-                    if let accept { gallery.acceptDistance = accept }
-                    if let margin { gallery.margin = margin }
+                    var gallery = FormPrintGallery(acceptDistance: accept ?? FormPrintGallery.acceptDistance,
+                                                   margin: margin ?? FormPrintGallery.margin)
                     for (r, p) in indexed where r.session != session && (r.label == a || r.label == b) { gallery.add(p, form: r.label!) }
                     var right = 0, wrong = 0
                     for (r, p) in indexed where r.session == session && r.label == target {
@@ -158,7 +160,7 @@ func evaluate(_ all: [Row]) {
     for (key, ids) in forms.sorted(by: { $0.key < $1.key }) where ids.count > 1 {
         print("\(key): forms \(ids.sorted().joined(separator: ", "))")
         for session in Set(labelled.filter { screenKey($0.name) == key }.map(\.session)).sorted() {
-            let gallery = FormPrintGallery()
+            var gallery = FormPrintGallery()
             for (r, p) in zip(labelled, prints) where r.session != session && screenKey(r.name) == key { gallery.add(p, form: r.label!) }
             var tally: [String: Int] = [:], none = 0
             let mine = zip(labelled, prints).filter { $0.0.session == session && screenKey($0.0.name) == key }
@@ -175,7 +177,7 @@ func evaluate(_ all: [Row]) {
 /// Palkia was saved as Origin), so the seed takes names whose labels were checked.
 func write(_ out: String, _ all: [Row], names: Set<String>) throws {
     let byKey = Dictionary(grouping: all.filter { $0.label != nil }, by: { screenKey($0.name) })
-    let gallery = FormPrintGallery()
+    var gallery = FormPrintGallery()
     for (key, rs) in byKey where names.contains(key) {
         for r in rs { gallery.add(FormPrintGallery.decode(r.print)!, form: r.label!) }
     }

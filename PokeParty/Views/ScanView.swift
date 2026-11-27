@@ -24,9 +24,17 @@ import SwiftUI
 /// control rather than starting whenever the panel appears.
 struct ScanToggleButton: View {
     let store: RankingsStore
-    let model: ScanModel
+    @Bindable var model: ScanModel
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            CaptureTargetPicker(selection: $model.target)
+                .disabled(model.isScanning)
+            button
+        }
+    }
+
+    private var button: some View {
         Button {
             if model.isScanning {
                 model.stopScanning()

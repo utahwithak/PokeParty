@@ -15,9 +15,9 @@
 
 import Foundation
 
-nonisolated final class FormPrintGallery: @unchecked Sendable {
+nonisolated struct FormPrintGallery: Sendable {
     /// On disk: base64 little-endian Float32 prints by species id.
-    struct File: Codable {
+    struct File: Codable, Sendable {
         var revision = 2
         var forms: [String: [String]] = [:]
     }
@@ -41,20 +41,21 @@ nonisolated final class FormPrintGallery: @unchecked Sendable {
     static let margin: Float = 0.85
 
     /// The thresholds `vote` uses (the statics, unless a tool is trying others).
-    var acceptDistance = FormPrintGallery.acceptDistance
-    var margin = FormPrintGallery.margin
+    let acceptDistance: Float
+    let margin: Float
 
-    private let lock = NSLock()
     private var prints: [String: [[Float]]]
     /// Prints learned in play (loaded as `learned`, plus those added since): what's saved beside the seed.
     private var added: [String: [[Float]]] = [:]
 
-    init(prints: [String: [[Float]]] = [:]) {
+    init(prints: [String: [[Float]]] = [:], acceptDistance: Float = Self.acceptDistance, margin: Float = Self.margin) {
         self.prints = prints
+        self.acceptDistance = acceptDistance
+        self.margin = margin
     }
 
     /// The `seed` files (shipped) and the prints `learned` in play so far (what `file(all: false)` saves).
-    convenience init(seed: [File], learned: File? = nil) {
+    init(seed: [File], learned: File? = nil) {
         func prints(_ files: [File]) -> [String: [[Float]]] {
             var prints: [String: [[Float]]] = [:]
             for file in files where file.revision == 2 {
@@ -67,33 +68,42 @@ nonisolated final class FormPrintGallery: @unchecked Sendable {
         added = learned
     }
 
-    func count(_ form: String) -> Int { lock.withLock { prints[form]?.count ?? 0 } }
+    /// Each tracker owns its learned prints; the store merges only new learning.
+    func sessionSnapshot() -> Self {
+        var copy = self
+        copy.added = [:]
+        return copy
+    }
+
+    mutating func mergeLearning(from session: Self) {
+        for (form, prints) in session.added {
+            for print in prints { add(print, form: form) }
+        }
+    }
+
+    func count(_ form: String) -> Int { prints[form]?.count ?? 0 }
 
     /// Adds a labelled print; false when it was a near-duplicate.
     @discardableResult
-    func add(_ print: [Float], form: String) -> Bool {
-        lock.withLock {
-            let kept = prints[form] ?? []
-            let nearest = kept.enumerated().map { ($0.offset, Self.distance($0.element, print)) }.min { $0.1 < $1.1 }
-            if let nearest, nearest.1 < Self.duplicateDistance { return false }
-            if kept.count >= Self.maxPerForm, let nearest {
-                prints[form]![nearest.0] = print
-            } else {
-                prints[form, default: []].append(print)
-            }
-            added[form, default: []].append(print)
-            if added[form]!.count > Self.maxPerForm { added[form]!.removeFirst() }
-            return true
+    mutating func add(_ print: [Float], form: String) -> Bool {
+        let kept = prints[form] ?? []
+        let nearest = kept.enumerated().map { ($0.offset, Self.distance($0.element, print)) }.min { $0.1 < $1.1 }
+        if let nearest, nearest.1 < Self.duplicateDistance { return false }
+        if kept.count >= Self.maxPerForm, let nearest {
+            prints[form]![nearest.0] = print
+        } else {
+            prints[form, default: []].append(print)
         }
+        added[form, default: []].append(print)
+        if added[form]!.count > Self.maxPerForm { added[form]!.removeFirst() }
+        return true
     }
 
     /// The form among `forms` whose prints `print` is nearest, if it's clear: near enough, and nearer than the
     /// next form's by `margin`. Nil when fewer than two candidates have prints or it's too close to call.
     func vote(_ print: [Float], among forms: [String]) -> Vote? {
-        let nearest: [(form: String, distance: Float)] = lock.withLock {
-            forms.compactMap { form in
-                prints[form].flatMap { $0.map { Self.distance($0, print) }.min() }.map { (form, $0) }
-            }
+        let nearest: [(form: String, distance: Float)] = forms.compactMap { form in
+            prints[form].flatMap { $0.map { Self.distance($0, print) }.min() }.map { (form, $0) }
         }.sorted { $0.distance < $1.distance }
         // Prints of one form alone can't decide: on the recordings 10–25% of another species' prints came
         // within `acceptDistance` of it, so a Black Kyurem would vote White until a Black one was labelled.
@@ -104,7 +114,7 @@ nonisolated final class FormPrintGallery: @unchecked Sendable {
 
     /// The prints as a file: everything (`all`), or only those learned in play.
     func file(all: Bool) -> File {
-        lock.withLock { File(forms: (all ? prints : added).mapValues { $0.map(Self.encode) }) }
+        File(forms: (all ? prints : added).mapValues { $0.map(Self.encode) })
     }
 
     static func distance(_ a: [Float], _ b: [Float]) -> Float {

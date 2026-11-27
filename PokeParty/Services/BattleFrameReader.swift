@@ -9,7 +9,7 @@
 //  the result screen). Results come out through the callbacks as the same
 //  `BattleSnapshot`s and `OpponentReading`s the stream always sent.
 //
-//  Not thread-safe: call `process` from one queue at a time. Time is passed
+//  Owned by one caller (or LiveBattleFrameReader actor). Time is passed
 //  in rather than read from the clock, so replaying a recording through it
 //  gives the same results every run.
 //
@@ -19,13 +19,11 @@ import CoreImage
 import CoreVideo
 import Foundation
 
-nonisolated final class BattleFrameReader: @unchecked Sendable {
+nonisolated final class BattleFrameReader {
     /// Where the full-screen text pass runs.
     enum TextMode {
-        /// On `queue`, beside the quick readers, so it never holds them up;
-        /// results are handled back on `callbackQueue` (the queue `process`
-        /// is called on). Frames arriving while a pass is running aren't read.
-        case background(queue: DispatchQueue, callbackQueue: DispatchQueue)
+        /// The owning live actor takes an immutable image for its OCR worker.
+        case deferred
         /// Synchronously inside `process`, timed at the frame's own `now` —
         /// slower, but deterministic, for replaying recordings.
         case inline
@@ -123,6 +121,7 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
     private var passesWithoutShieldPrompt = 0
     /// A background text pass is in flight.
     private var textBusy = false
+    private var textRequested = false
     /// Smoothed duration of the full-screen OCR pass, for the DEBUG log.
     private var textPassCost: TimeInterval = 0
     /// A reusable BGRA copy of the frame, when it doesn't arrive as BGRA.
@@ -342,18 +341,18 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
     // MARK: - Text pass
 
     /// Starts a full-screen OCR pass. It's the slowest reader by a wide margin, so
-    /// in `.background` mode it runs beside the header / HP / name readers instead of
+    /// in `.deferred` mode it runs beside the header / HP / name readers instead of
     /// in front of them, starting again the moment it finishes; its events (flashes,
     /// faints, banners, the result screen) go out as soon as it lands, in `handleText`.
     ///
-    /// Reads the capture's own buffer, never the shared BGRA copy that the next frame
-    /// overwrites.
+    /// The live owner supplies its immutable source image to the text actor;
+    /// the reusable pixel buffers stay with their reader.
     private func requestText(_ pixelBuffer: CVPixelBuffer, now: TimeInterval) {
         switch textMode {
         case .inline:
             let text = timed("textOCR") { textReader.read(pixelBuffer) }
             handleText(text, now: now)
-        case .background(let queue, let callbackQueue):
+        case .deferred:
             guard !textBusy else {
                 #if DEBUG
                 skippedForCost += 1
@@ -361,23 +360,24 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
                 return
             }
             textBusy = true
-            nonisolated(unsafe) let frame = pixelBuffer
-            queue.async { [self] in
-                let start = ProcessInfo.processInfo.systemUptime
-                let text = textReader.read(frame)
-                let cost = ProcessInfo.processInfo.systemUptime - start
-                callbackQueue.async { [self] in
-                    textBusy = false
-                    textPassCost = textPassCost == 0 ? cost : textPassCost * 0.6 + cost * 0.4
-                    #if DEBUG
-                    passCount += 1
-                    stageTotal["textOCR (own queue)", default: 0] += cost
-                    stageMax["textOCR (own queue)"] = max(stageMax["textOCR (own queue)"] ?? 0, cost)
-                    #endif
-                    handleText(text, now: ProcessInfo.processInfo.systemUptime)
-                }
-            }
+            textRequested = true
         }
+    }
+
+    fileprivate func takeTextRequest() -> Bool {
+        defer { textRequested = false }
+        return textRequested
+    }
+
+    fileprivate func completeText(_ text: BattleText, cost: TimeInterval, now: TimeInterval) {
+        textBusy = false
+        textPassCost = textPassCost == 0 ? cost : textPassCost * 0.6 + cost * 0.4
+        #if DEBUG
+        passCount += 1
+        stageTotal["textOCR (own actor)", default: 0] += cost
+        stageMax["textOCR (own actor)"] = max(stageMax["textOCR (own actor)"] ?? 0, cost)
+        #endif
+        handleText(text, now: now)
     }
 
     /// Turns a finished text pass into news: each flash, faint, banner and result is
@@ -536,4 +536,71 @@ nonisolated final class BattleFrameReader: @unchecked Sendable {
         framesIn = 0; framesHandled = 0; handlerTotal = 0; handlerMax = 0
     }
     #endif
+}
+
+
+/// Owns all mutable live reader state. Replay uses its own synchronous reader;
+/// capture clients send immutable images and receive only Sendable observations.
+actor LiveBattleFrameReader {
+    struct Configuration: Sendable {
+        var requiresBattleHeaderForOpponent = false
+        var noHeaderTextInterval: TimeInterval = 0.75
+        var readsHUD = false
+        var spriteInterval: TimeInterval?
+    }
+
+    struct Handlers: Sendable {
+        var onReading: @Sendable (OpponentReading?, [IconColor], [String]) -> Void = { _, _, _ in }
+        var onSnapshot: @Sendable (BattleSnapshot) -> Void = { _ in }
+        var onHeaderDebug: @Sendable (String) -> Void = { _ in }
+        var onSprite: @Sendable ([Float], TimeInterval) -> Void = { _, _ in }
+    }
+
+    struct Result: Sendable {
+        var panel: Bool
+        var lastBattleSeen: TimeInterval
+    }
+
+    private let reader: BattleFrameReader
+    private let textWorker = BattleTextWorker()
+
+    init(configuration: Configuration = .init(), handlers: Handlers = .init()) {
+        let reader = BattleFrameReader(textMode: .deferred)
+        reader.requiresBattleHeaderForOpponent = configuration.requiresBattleHeaderForOpponent
+        reader.noHeaderTextInterval = configuration.noHeaderTextInterval
+        reader.readsHUD = configuration.readsHUD
+        reader.spriteInterval = configuration.spriteInterval
+        reader.onReading = handlers.onReading
+        reader.onSnapshot = handlers.onSnapshot
+        reader.onHeaderDebug = handlers.onHeaderDebug
+        reader.onSprite = handlers.onSprite
+        self.reader = reader
+    }
+
+    func process(_ image: CGImage, now: TimeInterval) -> Result? {
+        guard !Task.isCancelled, let buffer = BattleFrameReader.pixelBuffer(from: image) else { return nil }
+        reader.noteFrameDelivered()
+        let panel = reader.process(buffer, now: now)
+        if reader.takeTextRequest() {
+            Task {
+                let start = ProcessInfo.processInfo.systemUptime
+                let text = await textWorker.read(image)
+                let finished = ProcessInfo.processInfo.systemUptime
+                reader.completeText(text, cost: finished - start, now: finished)
+            }
+        }
+        return Result(panel: panel, lastBattleSeen: reader.lastBattleSeen)
+    }
+}
+
+/// Vision requests are mutable and stay on this actor, separate from quick HUD reads.
+private actor BattleTextWorker {
+    private let reader = BattleTextReader()
+
+    func read(_ image: CGImage) -> BattleText {
+        guard let buffer = BattleFrameReader.pixelBuffer(from: image) else {
+            return BattleText(moveEffects: [], moveNames: [], go: false, fainted: [], screenLines: [])
+        }
+        return reader.read(buffer)
+    }
 }

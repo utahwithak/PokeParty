@@ -29,8 +29,12 @@ struct OpponentCheckView: View {
     var onConfirmedFastMoves: ((Set<String>) -> Void)?
     /// Called with the species an opponent was just detected or picked as — the one on the field.
     var onActiveOpponent: ((String) -> Void)?
-    /// Called with the form (species id) the user picked from "Which form?" — a sure label for the sprite gallery.
+    /// Called with the form (species id) the user picked for a detected opponent with several forms — a sure
+    /// label for the sprite gallery.
     var onFormPicked: ((String) -> Void)?
+    /// The form the screen coach's opponent model settled on for each opponent seen (species name with its form,
+    /// by `OpponentCatalog.key` of the name on screen). A detection whose name fits several forms takes it.
+    var suggestedForms: [String: String] = [:]
     /// Changing this clears the opponents — lets the host trigger a new battle.
     var resetToken: UUID?
     /// Indices (in slot order, counting only filled slots) of opponents that have
@@ -60,9 +64,10 @@ struct OpponentCheckView: View {
     @State private var ratings: [[Int?]] = Array(repeating: [], count: 3)
     /// `cmp[slot][teamIndex]`: who wins a charge move priority tie, recomputed with `ratings`.
     @State private var cmp: [[CMPOutlook?]] = Array(repeating: [], count: 3)
-    /// Forms of a just-detected opponent when the screen's name alone can't
-    /// say which one it is (Zacian, Kyurem, Necrozma…); the user taps one.
-    @State private var formChoices: [Pokemon] = []
+    /// Detected opponents whose name alone can't say which form they are (Palkia, Kyurem, Necrozma…): the form
+    /// put in the slot (species id), by `OpponentCatalog.key` of the name. It's a guess, so it follows
+    /// `suggestedForms`, until the user picks one with the slot's form chips.
+    @State private var guessedForms: [String: String] = [:]
     @State private var detectionNote: String?
     #if DEBUG
     /// Measured type-icon colours of the last detection, for calibrating `TypeColors`.
@@ -186,8 +191,9 @@ struct OpponentCheckView: View {
             activeSlot = 0
             leadSlot = nil
             recordedLead = nil
-            formChoices = []
+            guessedForms = [:]
         }
+        .onChange(of: suggestedForms) { applySuggestedForms() }
         #if os(iOS)
         .onAppear { takeScanned() }
         .onChange(of: scan.detections.first?.id) { takeScanned() }
@@ -199,40 +205,11 @@ struct OpponentCheckView: View {
 
     // MARK: - Detection feedback (both platforms)
 
-    /// What was just detected, plus a form picker when the name alone is ambiguous.
+    /// What was just detected. A form guessed for an ambiguous name is fixed with the form chips in its slot.
     @ViewBuilder
     private var detectionFeedback: some View {
-        if detectionNote != nil || !formChoices.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                if let detectionNote {
-                    Text(detectionNote).font(.caption).foregroundStyle(.secondary)
-                }
-                if !formChoices.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Which form?")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(formChoices) { form in
-                                    Button {
-                                        pick(form.speciesId)
-                                        onFormPicked?(form.speciesId)
-                                        formChoices = []
-                                    } label: {
-                                        Text(form.speciesName)
-                                            .font(.caption.weight(.medium))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 5)
-                                            .background(Color.accentColor.opacity(0.18), in: Capsule())
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        if let detectionNote {
+            Text(detectionNote).font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -264,8 +241,8 @@ struct OpponentCheckView: View {
 
     // MARK: - Resolving a detection
 
-    /// Resolves a detected name to a species: a single match fills the next
-    /// slot straight away, several (alternate forms) ask the user to choose.
+    /// Resolves a detected name to a species and fills the next slot with it. When several forms fit, it takes
+    /// the screen coach's form (`suggestedForms`), else the most-used one, and the slot's form chips change it.
     private func handle(_ detection: OpponentDetection) {
         let ranked = store.opponentPool(forName: detection.name)
         let byName = OpponentNameMatcher.candidates(for: detection.name, in: ranked)
@@ -288,23 +265,27 @@ struct OpponentCheckView: View {
         let matchIds = Set(family.map(\.speciesId))
         if let existing = slots.firstIndex(where: { $0.map { matchIds.contains($0.speciesId) } ?? false }),
            let present = slots[existing] {
-            formChoices = []
             detectionNote = "\(store.name(forSpeciesId: present.speciesId))\(cp) is already in slot \(existing + 1)."
             onActiveOpponent?(present.speciesId)
             return
         }
         switch matches.count {
         case 0:
-            formChoices = []
             detectionNote = "Saw “\(detection.name)”\(cp) but couldn't match it to a Pokémon."
         case 1:
-            formChoices = []
             detectionNote = "Detected \(matches[0].speciesName)\(cp)\(usedTypes ? ", form chosen by type" : "")."
             pick(matches[0].speciesId, fromDetection: true)
         default:
+            let key = OpponentCatalog.key(detection.name)
             let rank = store.rankBySpeciesId
-            formChoices = matches.sorted { (rank[$0.speciesId] ?? .max) < (rank[$1.speciesId] ?? .max) }
-            detectionNote = "Detected \(detection.name)\(cp) — pick the form."
+            let suggested = suggestedForms[key].flatMap { name in matches.first { $0.speciesName == name } }
+            guard let form = suggested ?? matches.min(by: { (rank[$0.speciesId] ?? .max) < (rank[$1.speciesId] ?? .max) })
+            else { return }
+            detectionNote = "Detected \(detection.name)\(cp) — taken for \(form.speciesName)"
+                + (suggested != nil ? " from what the coach has seen" : ", the most-used form")
+                + ". Change the form in its slot if that's wrong."
+            pick(form.speciesId, fromDetection: true)
+            if slots.contains(where: { $0?.speciesId == form.speciesId }) { guessedForms[key] = form.speciesId }
         }
         #if DEBUG
         lastIconSummary = detection.iconSummary
@@ -333,6 +314,13 @@ struct OpponentCheckView: View {
     /// Applies an edit to a slot. Switching to another form moves the usage
     /// counts to it; clearing the lead slot unmarks the lead.
     private func change(_ slot: Int, to member: TeamMember?) {
+        // A form chosen in a slot whose form was guessed: the user's pick, kept from now on and a sure
+        // label for the sprite gallery. Clearing the slot drops the guess.
+        if let old = slots[slot]?.speciesId, old != member?.speciesId,
+           let key = guessedForms.first(where: { $0.value == old })?.key {
+            guessedForms[key] = nil
+            if let new = member?.speciesId { onFormPicked?(new) }
+        }
         if let old = slots[slot]?.speciesId, let new = member?.speciesId, old != new {
             let wasLead = leadSlot == slot
             usage.replace(old, with: new, isLead: wasLead, in: store.format)
@@ -413,8 +401,25 @@ struct OpponentCheckView: View {
         activeSlot = 0
         leadSlot = nil
         recordedLead = nil
-        formChoices = []
+        guessedForms = [:]
         detectionNote = nil
+    }
+
+    /// Moves each guessed form to the one the screen coach now settles on (more sprite votes, a move seen).
+    /// Sprite votes come from the opponent on the field, so the new form is the active one.
+    private func applySuggestedForms() {
+        for (key, guessed) in guessedForms {
+            guard let name = suggestedForms[key], name != store.pokemonById[guessed]?.speciesName,
+                  let form = store.allPokemon.first(where: { $0.speciesName == name }),
+                  let slot = slots.firstIndex(where: { $0?.speciesId == guessed }),
+                  var member = store.makeMember(speciesId: form.speciesId) else { continue }
+            member.shadow = slots[slot]?.shadow == true && form.isShadowEligible
+            usage.replace(guessed, with: form.speciesId, isLead: leadSlot == slot, in: store.format)
+            if leadSlot == slot { recordedLead = form.speciesId }
+            slots[slot] = member
+            guessedForms[key] = form.speciesId
+            onActiveOpponent?(form.speciesId)
+        }
     }
 
     private func refreshRatings() {

@@ -14,8 +14,8 @@
 //  window size, so resizing the window just starts a new measurement. A
 //  measurement is a vote per frame; most frames measure right, and the most
 //  common value wins, so a white or dark scene that fools one frame doesn't.
-//  Device Hub is assumed to be in light appearance (a dark canvas would be
-//  hard to tell from the phone's frame).
+//  Device Hub's canvas may be light or dark; its sidebar can move the phone
+//  away from the window's centre.
 //
 
 import CoreGraphics
@@ -210,15 +210,15 @@ nonisolated final class ScreenCropper {
         var thickness: Int?
     }
 
-    /// This frame's phone-frame edges. From the middle of the window — which is on the
-    /// screen — it walks outward along several lines to the first dark band that is
+    /// This frame's phone-frame edges. From candidate points across the window,
+    /// it walks outward along several lines to the first dark band that is
     /// followed by flat canvas. That outer edge shows up the same in every frame; the
     /// screen's own edge inside the frame doesn't (a dark scene merges into the frame),
     /// so the frame's thickness is only taken from lines where the band is clean.
     static func measureFramed(_ image: CGImage) -> Framed? {
         let w = image.width, h = image.height
         guard w > 200, h > 200, let data = pixels(image) else { return nil }
-        let cx = w / 2, cy = h / 2, unit = min(w, h)
+        let cy = h / 2, unit = min(w, h)
         // The frame band is up to ~4.4% of the window's width in Device Hub's compact layout (36 px of 820).
         let minBand = max(6, Int(0.006 * Double(unit))), maxBand = Int(0.06 * Double(unit))
         let minCanvas = max(12, Int(0.012 * Double(unit)))
@@ -268,21 +268,31 @@ nonisolated final class ScreenCropper {
             return nil
         }
 
-        // Rows below the phone's side buttons; columns clear of the Dynamic Island.
+        // Rows below the phone's side buttons. A visible device sidebar puts the
+        // window centre outside the phone, so try other origins until four frame
+        // edges enclose a portrait screen. Do not vote partial measurements from
+        // the sidebar into the cropper's persistent geometry.
         let ys = [0.52, 0.56, 0.6, 0.64, 0.68, 0.72].map { Int(Double(h) * $0) }
-        let xs = [-0.06, -0.04, -0.02, 0, 0.02].map { cx + Int(Double(w) * $0) }
-        let lefts = ys.compactMap { y in edge(span: cx) { (cx - $0, y) } }
-        let rights = ys.compactMap { y in edge(span: w - 1 - cx) { (cx + $0, y) } }
-        let tops = xs.compactMap { x in edge(span: cy) { (x, cy - $0) } }
-        let bottoms = xs.compactMap { x in edge(span: h - 1 - cy) { (x, cy + $0) } }
-
-        let bands = (lefts + rights + tops + bottoms).map(\.band).filter { $0 <= maxBand }
-        let found = Framed(
-            left: median(lefts.map { cx - $0.distance }, atLeast: 2),
-            right: median(rights.map { cx + $0.distance }, atLeast: 2),
-            top: median(tops.map { cy - $0.distance }, atLeast: 2),
-            bottom: median(bottoms.map { cy + $0.distance }, atLeast: 2),
-            thickness: median(bands, atLeast: 3))
-        return found.left == nil && found.right == nil && found.top == nil && found.bottom == nil ? nil : found
+        for fraction in [0.5, 0.6, 0.7, 0.8, 0.4, 0.3, 0.2] {
+            let cx = Int(Double(w) * fraction)
+            let xs = [-0.06, -0.04, -0.02, 0, 0.02].map { cx + Int(Double(w) * $0) }
+            let lefts = ys.compactMap { y in edge(span: cx) { (cx - $0, y) } }
+            let rights = ys.compactMap { y in edge(span: w - 1 - cx) { (cx + $0, y) } }
+            let tops = xs.compactMap { x in edge(span: cy) { (x, cy - $0) } }
+            let bottoms = xs.compactMap { x in edge(span: h - 1 - cy) { (x, cy + $0) } }
+            let bands = (lefts + rights + tops + bottoms).map(\.band).filter { $0 <= maxBand }
+            guard let left = median(lefts.map { cx - $0.distance }, atLeast: 2),
+                  let right = median(rights.map { cx + $0.distance }, atLeast: 2),
+                  let top = median(tops.map { cy - $0.distance }, atLeast: 2),
+                  let bottom = median(bottoms.map { cy + $0.distance }, atLeast: 2),
+                  let thickness = median(bands, atLeast: 3),
+                  left < cx, cx < right, top < cy, cy < bottom else { continue }
+            let width = right - left - 2 * thickness
+            let height = bottom - top - 2 * thickness
+            guard width > 0, height > 0,
+                  (0.35...0.75).contains(Double(width) / Double(height)) else { continue }
+            return Framed(left: left, right: right, top: top, bottom: bottom, thickness: thickness)
+        }
+        return nil
     }
 }

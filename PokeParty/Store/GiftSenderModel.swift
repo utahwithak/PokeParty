@@ -38,15 +38,27 @@ import ImageIO
 
 // MARK: - Screen reading
 
-/// One line of text OCR'd off a mirroring-window frame.
+/// One line of text OCR'd off a frame of the phone's screen.
 nonisolated struct OCRLine: Sendable, Equatable {
     var text: String
     /// Bounding box as fractions of the frame, top-left origin — the same
-    /// space `ScreenScanner.tapMirroring` takes its point in.
+    /// space `ScreenScanner.tapPhoneScreen` takes its point in.
     var box: CGRect
 
     var center: CGPoint { CGPoint(x: box.midX, y: box.midY) }
     var normalized: String { text.uppercased().trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+/// The Gift Sender reads and taps the phone's screen cropped out of its window
+/// (`ScreenScanner.capturePhoneScreen`), but its fixed positions were measured as
+/// fractions of the iPhone Mirroring window. These convert them, using Mirroring's
+/// bezel: 8 pt at the sides and bottom and 38 pt on top, so the screen spans
+/// x 0.022–0.978 and y 0.048–0.990 of the window (measured on Battle Recorder
+/// sessions, 2026-11-20). Offsets and tolerances are left as measured.
+nonisolated enum MirroringWindowFraction {
+    static func screenX(_ x: Double) -> Double { (x - 0.022) / 0.956 }
+    static func screenY(_ y: Double) -> Double { (y - 0.048) / 0.942 }
+    static func screen(_ point: CGPoint) -> CGPoint { CGPoint(x: screenX(point.x), y: screenY(point.y)) }
 }
 
 /// Which way the sort menu's direction arrow points.
@@ -124,7 +136,7 @@ nonisolated enum SortMenuReader {
         let width = sampler.width
         let yLo = max(Int((midY - 0.022) * Double(sampler.height)), 0)
         let yHi = min(Int((midY + 0.022) * Double(sampler.height)), sampler.height)
-        let xLo = Int(0.70 * Double(width))
+        let xLo = Int(MirroringWindowFraction.screenX(0.70) * Double(width))
         guard yHi > yLo, xLo < width else { return nil }
         let bandW = width - xLo
         let bandH = yHi - yLo
@@ -292,10 +304,12 @@ nonisolated enum UnopenedBannerReader {
         let width = Double(sampler.width)
         let height = Double(sampler.height)
         var bannerRows = 0
-        for y in Int(0.40 * height)..<Int(0.58 * height) {
+        let rows = MirroringWindowFraction.screenY(0.40)..<MirroringWindowFraction.screenY(0.58)
+        let columns = MirroringWindowFraction.screenX(0.25)..<MirroringWindowFraction.screenX(0.75)
+        for y in Int(rows.lowerBound * height)..<Int(rows.upperBound * height) {
             var pink = 0
             var total = 0
-            for x in Int(0.25 * width)..<Int(0.75 * width) {
+            for x in Int(columns.lowerBound * width)..<Int(columns.upperBound * width) {
                 guard let c = sampler.color(x: x, y: y) else { continue }
                 total += 1
                 let (hue, saturation, value) = PinButtonReader.hsv(c)
@@ -401,7 +415,10 @@ nonisolated struct ScreenRead: Sendable {
     /// The sort menu's option rows, matched to their canonical labels.
     var sortOptions: [SortMenuOption] {
         SortMenuReader.optionLabels.compactMap { label in
-            lines.first { $0.box.minX > 0.1 && $0.box.maxX < 0.8 && $0.normalized.hasPrefix(label) }
+            lines.first {
+                $0.box.minX > MirroringWindowFraction.screenX(0.1) && $0.box.maxX < MirroringWindowFraction.screenX(0.8)
+                    && $0.normalized.hasPrefix(label)
+            }
                 .map { SortMenuOption(label: label, midY: $0.box.midY) }
         }
     }
@@ -572,22 +589,26 @@ final class GiftSenderModel {
 
     var isRunning: Bool { task != nil }
 
+    /// Which window shows the phone: iPhone Mirroring or one of Device Hub's.
+    var target = ScreenScanner.CaptureTarget.iPhoneMirroring
+
     private let scanner = ScreenScanner()
     private var task: Task<Void, Never>?
 
-    // Icon-only targets, as fractions of the mirroring window. Measured on
-    // an iPhone screenshot; the game lays these out relative to the screen
-    // edges so they hold across sizes.
+    // Icon-only targets, as fractions of the phone's screen (measured on an
+    // iPhone screenshot as fractions of the mirroring window, see
+    // `MirroringWindowFraction`); the game lays these out relative to the
+    // screen edges so they hold across sizes.
     /// The round sort button at the bottom right of the Friends list — and
     /// the X that closes the sort menu, which sits in the same spot.
-    private static let sortButton = CGPoint(x: 0.86, y: 0.94)
+    private static let sortButton = MirroringWindowFraction.screen(CGPoint(x: 0.86, y: 0.94))
     /// The round X at the bottom center of the received-gift and profile screens.
-    private static let closeButton = CGPoint(x: 0.5, y: 0.94)
+    private static let closeButton = MirroringWindowFraction.screen(CGPoint(x: 0.5, y: 0.94))
     /// The pin icon's x on the received-gift and send-gift screens, just right
     /// of the OPEN / SEND button (its y is taken from that button's row).
-    private static let pinButtonX = 0.87
+    private static let pinButtonX = MirroringWindowFraction.screenX(0.87)
     /// Where the top-left gift card sits on the picker if its caption can't be read.
-    private static let firstGiftFallback = CGPoint(x: 0.25, y: 0.32)
+    private static let firstGiftFallback = MirroringWindowFraction.screen(CGPoint(x: 0.25, y: 0.32))
 
     enum FriendOutcome {
         case sent
@@ -624,7 +645,10 @@ final class GiftSenderModel {
     private func runToCompletion() async {
         var displacedPid: pid_t?
         do {
+            await scanner.use(target)
             displacedPid = try await scanner.raiseMirroringIfNeeded()
+            // Device Hub can have several windows: the taps must land on this phone's.
+            if target.source == .deviceHub { try await scanner.focusMirroringWindow() }
             let reason = try await run()
             phase = .finished(reason)
             status = reason
@@ -637,7 +661,9 @@ final class GiftSenderModel {
             needsAccessibility = true
             fail(BetaScanError.accessibilityDenied.localizedDescription)
         } catch ScanError.windowNotFound {
-            fail("iPhone Mirroring window not found. Open iPhone Mirroring with Pokémon GO's Friends list showing, then try again.")
+            fail(target.source == .deviceHub
+                 ? "\(target.name)'s window wasn't found. Open Device Hub's View Screen for the phone with Pokémon GO's Friends list showing, then try again."
+                 : "iPhone Mirroring window not found. Open iPhone Mirroring with Pokémon GO's Friends list showing, then try again.")
         } catch let error as LocalizedError {
             fail(error.errorDescription ?? error.localizedDescription)
         } catch {
@@ -668,12 +694,15 @@ final class GiftSenderModel {
 
     /// Returns the reason the run finished.
     private func run() async throws -> String {
-        guard CGPreflightScreenCaptureAccess() else {
-            CGRequestScreenCaptureAccess()
-            throw GiftSenderError.screenRecordingDenied
-        }
-        guard await scanner.hasAccessibilityAccess(prompt: true) else {
-            throw BetaScanError.accessibilityDenied
+        // An Android phone is read and tapped through ADB: neither permission is needed.
+        if target.source != .android {
+            guard CGPreflightScreenCaptureAccess() else {
+                CGRequestScreenCaptureAccess()
+                throw GiftSenderError.screenRecordingDenied
+            }
+            guard await scanner.hasAccessibilityAccess(prompt: true) else {
+                throw BetaScanError.accessibilityDenied
+            }
         }
 
         step("Looking for the Friends list")
@@ -797,7 +826,8 @@ final class GiftSenderModel {
             throw GiftSenderError.buttonNotFound("ADD FRIEND")
         }
         let candidates = screen.lines.filter {
-            $0.box.minY > header.box.maxY + 0.01 && $0.box.minX > 0.15 && $0.box.minX < 0.6
+            $0.box.minY > header.box.maxY + 0.01
+                && $0.box.minX > MirroringWindowFraction.screenX(0.15) && $0.box.minX < MirroringWindowFraction.screenX(0.6)
         }
         guard let name = candidates.min(by: { $0.box.minY < $1.box.minY }) else {
             throw GiftSenderError.noFriendFound
@@ -941,15 +971,15 @@ final class GiftSenderModel {
             try await tap(button.center)
             return
         }
-        try await scanner.tapMirroring(x: button.center.x, y: button.center.y)
+        try await scanner.tapPhoneScreen(x: button.center.x, y: button.center.y)
         let deadline = ContinuousClock.now + .seconds(2.5)
         repeat {
             try await settle(.milliseconds(40))
-            let image = try await scanner.captureMirroringImage()
+            let image = try await scanner.capturePhoneScreen()
             let visible = await scanner.isPillButtonVisible(
                 in: image, centerX: button.center.x, centerY: button.center.y)
             if !visible {
-                try await scanner.tapMirroring(x: Self.closeButton.x, y: Self.closeButton.y)
+                try await scanner.tapPhoneScreen(x: Self.closeButton.x, y: Self.closeButton.y)
                 try await settle(.milliseconds(350))
                 return
             }
@@ -981,9 +1011,9 @@ final class GiftSenderModel {
         guard let start = first.state else {
             // The button couldn't be read, so verification is impossible.
             append("Couldn't read the pin button — tapping it twice without checking")
-            try await scanner.tapMirroring(x: Self.pinButtonX, y: y)
+            try await scanner.tapPhoneScreen(x: Self.pinButtonX, y: y)
             try await settle(.milliseconds(250))
-            try await scanner.tapMirroring(x: Self.pinButtonX, y: y)
+            try await scanner.tapPhoneScreen(x: Self.pinButtonX, y: y)
             try await settle(.milliseconds(350))
             return
         }
@@ -1014,14 +1044,14 @@ final class GiftSenderModel {
         var lastImage: CGImage?
         for attempt in 1...2 {
             let tapped = clock.now
-            try await scanner.tapMirroring(x: Self.pinButtonX, y: y)
+            try await scanner.tapPhoneScreen(x: Self.pinButtonX, y: y)
             // Measured from the tap. A tap that registers late must not be mistaken
             // for a lost one: tapping again would toggle the pin right back.
             let deadline = tapped + .milliseconds(2500)
             var last = PinReading(state: nil, yellowPercent: 0, greenPercent: 0)
             repeat {
                 try await settle(.milliseconds(120))
-                let image = try await scanner.captureMirroringImage()
+                let image = try await scanner.capturePhoneScreen()
                 lastImage = image
                 last = await scanner.readPinState(in: image, centerX: Self.pinButtonX, centerY: y)
                 // If the button becomes unreadable there's nothing to verify against; assume it worked.
@@ -1047,7 +1077,7 @@ final class GiftSenderModel {
 
     /// Whether the pin beside the button on this row currently reads as pinned.
     private func readPinState(besideButtonAt y: Double) async throws -> PinReading {
-        let image = try await scanner.captureMirroringImage()
+        let image = try await scanner.capturePhoneScreen()
         return await scanner.readPinState(in: image, centerX: Self.pinButtonX, centerY: y)
     }
 
@@ -1057,14 +1087,15 @@ final class GiftSenderModel {
         guard let previousName = profileName(on: previous) else {
             throw GiftSenderError.buttonNotFound("friend's name before swiping")
         }
-        let rowY = previous.line(containing: "SEND GIFT").map { $0.center.y - 0.015 } ?? 0.70
+        let rowY = previous.line(containing: "SEND GIFT").map { $0.center.y - 0.015 } ?? MirroringWindowFraction.screenY(0.70)
         var last = previous
         for attempt in 0..<3 {
             try Task.checkCancellation()
             // Move below the avatar on retries, without reaching the bottom X.
-            let y = min(rowY + Double(attempt) * 0.06, 0.86)
-            try await scanner.swipeMirroring(
-                from: CGPoint(x: 0.85, y: y), to: CGPoint(x: 0.08, y: y),
+            let y = min(rowY + Double(attempt) * 0.06, MirroringWindowFraction.screenY(0.86))
+            try await scanner.swipePhoneScreen(
+                from: CGPoint(x: MirroringWindowFraction.screenX(0.85), y: y),
+                to: CGPoint(x: MirroringWindowFraction.screenX(0.08), y: y),
                 duration: .milliseconds(250))
             try await settle(.milliseconds(600))
             let deadline = ContinuousClock.now + .seconds(4)
@@ -1114,7 +1145,8 @@ final class GiftSenderModel {
         // Skip the status bar (the clock reads "8:19") and the "& Buddy" line.
         screen.lines
             .filter {
-                $0.box.minY > 0.07 && $0.box.minY < 0.2 && $0.box.minX < 0.3
+                $0.box.minY > MirroringWindowFraction.screenY(0.07) && $0.box.minY < MirroringWindowFraction.screenY(0.2)
+                    && $0.box.minX < MirroringWindowFraction.screenX(0.3)
                     && !$0.text.hasPrefix("&") && $0.text.filter(\.isLetter).count >= 3
             }
             .min { $0.box.minY < $1.box.minY }?.text
@@ -1125,7 +1157,7 @@ final class GiftSenderModel {
     private func senderName(on screen: ScreenRead) -> String? {
         guard let greeting = screen.line(containing: "GREETINGS FROM") else { return nil }
         return screen.lines
-            .filter { $0.box.minY > greeting.box.maxY && $0.box.minX > 0.5 && $0.box.minY < greeting.box.maxY + 0.2 }
+            .filter { $0.box.minY > greeting.box.maxY && $0.box.minX > MirroringWindowFraction.screenX(0.5) && $0.box.minY < greeting.box.maxY + 0.2 }
             .max { $0.box.minY < $1.box.minY }?.text
     }
 
@@ -1134,7 +1166,9 @@ final class GiftSenderModel {
     private func firstGift(on picker: ScreenRead) -> CGPoint {
         guard let prompt = picker.line(containing: "WHICH GIFT") else { return Self.firstGiftFallback }
         let caption = picker.lines
-            .filter { $0.box.minY > prompt.box.maxY + 0.05 && $0.box.minX < 0.5 && $0.box.maxX < 0.55 }
+            .filter { $0.box.minY > prompt.box.maxY + 0.05
+                && $0.box.minX < MirroringWindowFraction.screenX(0.5) && $0.box.maxX < MirroringWindowFraction.screenX(0.55)
+            }
             .min { $0.box.minY < $1.box.minY }
         guard let caption else { return Self.firstGiftFallback }
         return CGPoint(x: caption.box.midX, y: caption.box.minY - 0.08)
@@ -1153,7 +1187,7 @@ final class GiftSenderModel {
     }
 
     private func readScreen() async throws -> ScreenRead {
-        let image = try await scanner.captureMirroringImage()
+        let image = try await scanner.capturePhoneScreen()
         let lines = try await scanner.readScreenText(in: image)
         var screen = ScreenRead(image: image, lines: lines)
         // The banner only ever shows over a friend's profile, so only look there.
@@ -1214,7 +1248,7 @@ final class GiftSenderModel {
     }
 
     private func tap(_ point: CGPoint) async throws {
-        try await scanner.tapMirroring(x: point.x, y: point.y)
+        try await scanner.tapPhoneScreen(x: point.x, y: point.y)
         try await settle(.milliseconds(350))
     }
 

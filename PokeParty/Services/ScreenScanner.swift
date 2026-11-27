@@ -39,9 +39,9 @@ enum ScanError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .windowNotFound:
-            "iPhone Mirroring window not found. Open iPhone Mirroring, navigate to a Pokémon's detail screen, then try again."
+            "The phone's window wasn't found. Open iPhone Mirroring (or Device Hub's View Screen, if that's the window picked), navigate to a Pokémon's detail screen, then try again."
         case .parseFailure:
-            "Could not read a Pokémon name. Make sure a Pokémon's detail screen is fully visible in iPhone Mirroring."
+            "Could not read a Pokémon name. Make sure a Pokémon's detail screen is fully visible in the phone's window."
         case .ocrUnavailable:
             "Text recognition isn't working on this Mac — macOS's on-device text-recognition model looks broken or missing. Test this by selecting text in a photo in Preview or Photos; if that also fails, it's a system issue, not PokeParty. Restarting your Mac or installing the latest macOS update usually fixes it."
         }
@@ -78,19 +78,74 @@ actor ScreenScanner {
     // MARK: - Capture
 
     /// Which app's window capture and input target: iPhone Mirroring, or the live
-    /// wired view of the phone in Xcode's Device Hub.
+    /// wired view of the phone in Xcode's Device Hub — or no window at all: an
+    /// Android phone read and tapped through ADB (`ADB`).
     enum CaptureSource: String, CaseIterable, Sendable {
         case iPhoneMirroring = "iPhone Mirroring"
         case deviceHub = "Device Hub"
+        case android = "Android"
     }
 
-    private(set) var source = CaptureSource.iPhoneMirroring
+    /// One window to capture: iPhone Mirroring (there's only ever one), or one of
+    /// Device Hub's windows — it can show several phones, each in its own.
+    struct CaptureTarget: Hashable, Sendable {
+        var source: CaptureSource
+        /// Device Hub: the chosen window, matched by ID while it stays open and by
+        /// title (which names the phone) once it's reopened. Both nil: the biggest.
+        var windowID: CGWindowID?
+        /// Android: the phone's model.
+        var title: String?
+        /// Android: the phone's ADB serial. Nil: the first phone ready.
+        var serial: String?
+
+        init(_ source: CaptureSource, windowID: CGWindowID? = nil, title: String? = nil, serial: String? = nil) {
+            self.source = source
+            self.windowID = windowID
+            self.title = title
+            self.serial = serial
+        }
+
+        static let iPhoneMirroring = CaptureTarget(.iPhoneMirroring)
+        static let deviceHub = CaptureTarget(.deviceHub)
+        static let android = CaptureTarget(.android)
+
+        /// For pickers, logs and messages.
+        var name: String {
+            guard source != .iPhoneMirroring, let label = title ?? serial, !label.isEmpty else { return source.rawValue }
+            return "\(source.rawValue): \(label)"
+        }
+
+        /// The same window, or the same phone's window reopened (or phone reconnected).
+        func matches(_ other: CaptureTarget) -> Bool {
+            if source == .android { return other.source == .android && serial != nil && serial == other.serial }
+            return self == other || (source == other.source && title != nil && title == other.title)
+        }
+    }
+
+    /// A window that can be captured right now, for pickers.
+    struct CaptureWindow: Hashable, Sendable {
+        var target: CaptureTarget
+        /// On-screen size in points; nil when it isn't open (iPhone Mirroring is always listed).
+        var size: CGSize?
+    }
+
+    private(set) var target = CaptureTarget.iPhoneMirroring
+    var source: CaptureSource { target.source }
 
     func use(_ source: CaptureSource) {
-        self.source = source
+        use(CaptureTarget(source))
+    }
+
+    func use(_ target: CaptureTarget) {
         #if BETA_SCAN
         backgroundTarget = nil
         #endif
+        // The screen's measurement carries over while the window stays the same.
+        guard target != self.target else { return }
+        self.target = target
+        screenCropper = nil
+        screenRectInWindow = nil
+        androidScreenSize = nil
     }
 
     #if BETA_SCAN
@@ -107,13 +162,98 @@ actor ScreenScanner {
     var inInputSession = false
     #endif
 
-    /// The Device Hub window showing the phone ("View Screen"). With several open
-    /// (its expanded view, other tools), the biggest on-screen one.
-    private func findDeviceHubWindow(in content: SCShareableContent) -> SCWindow? {
+    /// Device Hub's on-screen windows big enough to show a phone.
+    private static func deviceHubWindows(in content: SCShareableContent) -> [SCWindow] {
         content.windows.filter {
             $0.owningApplication?.bundleIdentifier == "com.apple.dt.Devices" && $0.isOnScreen
                 && $0.frame.width > 200 && $0.frame.height > 200
-        }.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+        }
+    }
+
+    /// The Device Hub window showing the phone ("View Screen"): the one chosen
+    /// (`target`), or with none chosen the biggest on-screen one. A chosen window
+    /// that's gone isn't swapped for another phone's.
+    private func findDeviceHubWindow(in content: SCShareableContent) -> SCWindow? {
+        let windows = Self.deviceHubWindows(in: content)
+        if let id = target.windowID, let window = windows.first(where: { $0.windowID == id }) { return window }
+        if let title = target.title { return windows.first { $0.title == title } }
+        if target.windowID != nil { return nil }
+        return windows.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+    }
+
+    /// The windows a scan can read from right now: iPhone Mirroring, then each
+    /// Device Hub window (one per phone it shows), left to right.
+    static func captureWindows() async -> [CaptureWindow] {
+        let content = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        let mirroring = content.flatMap { content in
+            content.windows.first {
+                $0.owningApplication?.bundleIdentifier == "com.apple.ScreenContinuity"
+                    && $0.frame.width > 100 && $0.frame.height > 100
+            }
+        }
+        let hub = content.map(deviceHubWindows) ?? []
+        // No ADB server running just means no Android phones.
+        let android = ((try? await ADB.devices()) ?? []).filter(\.isReady)
+        return [CaptureWindow(target: .iPhoneMirroring, size: mirroring?.frame.size)]
+            + hub.sorted { ($0.frame.minX, $0.frame.minY) < ($1.frame.minX, $1.frame.minY) }.map {
+                CaptureWindow(target: CaptureTarget(.deviceHub, windowID: $0.windowID, title: $0.title), size: $0.frame.size)
+            }
+            + android.map {
+                CaptureWindow(target: CaptureTarget(.android, title: $0.model, serial: $0.serial), size: .zero)
+            }
+    }
+
+    // MARK: - Android
+
+    /// The Android phone's size in pixels, from its last screenshot — what taps
+    /// given as fractions of its screen are scaled by.
+    private var androidScreenSize: CGSize?
+
+    /// The chosen Android phone's serial, or with none chosen the first one ready.
+    func androidSerial() async throws -> String {
+        if let serial = target.serial { return serial }
+        guard let device = try await ADB.devices().first(where: \.isReady) else { throw ADBError.noDevice }
+        return device.serial
+    }
+
+    private func androidScreenshot() async throws -> CGImage {
+        let image = try await ADB.screenshot(of: try await androidSerial())
+        androidScreenSize = CGSize(width: image.width, height: image.height)
+        return image
+    }
+
+    /// A point given as fractions of the Android phone's screen, in its pixels.
+    func androidPixel(fromScreen point: CGPoint) async throws -> (x: Int, y: Int) {
+        if androidScreenSize == nil { _ = try await androidScreenshot() }
+        let size = androidScreenSize ?? .zero
+        func place(_ f: Double, _ length: CGFloat) -> Int { Int((min(max(f, 0), 1) * (length - 1)).rounded()) }
+        return (place(point.x, size.width), place(point.y, size.height))
+    }
+
+    /// Screenshots of the Android phone back to back, at most `framesPerSecond`
+    /// — the stand-in for `SCStream`, which only sends a frame when the screen
+    /// changed; these come whether it did or not (a screenshot takes about 0.5 s).
+    private func androidFrameStream(framesPerSecond: Int32) -> AsyncThrowingStream<CGImage, Error> {
+        let (stream, continuation) = AsyncThrowingStream.makeStream(
+            of: CGImage.self, throwing: Error.self, bufferingPolicy: .bufferingNewest(1))
+        let interval = Duration.seconds(1) / Int(max(framesPerSecond, 1))
+        let poll = Task {
+            do {
+                while !Task.isCancelled {
+                    let start = ContinuousClock.now
+                    continuation.yield(try await androidScreenshot())
+                    try await Task.sleep(until: start + interval)
+                }
+                continuation.finish()
+            } catch is CancellationError {
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        continuation.onTermination = { _ in poll.cancel() }
+        activePoll = poll
+        return stream
     }
 
     /// Finds the iPhone Mirroring window among `content`'s windows.
@@ -124,6 +264,7 @@ actor ScreenScanner {
     /// Priority 3: Any window with "iPhone Mirroring" in the title as a last resort.
     func findMirroringWindow(in content: SCShareableContent) -> SCWindow? {
         if source == .deviceHub { return findDeviceHubWindow(in: content) }
+        if source == .android { return nil }
         return content.windows.first {
             $0.owningApplication?.bundleIdentifier == "com.apple.ScreenContinuity"
                 && $0.title == "iPhone Mirroring"
@@ -141,6 +282,8 @@ actor ScreenScanner {
     /// returns, since nothing else holds a strong reference to them.
     private var activeStream: SCStream?
     private var activeRelay: FrameStreamRelay?
+    /// The Android stand-in's screenshot loop.
+    private var activePoll: Task<Void, Never>?
 
     /// Starts (or restarts) a continuous, throttled stream of frames from
     /// the iPhone Mirroring window — replacing the single-shot screenshot
@@ -154,6 +297,7 @@ actor ScreenScanner {
     /// Recorder asks for more so turn-level events land in the recording.
     func startFrameStream(framesPerSecond: Int32 = 3) async throws -> AsyncThrowingStream<CGImage, Error> {
         await stopFrameStream()
+        if source == .android { return androidFrameStream(framesPerSecond: framesPerSecond) }
 
         let content = try await SCShareableContent.current
         guard let window = findMirroringWindow(in: content) else {
@@ -218,6 +362,7 @@ actor ScreenScanner {
     /// density. Independent of the frame stream, so step-driven automation
     /// (tap, wait, look) can grab a frame on demand without owning a stream.
     func captureMirroringImage() async throws -> CGImage {
+        if source == .android { return try await androidScreenshot() }
         let content = try await SCShareableContent.current
         guard let window = findMirroringWindow(in: content) else {
             throw ScanError.windowNotFound
@@ -231,10 +376,55 @@ actor ScreenScanner {
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
     }
 
+    // MARK: - The phone's screen
+
+    /// Finds the phone's screen inside the window, styled for the window's app, so
+    /// readers and taps can work in fractions of the phone's screen whichever
+    /// window shows it (as the Auto Trader does). Kept per target: `use` resets it.
+    private var screenCropper: ScreenCropper?
+    /// Where the phone's screen sat in the window at the last crop, as fractions of
+    /// the window; nil when it wasn't found (the whole window stands in for it).
+    private var screenRectInWindow: CGRect?
+
+    /// `image`, a capture of the window, cropped to the phone's screen — or
+    /// `image` itself while the screen can't be found.
+    func phoneScreen(in image: CGImage) -> CGImage {
+        // An Android screenshot is the screen itself, with no window around it.
+        if source == .android {
+            screenRectInWindow = CGRect(x: 0, y: 0, width: 1, height: 1)
+            return image
+        }
+        let cropper = screenCropper ?? ScreenCropper(style: source == .deviceHub ? .deviceFrame : .uniformBezel)
+        screenCropper = cropper
+        guard let rect = cropper.screenRect(in: image), let screen = image.cropping(to: rect) else {
+            screenRectInWindow = nil
+            return image
+        }
+        let width = Double(image.width), height = Double(image.height)
+        screenRectInWindow = CGRect(x: rect.minX / width, y: rect.minY / height,
+                                    width: rect.width / width, height: rect.height / height)
+        return screen
+    }
+
+    /// One screenshot of the phone's screen (`phoneScreen(in:)`).
+    func capturePhoneScreen() async throws -> CGImage {
+        phoneScreen(in: try await captureMirroringImage())
+    }
+
+    /// A point given as fractions of the phone's screen, as fractions of the
+    /// window — placed by the last crop, or a fresh one if there's been none.
+    func windowPoint(fromScreen point: CGPoint) async throws -> CGPoint {
+        if screenCropper == nil { _ = try await capturePhoneScreen() }
+        guard let rect = screenRectInWindow else { return point }
+        return CGPoint(x: rect.minX + point.x * rect.width, y: rect.minY + point.y * rect.height)
+    }
+
     /// Stops the running frame stream, if any. Safe to call when nothing's
     /// running — used both to tear down a previous stream before starting a
     /// new one, and (via `onTermination` above) when the consumer stops.
     private func stopFrameStream() async {
+        activePoll?.cancel()
+        activePoll = nil
         guard let stream = activeStream else { return }
         activeStream = nil
         activeRelay = nil

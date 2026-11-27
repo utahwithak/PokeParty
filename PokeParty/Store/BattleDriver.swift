@@ -146,6 +146,21 @@ final class BattleDriver {
         isDriving = true
         stopReason = nil
         lastAction = nil
+        // Each session's clock starts at 0 again, so times from the last one would hold taps back until this one
+        // caught up (2026-11-27: a 3-minute session left `lastFastTap` at ~180 s, and the next battle's 37 s got
+        // no fast moves). `busy` and `stroking` belong to a tap or stroke still in flight, which clears them.
+        lastFastTap = -100
+        lastDone = nil
+        shieldTries = 0
+        pendingCharge = nil
+        pendingActive = nil
+        pendingFainted = 0
+        undercharging = false
+        promptSeenAt = -100
+        getReadyAt = nil
+        getReadyUptime = nil
+        getReadySeen.clear()
+        resetParty()
         // Esc (anywhere — the phone's window is frontmost while driving) stops it.
         keyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard event.keyCode == 53 else { return }

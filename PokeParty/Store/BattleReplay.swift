@@ -59,7 +59,7 @@ nonisolated enum BattleReplay {
 
     /// What the readers make of the battle up to the current frame, for
     /// watching a replay as it runs.
-    struct LiveFrame: @unchecked Sendable {
+    struct LiveFrame: Sendable {
         var image: CGImage
         var index: Int
         var t: Double
@@ -223,7 +223,7 @@ nonisolated enum BattleReplay {
     static func rescore(_ folder: URL, chargedMoveCosts: [String: Int] = [:], chargedMovePowers: [String: Int] = [:],
                         catalog: OpponentCatalog? = nil, advisor: BattleAdvisor? = nil, formGallery: FormPrintGallery? = nil,
                         rereadButtons: Bool = false, rereadHP: Bool = false,
-                        videoTaps: Bool = false, noTaps: Bool = false) throws -> String {
+                        videoTaps: Bool = false, noTaps: Bool = false) async throws -> String {
         struct SavedLine: Decodable {
             var i: Int
             var t: Double
@@ -278,17 +278,17 @@ nonisolated enum BattleReplay {
             shadow.setKnownOpponents(known)
         }
         /// The 3v3 shield rollouts and switch advice, run inline (the live HUD runs them in the background).
-        func rollOut(at t: Double) {
+        func rollOut(at t: Double) async {
             guard let advisor else { return }
-            if let request = shadow.takeRolloutRequest(), let advice = advisor.shieldByRollout(request.situation) {
+            if let request = shadow.takeRolloutRequest(), let advice = await advisor.shieldByRollout(request.situation) {
                 shadow.refineShield(advice, throwIndex: request.throwIndex)
             }
             if let request = shadow.takePickRequest() {
-                shadow.refinePick(advisor.forcedPick(request.situation, fainted: request.fainted), callIndex: request.callIndex)
+                shadow.refinePick(await advisor.forcedPick(request.situation, fainted: request.fainted), callIndex: request.callIndex)
             }
             if let request = shadow.takeSwitchRequest() {
                 let situation = request.situation
-                let advice = Self.blocking { await advisor.switchAdvice(situation) }
+                let advice = await advisor.switchAdvice(situation)
                 if ProcessInfo.processInfo.environment["SWITCH_ADVICE"] != nil {
                     print("\(BattleReplay.format(t)) switch advice vs \(situation.opponent): \(advice.map { "\($0.switchTo ?? "stay") — \($0.reason)" } ?? "none")")
                 }
@@ -353,7 +353,7 @@ nonisolated enum BattleReplay {
                 }
                 if rereadHP { snapshot.hpBars = HPBarReader.read(buffer) }
                 shadow.apply(snapshot, at: t)
-                rollOut(at: t)
+                await rollOut(at: t)
                 continue
             }
             guard var snapshot = line.snapshot else { continue }
@@ -381,7 +381,7 @@ nonisolated enum BattleReplay {
             energy.apply(snapshot, at: t)
             _ = energy.tracker.takeNotes()
             shadow.apply(snapshot, at: t)
-            rollOut(at: t)
+            await rollOut(at: t)
             // What a driving bot would tap (`BattleDriver`'s 2.5 s repeat guard; fast moves only counted).
             if let action = shadow.plannedAction(at: t) {
                 if action == .fastMove {
@@ -500,23 +500,6 @@ nonisolated enum BattleReplay {
                 + (p.seenMoves.isEmpty ? "" : " · threw " + p.seenMoves.joined(separator: ", "))
         }
         return text + "\n"
-    }
-
-    /// Waits for async work from synchronous code (the replay runs the HUD's background advice inline).
-    /// Only from a thread that isn't needed by `work` — never the main actor.
-    private final class BlockingBox<T>: @unchecked Sendable {   // written once, then signalled
-        var value: T?
-        let done = DispatchSemaphore(value: 0)
-    }
-
-    private static func blocking<T: Sendable>(_ work: @escaping @Sendable () async -> T) -> T {
-        let box = BlockingBox<T>()
-        Task.detached {
-            box.value = await work()
-            box.done.signal()
-        }
-        box.done.wait()
-        return box.value!
     }
 
     private static func loadImage(_ url: URL) -> CGImage? {

@@ -95,6 +95,21 @@ Recently reworked. Notable structure:
 - Keep UI state on `MainActor`; package targets have no default actor isolation.
   Transfer Sendable values to explicit background computation, and keep simulation
   configuration per instance (including `ThreeVThreeBattle.ratesCarriedState`).
+- Live capture uses `LiveBattleFrameReader` and a separate text-worker actor;
+  synchronous `BattleFrameReader` instances are non-Sendable and owned by replay
+  or one live actor. The main-actor `ShadowReader` admits one frame at a time,
+  publishes screen coordinates before reader callbacks, and rejects results after
+  stop. The iOS stream uses a newest-only image channel and session generations.
+- Optimizer memo shards and pruning thresholds are actors. Capture a conservative
+  threshold per candidate and run simulations outside those actors. Advice
+  rollouts return indexed task results; only their parent mutates result arrays.
+- `FormPrintGallery` is a Sendable value with immutable thresholds. Give each
+  session `FormGalleryStore.snapshot()`; commit pending labels, then merge its
+  new learning through the main-actor store on stop or normal completion.
+- `zsh scripts/check-concurrency.sh` enforces the protected source boundary and
+  checks that mutable simulation instances remain non-Sendable. CI also builds
+  the Swift 6 benchmark and runs the package tests. The offline RL generator's
+  legacy parallel code remains outside this boundary.
 - Run `swift test` for core tests and the Xcode `PokePartyTests` target for app
   integration tests. Neither suite replaces the other.
 

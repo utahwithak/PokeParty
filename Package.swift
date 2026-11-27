@@ -20,12 +20,14 @@ let package = Package(
         .target(name: "BattleTracking", dependencies: ["BattleCore", "BattleObservation"]),
         .executableTarget(
             name: "BattleBench", dependencies: ["BattleCore"], path: "bench",
-            exclude: ["data"], sources: ["main.swift"],
-            // Preserve the existing benchmark's Swift 5 concurrency behavior.
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            exclude: ["data"], sources: ["main.swift"]
         ),
         .testTarget(name: "BattleCoreTests", dependencies: ["BattleCore"]),
         .testTarget(name: "BattleObservationTests", dependencies: ["BattleObservation"]),
-        .testTarget(name: "BattleTrackingTests", dependencies: ["BattleTracking", "BattleObservation"])
-    ]
+        .testTarget(
+            name: "BattleTrackingTests", dependencies: ["BattleTracking", "BattleObservation"],
+            resources: [.process("Fixtures")]
+        )
+    ],
+    swiftLanguageModes: [.v6]
 )
