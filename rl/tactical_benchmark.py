@@ -43,14 +43,15 @@ def select_cases(reports, count, seed):
     return result
 
 
-def validate_result(case, report):
+def validate_result(case, report, categories=None):
     if report['baseline']['outcome'] != case['baseline']:
         raise ValueError('instrumented baseline did not reproduce archived champion outcome')
     if 'privileged' not in report['information']:
         raise ValueError('search information boundary missing')
     if report['originalChoiceChecks'] != len(report['baseline']['decisions']):
         raise ValueError('original decisions were not all verified')
-    if set(report['searches']) != {'throw', 'shield', 'switch', 'combined'}:
+    expected = {'throw', 'shield', 'switch', 'combined'} if categories is None else set(categories)
+    if set(report['searches']) != expected:
         raise ValueError('missing tactical category')
     base = case['baseline']
     for name, search in report['searches'].items():

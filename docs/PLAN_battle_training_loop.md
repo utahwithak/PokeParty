@@ -904,3 +904,73 @@ using these frozen cases as diagnostic fixtures. It must receive sanitized
 observable state, then demonstrate improvement on separate fresh rosters and
 opponents. The benchmark has not yet trained that learner or changed the
 controller's default training recipe.
+
+## Observable switch distillation
+
+The experimental switch student now has a separate 48-feature schema.
+`ObservableSwitchObservation` encodes own active/backup HP and energy, known own
+stats and move power/cost/readiness, type effectiveness against the opponent's
+visible types, shields, a 10%-band opponent HP bar, clock, mandatory replacement
+and observed opponent lock state. It never outputs the opponent's moves, energy,
+attack/defense/max HP or the simulator's heuristic suggestion. Swift tests change
+hidden opponent stats, move power, energy and suggestion while preserving the
+visible HP fraction and verify identical inputs. Fainted/missing own slots are
+masked. These are simulator-derived observable features, not a live tracker
+integration; existing switch-decision seam timing still belongs to the simulator.
+
+Tactical search now records those inputs with switch decisions. `--switch-teacher`
+restricts reference search to up to three switch interventions. The best verified
+trajectory supplies both changed and unchanged legal switch actions as imitation
+targets. This teaches continuation along a searched sequence; it does not yet
+jointly train throw or shield choices, so the combined-only benchmark case is
+outside its capability. Privileged search supplies targets, never student inputs.
+
+`distill_switch.py` keeps all benchmark fixture rosters in training, then samples
+broader games across styles, seats and outcomes, including wins to preserve.
+It assigns additional validation rosters before sampling and discards every
+cross-partition pairing. Both rosters of each validation game are absent from
+training. `train_observable_switch.py` checks this separation again, masks illegal
+actions, and trains a 48→64→64→3 classifier with cross entropy (80 Adam epochs,
+seed 7). Checkpoint selection minimizes held-out imitation loss. Local accuracy
+is teacher agreement, not recovered battle wins or action-value regret.
+
+`--observable-switch-candidate` attaches the student only to league player
+`chain2`, on whichever seat it occupies. The distillation evaluation uses the
+identical champion throw chain for `chain` and `chain2`, with the existing shield
+policy for both. Field opponents keep their existing switches. Only candidate
+switch decisions change. Models with another feature schema fail loading.
+Fresh 40-team screening and, only after screening passes, fresh 60-team
+confirmation use the existing promotion gates. All consumed rosters are carried
+in exclusions. No offline archive or live weight is automatically overwritten.
+Only this student's switch inputs are sanitized; the rest of the stack retains
+its previously documented observation limitations.
+
+The initial 28-game integration run (`switch-distillation-smoke-001`) completed
+teacher generation, training and all six four-team screening conditions. Its
+smaller initial 33-feature model failed gates (-9.90 percentage points); it was
+not promoted. The final schema adds known own stats and move powers before the
+larger quality experiment. A rebuilt-engine replay verified the 48-feature
+capture and archived champion outcome on benchmark case 11.
+
+```sh
+rl/venv/bin/python rl/distill_switch.py \
+    rl/runs/feedback-loop-001/iteration-003/training \
+    --benchmark rl/runs/tactical-benchmark-001 \
+    --output rl/runs/switch-distillation-001 \
+    --exclude-teams rl/runs/switch-distillation-smoke-001/all_seen_teams.json \
+    --train-cases 512 --validation-cases 96 \
+    --eval-teams 40 --confirm-teams 60 --seed 1530001 --workers 4
+```
+
+This run teaches the 16 benchmark fixtures plus 512 broader training games and
+96 roster-disjoint validation games. `distillation.json` records teaching progress,
+captured model/input hashes, local imitation metrics, screening, confirmation
+and final gate failures. It does not run the student through the original
+throw-only controller or promote it into that population's uniform schema.
+The 1,730-variant roster bank and confirmed champion remain preserved.
+
+Validation includes 83 Python tests, 25 focused Swift tests, a successful Xcode
+project build, rebuilt release simulator and the concurrency check. Dataset
+tests cover roster separation (including forced-training fixtures), illegal
+targets, nonfinite inputs and real classifier training. The runtime integration
+test above exercises the candidate switch attachment and complete evaluation.

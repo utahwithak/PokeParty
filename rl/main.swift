@@ -1082,6 +1082,21 @@ func trainingThrowFeatures(me: BattlePokemon, view: BlindView) -> [Double] {
         (CommandLine.arguments.contains("--team-context") ? BlindTeamContext.capture(view) : [])
 }
 
+struct ObservableSwitchNet {
+    let mlp: PolicyMLP
+
+    init(contentsOf url: URL) throws {
+        mlp = try PolicyMLP(contentsOf: url, expectedFeatures: ObservableSwitchObservation.featureNames)
+    }
+
+    func decide(_ context: SwitchContext) -> SwitchDecision {
+        let values = mlp.forward(ObservableSwitchObservation.capture(context))
+        let legal = SwitchObservation.legalActions(context)
+        let best = legal.max { values[$0] < values[$1] } ?? 0
+        return SwitchObservation.decision(for: best, context)
+    }
+}
+
 func throwNetPlayer(_ net: ExperimentThrowNet, base: BlindPlayer? = nil, margin: Double = 0, keepLethal: Bool = false) -> BlindPlayer {
     { b, i, v in
         let me = b.pokemon[i]
@@ -1164,11 +1179,15 @@ func playBlind(_ setup: BlindSetup, _ ti: Int, _ tj: Int, _ a: BlindPlayer?, _ b
 }
 
 func playBlindResult(_ setup: BlindSetup, _ ti: Int, _ tj: Int, _ a: BlindPlayer?, _ b: BlindPlayer?, bias: Int,
-                     shieldNet: ShieldPolicyNet, switchNet: SwitchPolicyNet) -> TeamBattleResult? {
+                     shieldNet: ShieldPolicyNet, switchNet: SwitchPolicyNet,
+                     observableSwitch: ObservableSwitchNet? = nil, observableSides: Set<Int> = []) -> TeamBattleResult? {
     guard let ta = setup.team(ti), let tb = setup.team(tj) else { return nil }
     var battle = ThreeVThreeBattle(teamA: ta, teamB: tb, optimalShields: false, voluntarySwitching: true,
                                    learnedShieldNet: shieldNet)
-    battle.switchDecisionHook = { switchNet.decide($0) }
+    battle.switchDecisionHook = { context in
+        if observableSides.contains(context.side), let observableSwitch { return observableSwitch.decide(context) }
+        return switchNet.decide(context)
+    }
     battle.blindPlayers = [a, b]
     battle.blindMoveGuess = setup.guess
     battle.blindEnergyBias = bias
@@ -1201,13 +1220,14 @@ if CommandLine.arguments.contains("--tactical-search") {
     struct Step: Codable, Equatable { let index: Int; let kind: String; let action: Int }
     struct Decision: Codable, Equatable {
         let index: Int; let kind: String; let legal: [Int]; let base: Int; let chosen: Int
+        let observableSwitchFeatures: [Double]?
     }
     struct Outcome: Codable, Equatable { let score: Double; let rating: Int }
     struct Replay: Codable, Equatable { let outcome: Outcome; let decisions: [Decision] }
     func run(_ script: [Step]) -> Replay? {
         guard let a = setup.team(0), let b = setup.team(1) else { return nil }
         var trace: [Decision] = [], used = 0, valid = true
-        func choose(_ kind: String, _ legal: [Int], _ base: Int) -> Int {
+        func choose(_ kind: String, _ legal: [Int], _ base: Int, features: [Double]? = nil) -> Int {
             guard legal.count > 1 else { return base }
             let index = trace.count
             var choice = base
@@ -1218,7 +1238,8 @@ if CommandLine.arguments.contains("--tactical-search") {
                 used += 1
             }
             if !legal.contains(base) { valid = false }
-            trace.append(Decision(index: index, kind: kind, legal: legal, base: base, chosen: choice))
+            trace.append(Decision(index: index, kind: kind, legal: legal, base: base, chosen: choice,
+                                  observableSwitchFeatures: features))
             return choice
         }
         let throwPlayer: BlindPlayer = { battle, index, view in
@@ -1254,7 +1275,8 @@ if CommandLine.arguments.contains("--tactical-search") {
                     base = SwitchObservation.backups(context).firstIndex(of: target).map { $0 + 1 } ?? -1
                 } else { base = 0 }
             }
-            return SwitchObservation.decision(for: choose("switch", legal, base), context)
+            return SwitchObservation.decision(for: choose("switch", legal, base,
+                                                          features: ObservableSwitchObservation.capture(context)), context)
         }
         let result = battle.run()
         guard valid, used == script.count else { return nil }
@@ -1279,8 +1301,9 @@ if CommandLine.arguments.contains("--tactical-search") {
         let budgetExhausted: Bool; let replayVerified: Bool
     }
     var results: [String: Search] = [:]
-    for (name, categories) in [("throw", ["throw"]), ("shield", ["shield"]),
-                               ("switch", ["switch"]), ("combined", ["throw", "shield", "switch"])] {
+    let modes = CommandLine.arguments.contains("--switch-teacher") ? [("switch", ["switch"])] :
+        [("throw", ["throw"]), ("shield", ["shield"]), ("switch", ["switch"]), ("combined", ["throw", "shield", "switch"])]
+    for (name, categories) in modes {
         let allowed = Set(categories)
         var beam = [Node(script: [], replay: baseline)], best = beam[0]
         var rollouts = 0, completed = 0, exhausted = false
@@ -1318,6 +1341,7 @@ if CommandLine.arguments.contains("--tactical-search") {
         let schemaVersion = 1
         let information = "privileged simulator best-response search; not an observable or deployable policy"
         let baseline: Replay; let originalChoiceChecks: Int
+        let observableSwitchFeatureNames = ObservableSwitchObservation.featureNames
         let depth: Int; let width: Int; let budgetPerCategory: Int
         let searches: [String: Search]
     }
@@ -1647,6 +1671,9 @@ if CommandLine.arguments.contains("--throw-rank") {
 // thrown charged moves plus the meta's moveset for the rest, its energy off by `--bias`. Round robin over random
 // teams, both seats. Prints each pairing's win rate and mean rating, and each player's average.
 if CommandLine.arguments.contains("--blind-league") {
+    let observableSwitch = try stringFlag("--observable-switch-candidate").map {
+        try ObservableSwitchNet(contentsOf: URL(fileURLWithPath: $0))
+    }
     let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
     let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
     let teamCount = flagValue("--blind-league", default: 30)
@@ -1704,7 +1731,10 @@ if CommandLine.arguments.contains("--blind-league") {
             // Both seats, and both team assignments: p plays each team once from each side.
             for (x, y, ta, tb) in [(p, q, ti, tj), (q, p, ti, tj), (p, q, tj, ti), (q, p, tj, ti)] {
                 guard let result = playBlindResult(setup, ta, tb, players[x].play, players[y].play,
-                                                   bias: bias, shieldNet: shieldNet, switchNet: switchNet) else { continue }
+                                                   bias: bias, shieldNet: shieldNet, switchNet: switchNet,
+                                                   observableSwitch: observableSwitch,
+                                                   observableSides: Set([players[x].name == "chain2" ? 0 : -1,
+                                                                         players[y].name == "chain2" ? 1 : -1].filter { $0 >= 0 })) else { continue }
                 let r = result.ratingA
                 let scoreA: Double = result.winner == .teamA ? 1 : result.winner == .tie ? 0.5 : 0
                 let rp = x == p ? r : 1000 - r
