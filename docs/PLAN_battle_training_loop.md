@@ -389,3 +389,68 @@ This stage expands training opponents. It does not yet add learned shields or
 switches, behavioral style measurements, population-wide promotion tests, or team
 hill climbing against the population. Those remain the next steps before claiming
 broader strategic exploration.
+
+## Search teams without writing off their potential
+
+`search_population_teams.py` connects bounded team hill climbing to the frozen
+player population. It holds a chosen `--pilot` policy fixed and scores candidate
+teams against fixed anchor teams under every archived opponent, both seats and
+each configured energy bias. Mutations change one species, a legal fast/charged
+move, or slot order. A small leading set retains broad performers and per-opponent
+specialists. Its scores describe those training matchups, not general team quality.
+
+Team and player ability are coupled. A poor result under one player does **not**
+permanently discard a roster. `roster_bank.json` retains every explored variant,
+including teams outside the leading set, and stores scores under the exact pilot,
+opponent chains, anchors, simulator, margin and bias configuration. `--seed-bank`
+carries that bank forward, seeds the next search from its selected teams, and
+reuses its anchors. `--revisit` rotates archived variants back into testing without
+filtering by their previous scores; the cursor persists across searches. Mutations
+supply additional candidates rather than rebuilding all rosters each generation.
+One variant per roster occupies the leading set; its other orders/moves stay in
+the bank for future retesting.
+
+```sh
+# First search and a small end-to-end training check.
+rl/venv/bin/python rl/search_population_teams.py \
+    --population rl/runs/population-001/population.json --pilot baseline \
+    --output rl/runs/team-search-002 --keep 8 --anchors 6 \
+    --children 12 --generations 2 --train --train-eval-teams 6
+
+# Retest carried-forward teams with the confirmed player, holding anchors fixed.
+rl/venv/bin/python rl/search_population_teams.py \
+    --population rl/runs/population-001/population.json --pilot champion \
+    --seed-bank rl/runs/team-search-002/roster_bank.json \
+    --exclude-teams rl/runs/team-search-prior-teams.json \
+    --output rl/runs/team-search-003 --seed 710101 \
+    --keep 8 --anchors 6 --children 12 --generations 2 --train --train-eval-teams 6
+```
+
+The actual runs snapshot all context files, engine, population, commands and search
+source. New searches also snapshot their input bank. The mutation catalog is limited
+to species encountered in the initial seeded bootstrap; legal move alternatives
+come from the archived gamemaster. `training_teams.json` contains the leading teams
+and anchors, and `--train` runs the existing isolated trainer on them against the
+same archived population. Every queried roster, imported bank roster and inherited
+exclusion is carried into `exclude-teams.json` and excluded from subsequent training
+round evaluation. Carry additional earlier evaluation rosters via `--exclude-teams`.
+
+`player_comparison.json` compares exact team variants under different pilot chains
+only when anchors, opponents, engine and other battle settings match. The first
+matched check retained 152 variants and retested eight teams: changing from the
+baseline pilot to the confirmed champion improved two, worsened three and left
+three unchanged. This is a training diagnostic, illustrating team/player dependence;
+it is not independent evidence of a gain. Tests cover seat accounting, duplicate or
+missing games, legal seeded mutations, specialist retention, revisit rotation and
+rejecting unmatched player comparisons.
+
+The small 14-team training checks completed but produced weaker policies; none was
+promoted. Search teams need to be mixed with broader training before making any
+quality claim. Separately, the 200/300-team population rounds completed and were
+rejected: field deltas against the confirmed champion were about -0.60 and -0.80
+percentage points. The earlier confirmed champion and live weights remain intact.
+
+The supplied search commands perform individual bounded searches. Carrying the
+bank forward is explicit with `--seed-bank`; a fully automatic alternating team and
+player curriculum controller is not yet implemented. Learned shield/switch style
+exploration also remains separate work.
