@@ -10,6 +10,22 @@ import ImageIO
 import Testing
 @testable import PokeParty
 
+/// The capture JPEGs are local-only (gitignored), so the suite skips on checkouts without them.
+private enum CaptureFixtures {
+    static let names = ["compact-light-battle", "sidebar-battle", "sidebar-battle-before-shield",
+                        "sidebar-incoming", "sidebar-matchmaking", "sidebar-party", "sidebar-shield-offer"]
+
+    static var present: Bool {
+        names.allSatisfy { FileManager.default.fileExists(atPath: url($0).path) }
+    }
+
+    static func url(_ name: String) -> URL {
+        URL(filePath: #filePath).deletingLastPathComponent()
+            .appending(path: "Fixtures/BattleCapture/\(name).jpg")
+    }
+}
+
+@Suite(.enabled(if: CaptureFixtures.present, "Battle capture fixtures are local-only and not in this checkout"))
 nonisolated struct BattleCaptureRegressionTests {
     @Test(arguments: ["sidebar-party", "sidebar-matchmaking", "sidebar-incoming", "sidebar-battle"])
     func locatesPhoneWithDeviceSidebarShowing(_ name: String) async throws {
@@ -209,8 +225,7 @@ nonisolated struct BattleCaptureRegressionTests {
     }
 
     private func capture(_ name: String) async throws -> CGImage {
-        let url = URL(filePath: #filePath).deletingLastPathComponent()
-            .appending(path: "Fixtures/BattleCapture/\(name).jpg")
+        let url = CaptureFixtures.url(name)
         // Decode fixture JPEGs before passing them to the readers. Otherwise the first
         // CGContext draw synchronously starts ImageIO's decoder on the test executor.
         let image: CGImage? = await withCheckedContinuation { continuation in
