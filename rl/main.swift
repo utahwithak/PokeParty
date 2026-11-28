@@ -953,11 +953,14 @@ func makeBlindSetup(teamCount: Int, seed: UInt64, offMeta: Int) -> BlindSetup {
                 guard member.ivs == nil, !member.isBestBuddy, member.megaLevel == nil else {
                     print("error: training teams currently require default PvP-optimal stats (no IV, buddy or mega overrides)"); exit(1)
                 }
+                // Rankings can include special moves absent from the species' ordinary move list
+                // (for example Return on Noctowl). Accept the same moves used to construct the ranked pool.
+                let rankedCharged = rankings.first { $0.speciesId == member.speciesId }.map { Array($0.moveset.dropFirst()) } ?? []
                 guard let species = speciesById[member.speciesId],
                       species.fastMoves.contains(member.fastMoveId),
                       !member.chargedMoveIds.isEmpty, member.chargedMoveIds.count <= 2,
                       Set(member.chargedMoveIds).count == member.chargedMoveIds.count,
-                      member.chargedMoveIds.allSatisfy({ species.chargedMoves.contains($0) }) else {
+                      member.chargedMoveIds.allSatisfy({ movesById[$0] != nil && (species.chargedMoves.contains($0) || rankedCharged.contains($0)) }) else {
                     print("error: invalid species or moves in supplied team: \(member.speciesId)"); exit(1)
                 }
                 let c = MatchupSimulator.Combatant(species: species, shadow: member.shadow,

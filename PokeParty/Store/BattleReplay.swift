@@ -223,7 +223,8 @@ nonisolated enum BattleReplay {
     static func rescore(_ folder: URL, chargedMoveCosts: [String: Int] = [:], chargedMovePowers: [String: Int] = [:],
                         catalog: OpponentCatalog? = nil, advisor: BattleAdvisor? = nil, formGallery: FormPrintGallery? = nil,
                         rereadButtons: Bool = false, rereadHP: Bool = false,
-                        videoTaps: Bool = false, noTaps: Bool = false) async throws -> String {
+                        videoTaps: Bool = false, noTaps: Bool = false,
+                        decisionTrace: URL? = nil) async throws -> String {
         struct SavedLine: Decodable {
             var i: Int
             var t: Double
@@ -250,6 +251,19 @@ nonisolated enum BattleReplay {
             .compactMap { try? decoder.decode(ClickEntry.self, from: Data($0.utf8)) }
             .filter { $0.kind == "down" }
 
+        let trace: FileHandle?
+        if let decisionTrace {
+            // A replay export must never replace an original live trace or another policy's export.
+            try Data().write(to: decisionTrace, options: .withoutOverwriting)
+            trace = try FileHandle(forWritingTo: decisionTrace)
+        } else {
+            trace = nil
+        }
+        defer { try? trace?.close() }
+        let traceEncoder = JSONEncoder()
+        traceEncoder.outputFormatting = [.sortedKeys]
+        var traceCount = 0
+
         // The phone's screen in the window: the cropper settles over a spread of frames.
         let source = (try? JSONSerialization.jsonObject(with: Data(contentsOf: folder.appending(path: "session.json"))) as? [String: Any])?["source"] as? String
         let cropper = ScreenCropper(style: source == "Device Hub" ? .deviceFrame : .uniformBezel)
@@ -273,9 +287,19 @@ nonisolated enum BattleReplay {
         var trackedLines: [String] = [], lastTracked = -100.0
         var tapLines: [String] = [], fastTaps = 0, lastTap: (action: ShadowBattler.Action, t: Double)?
         // Opponent Check's opponents, when the HUD saved them with the recording.
-        if let data = try? Data(contentsOf: folder.appending(path: "opponents.json")),
+        // opponents.json is the HUD's knowledge at the END of the recording. A training
+        // observation must not inherit unrevealed team members or moves from the future.
+        if decisionTrace == nil, let data = try? Data(contentsOf: folder.appending(path: "opponents.json")),
            let known = try? JSONDecoder().decode([BattleKnownOpponent].self, from: data) {
             shadow.setKnownOpponents(known)
+        }
+        func writeTrace(_ snapshot: BattleSnapshot, at t: Double) throws {
+            guard let trace else { return }
+            let frame = shadow.decisionFrame(at: t, outcome: snapshot.result?.rawValue)
+            var data = try traceEncoder.encode(frame)
+            data.append(0x0A)
+            try trace.write(contentsOf: data)
+            traceCount += 1
         }
         /// The 3v3 shield rollouts and switch advice, run inline (the live HUD runs them in the background).
         func rollOut(at t: Double) async {
@@ -354,6 +378,7 @@ nonisolated enum BattleReplay {
                 if rereadHP { snapshot.hpBars = HPBarReader.read(buffer) }
                 shadow.apply(snapshot, at: t)
                 await rollOut(at: t)
+                try writeTrace(snapshot, at: t)
                 continue
             }
             guard var snapshot = line.snapshot else { continue }
@@ -382,6 +407,7 @@ nonisolated enum BattleReplay {
             _ = energy.tracker.takeNotes()
             shadow.apply(snapshot, at: t)
             await rollOut(at: t)
+            try writeTrace(snapshot, at: t)
             // What a driving bot would tap (`BattleDriver`'s 2.5 s repeat guard; fast moves only counted).
             if let action = shadow.plannedAction(at: t) {
                 if action == .fastMove {
@@ -403,6 +429,18 @@ nonisolated enum BattleReplay {
         switches.finish()
         energy.finish()
         shadow.commitPendingLabels()
+        if let decisionTrace {
+            let metadata: [String: Any] = [
+                "schemaVersion": 1, "status": "complete", "source": "reconstructedReplay",
+                "recording": folder.lastPathComponent, "frames": traceCount,
+                "hindsightOpponentsLoaded": false,
+                "hasAdvisor": advisor != nil, "recordedClicksUsed": !noTaps && !videoTaps,
+                "videoTapsUsed": videoTaps,
+                "interpretation": "States and planned actions recomputed by replay; not historical bot decisions or training labels."
+            ]
+            try JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys])
+                .write(to: decisionTrace.appendingPathExtension("metadata.json"), options: .withoutOverwriting)
+        }
         return switches.report() + shields.report() + energy.report() + shadow.report() + opponentReport(shadow, catalog: catalog)
             + "\nTracked state for the HUD coach (every 10 s):\n" + trackedLines.map { "  " + $0 }.joined(separator: "\n") + "\n"
             + "\nBot taps if driving (\(fastTaps) snapshots with a fast-move tap due):\n" + tapLines.map { "  " + $0 }.joined(separator: "\n") + "\n"

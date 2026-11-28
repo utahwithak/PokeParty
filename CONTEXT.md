@@ -93,6 +93,10 @@ Recently reworked. Notable structure:
 - `rl/battle_training_loop.py` runs a bounded sequence of larger curricula,
   requires fresh confirmation before retaining an offline champion, and records
   its progress in `loop.json`. It never replaces the app's policy weights.
+- `rl/review_battler.py` exports paired regression matchups and verifies their
+  replay outcomes against captured data/models. The practice replay CLI's
+  `--decision-trace` option reconstructs observations from older recordings,
+  excluding end-of-recording opponent knowledge and preserving unknowns.
 - `CoachingTasks` owns one task per advice kind. Stop, restart, and battle transitions
   invalidate pending work; publication checks both session and request identity.
   `SwitchTracker.battleNumber` detects explicit and inferred rematches. `ShadowBattler`

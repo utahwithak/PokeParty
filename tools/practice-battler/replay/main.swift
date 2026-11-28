@@ -9,6 +9,19 @@ import Foundation
 let rescore = CommandLine.arguments.contains("--rescore"), rereadButtons = CommandLine.arguments.contains("--buttons")
 let rereadHP = CommandLine.arguments.contains("--hp")
 let videoTaps = CommandLine.arguments.contains("--video-taps"), noTaps = CommandLine.arguments.contains("--no-taps")
+// --decision-trace <new-file> exports observations, without loading hindsight opponents.json.
+// As with the other valued flags, place it before the final session-folder argument.
+let decisionTrace: URL?
+if let i = CommandLine.arguments.firstIndex(of: "--decision-trace") {
+    guard rescore, i + 2 < CommandLine.arguments.count,
+          !CommandLine.arguments[i + 1].hasPrefix("--") else {
+        print("error: use --rescore --decision-trace <new-file> <session-folder>")
+        exit(1)
+    }
+    decisionTrace = URL(fileURLWithPath: CommandLine.arguments[i + 1])
+} else {
+    decisionTrace = nil
+}
 let folder = URL(fileURLWithPath: CommandLine.arguments.dropFirst().last { !$0.hasPrefix("--") } ?? ".")
 // Charged-move costs for the energy check, from the app's bundled game master.
 // The binary is tools/practice-battler/bin/replay.
@@ -151,7 +164,8 @@ let formGallery: FormPrintGallery? = CommandLine.arguments.contains("--no-galler
     : FormPrintGallery(seed: [(try? Data(contentsOf: URL(fileURLWithPath: galleryPath))).flatMap { try? JSONDecoder().decode(FormPrintGallery.File.self, from: $0) }].compactMap { $0 })
 if rescore {
     do { print(try await BattleReplay.rescore(folder, chargedMoveCosts: costs, chargedMovePowers: powers, catalog: catalog, advisor: advisor, formGallery: formGallery, rereadButtons: rereadButtons,
-                                        rereadHP: rereadHP, videoTaps: videoTaps, noTaps: noTaps)) } catch { print("error: \(error)") }
+                                        rereadHP: rereadHP, videoTaps: videoTaps, noTaps: noTaps,
+                                        decisionTrace: decisionTrace)) } catch { print("error: \(error)"); exit(1) }
     exit(0)
 }
 do {

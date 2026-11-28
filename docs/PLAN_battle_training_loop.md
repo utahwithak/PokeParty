@@ -127,6 +127,35 @@ Acceptance only updates the loop's local champion list. The app's shipped weight
 are never replaced by either script. Hill-climber scheduling, real-position
 training, shield/switch learning and live promotion remain separate next steps.
 
+## Review full-game regressions
+
+Compare baseline and candidate on matching teams, opponents and seats, and export
+ten diverse losing matchups with exact reproduction commands:
+
+```sh
+rl/venv/bin/python rl/review_battler.py rl/runs/loop-001/round-001 \
+    --output rl/runs/review-001 --replay
+```
+
+Use a new output directory for each review. `review.json` reports paired gains,
+regressions and wins converted into losses by opponent style. Each `case-*`
+folder contains both teams, the condition and expected results, and the replay
+command. `--replay` verifies both policies' scores AND ratings. Missing pairs,
+duplicate scenarios, changed model/data files, and mismatched replays fail.
+
+Older captured generators can reject a special charged move which their ranking
+data recommends (Return on Noctowl was one such case). The current team loader
+accepts a move present in either the species list or its archived ranking, while
+still rejecting unknown/unlearnable moves. For an older run, `--generator rl/generate`
+uses a rebuilt engine, copies it into the review directory and records both
+engine hashes. Outcome/rating verification remains mandatory when `--replay`
+is selected; archived models, game data and original generator stay intact.
+
+These cases reproduce complete starting matchups. They do not identify the first
+bad decision or prove a particular action caused the loss. They are diagnostic
+examples drawn from evaluation; using them as a future training curriculum
+requires new held-out evaluation rather than reusing the original benchmark.
+
 ## Capture live feedback
 
 With the HUD's existing recording option enabled, a Read Screen session now
@@ -149,6 +178,32 @@ writer actor when the session closes. `session.json` records app build and trace
 write/failure counts. An interrupted process can lose the buffered trace; frame
 and click recordings retain their existing behavior. App build is not a hash of
 the complete live policy configuration.
+
+### Export states from older recordings
+
+Existing `readings.jsonl` sessions can also produce structured observations:
+
+```sh
+zsh tools/practice-battler/build.sh
+mkdir -p rl/runs/replay-export-001
+tools/practice-battler/bin/replay --rescore --no-rollouts \
+    --decision-trace rl/runs/replay-export-001/decisions.jsonl \
+    recordings/2026-11-27T201926-HUD
+```
+
+Place all options before the final recording-folder argument. Pass
+`--throw-nets a.json,b.json` to recompute advice with a chosen throw chain.
+The exporter refuses to overwrite an existing trace and writes a provenance
+sidecar ending in `.metadata.json`. It preserves unknown values and observed
+results. The exported states cover every processed snapshot, including any
+optional reread HP/button snapshots; live recording uses its own sampling rate.
+
+Export mode deliberately skips `opponents.json`, which records knowledge from
+the end of the battle and can reveal later opponents/moves. Other replay modes
+retain their existing behavior. These are reconstructed observations and
+recomputed planned actions, not historical bot actions or teacher labels. Timing,
+advice execution and inference can differ from the original live run. Recording
+replay infers its league; the first simulator training loop remains Great League.
 
 ## Remaining steps
 
