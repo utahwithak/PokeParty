@@ -1175,6 +1175,161 @@ func playBlindResult(_ setup: BlindSetup, _ ti: Int, _ tj: Int, _ a: BlindPlayer
     return battle.run()
 }
 
+// Diagnostic best-response search on one frozen matchup. Opponent behavior stays
+// fixed; full simulator outcomes rank scripts, so these are privileged results.
+if CommandLine.arguments.contains("--tactical-search") {
+    guard stringFlag("--teams") != nil, let output = stringFlag("--out") else {
+        print("error: tactical search requires --teams and --out"); exit(1)
+    }
+    let setup = makeBlindSetup(teamCount: 2, seed: 1, offMeta: 0)
+    let side = flagValue("--seat", default: 0), bias = flagValue("--bias", default: 0)
+    let depth = flagValue("--search-depth", default: 3)
+    let width = flagValue("--beam-width", default: 6)
+    let budget = flagValue("--search-budget", default: 1600)
+    guard setup.trios.count == 2, (0...1).contains(side), (1...4).contains(depth),
+          (1...32).contains(width), budget > 0 else { print("error: invalid tactical search bounds"); exit(1) }
+    let registry = blindPlayerRegistry()
+    func required(_ name: String) -> BlindPlayer {
+        guard let play = registry.first(where: { $0.name == name })?.play else {
+            print("error: unavailable player \(name)"); exit(1)
+        }
+        return play
+    }
+    let player = required("chain"), opponent = required(stringFlag("--opponent") ?? "rules-blind")
+    let shield = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
+    let switches = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
+    struct Step: Codable, Equatable { let index: Int; let kind: String; let action: Int }
+    struct Decision: Codable, Equatable {
+        let index: Int; let kind: String; let legal: [Int]; let base: Int; let chosen: Int
+    }
+    struct Outcome: Codable, Equatable { let score: Double; let rating: Int }
+    struct Replay: Codable, Equatable { let outcome: Outcome; let decisions: [Decision] }
+    func run(_ script: [Step]) -> Replay? {
+        guard let a = setup.team(0), let b = setup.team(1) else { return nil }
+        var trace: [Decision] = [], used = 0, valid = true
+        func choose(_ kind: String, _ legal: [Int], _ base: Int) -> Int {
+            guard legal.count > 1 else { return base }
+            let index = trace.count
+            var choice = base
+            if used < script.count, script[used].index == index {
+                let step = script[used]
+                if step.kind != kind || !legal.contains(step.action) { valid = false }
+                else { choice = step.action }
+                used += 1
+            }
+            if !legal.contains(base) { valid = false }
+            trace.append(Decision(index: index, kind: kind, legal: legal, base: base, chosen: choice))
+            return choice
+        }
+        let throwPlayer: BlindPlayer = { battle, index, view in
+            let me = battle.pokemon[index], legal = ThrowObservation.legal(me)
+            let action = player(battle, index, view)
+            let move = action?.type == .charged ? action?.value : nil
+            let base = legal.first { ThrowObservation.moveIndex($0, me) == move } ?? .hold
+            let choice = choose("throw", legal.map(\.rawValue), base.rawValue)
+            guard let canonical = ThrowObservation.Action(rawValue: choice) else { valid = false; return action }
+            return chargedAction(battle, index, ThrowObservation.moveIndex(canonical, me))
+        }
+        var battle = ThreeVThreeBattle(teamA: a, teamB: b, optimalShields: false,
+                                       voluntarySwitching: true, learnedShieldNet: shield)
+        battle.blindPlayers = side == 0 ? [throwPlayer, opponent] : [opponent, throwPlayer]
+        battle.blindMoveGuess = setup.guess
+        battle.blindEnergyBias = bias
+        battle.shieldDecisionHook = { defender, x, context in
+            guard defender == side else { return nil }
+            let base = shield.decide(x, context: context)
+            return choose("shield", [0, 1], base ? 1 : 0) == 1
+        }
+        battle.switchDecisionHook = { context in
+            let normal = switches.decide(context)
+            guard context.side == side else { return normal }
+            let legal = SwitchObservation.legalActions(context)
+            let base: Int
+            switch normal {
+            case .stay: base = 0
+            case .switchTo(let target):
+                base = SwitchObservation.backups(context).firstIndex(of: target).map { $0 + 1 } ?? -1
+            case .heuristic:
+                if let suggestion = context.suggestion, let target = suggestion {
+                    base = SwitchObservation.backups(context).firstIndex(of: target).map { $0 + 1 } ?? -1
+                } else { base = 0 }
+            }
+            return SwitchObservation.decision(for: choose("switch", legal, base), context)
+        }
+        let result = battle.run()
+        guard valid, used == script.count else { return nil }
+        let scoreA: Double = result.winner == .teamA ? 1 : result.winner == .tie ? 0.5 : 0
+        return Replay(outcome: Outcome(score: side == 0 ? scoreA : 1 - scoreA,
+                                      rating: side == 0 ? result.ratingA : 1000 - result.ratingA), decisions: trace)
+    }
+    func better(_ a: Outcome, _ b: Outcome) -> Bool {
+        a.score != b.score ? a.score > b.score : a.rating > b.rating
+    }
+    guard let baseline = run([]), run([]) == baseline else { print("error: unstable baseline"); exit(1) }
+    // Force every original choice, ensuring instrumentation cannot itself improve play.
+    for decision in baseline.decisions {
+        guard run([Step(index: decision.index, kind: decision.kind, action: decision.chosen)]) == baseline else {
+            print("error: forced original choice failed replay"); exit(1)
+        }
+    }
+    struct Node { let script: [Step]; let replay: Replay }
+    struct Search: Codable {
+        let categories: [String]; let best: Outcome; let script: [Step]
+        let decisions: [Decision]; let rollouts: Int; let completedDepth: Int
+        let budgetExhausted: Bool; let replayVerified: Bool
+    }
+    var results: [String: Search] = [:]
+    for (name, categories) in [("throw", ["throw"]), ("shield", ["shield"]),
+                               ("switch", ["switch"]), ("combined", ["throw", "shield", "switch"])] {
+        let allowed = Set(categories)
+        var beam = [Node(script: [], replay: baseline)], best = beam[0]
+        var rollouts = 0, completed = 0, exhausted = false
+        for level in 1...depth {
+            var next: [Node] = []
+            expansion: for node in beam {
+                let after = node.script.last?.index ?? -1
+                for decision in node.replay.decisions where decision.index > after && allowed.contains(decision.kind) {
+                    for action in decision.legal where action != decision.chosen {
+                        if rollouts == budget { exhausted = true; break expansion }
+                        let script = node.script + [Step(index: decision.index, kind: decision.kind, action: action)]
+                        guard let replay = run(script) else { print("error: script prefix failed replay"); exit(1) }
+                        rollouts += 1
+                        let child = Node(script: script, replay: replay)
+                        next.append(child)
+                        if better(replay.outcome, best.replay.outcome) { best = child }
+                    }
+                }
+            }
+            // Stable tie breaking preserves enumeration order and reproducible budgets.
+            next = next.enumerated().sorted {
+                if $0.element.replay.outcome == $1.element.replay.outcome { return $0.offset < $1.offset }
+                return better($0.element.replay.outcome, $1.element.replay.outcome)
+            }.prefix(width).map(\.element)
+            if !exhausted { completed = level }
+            if next.isEmpty || exhausted { break }
+            beam = next
+        }
+        guard run(best.script) == best.replay else { print("error: best script failed verification"); exit(1) }
+        results[name] = Search(categories: categories, best: best.replay.outcome, script: best.script,
+                               decisions: best.replay.decisions, rollouts: rollouts, completedDepth: completed,
+                               budgetExhausted: exhausted, replayVerified: true)
+    }
+    struct Report: Encodable {
+        let schemaVersion = 1
+        let information = "privileged simulator best-response search; not an observable or deployable policy"
+        let baseline: Replay; let originalChoiceChecks: Int
+        let depth: Int; let width: Int; let budgetPerCategory: Int
+        let searches: [String: Search]
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    try encoder.encode(Report(baseline: baseline, originalChoiceChecks: baseline.decisions.count,
+                             depth: depth, width: width, budgetPerCategory: budget, searches: results))
+        .write(to: URL(fileURLWithPath: output), options: .withoutOverwriting)
+    print("Tactical search verified \(baseline.decisions.count) original choices → \(output)")
+    exit(0)
+}
+
 // MARK: - --throw-gen: rollout labels for blind throw decisions
 
 /// One blind throw decision: features, legal canonical actions (hold / cheap / dear) and the labelled side's final

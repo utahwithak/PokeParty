@@ -827,3 +827,80 @@ import a previous cycle's repair curriculum automatically.
 This completes the automatic simulator feedback loop for roster search and
 throw/hold learning. Shield/switch learning and live-recording training remain
 separate work. No stage changes bundled weights or deploys a live policy.
+
+## Fixed-roster tactical headroom benchmark
+
+`tactical_benchmark.py` selects known losses by the source round's **baseline
+chain (the confirmed champion)**, not by its rejected candidate. Selection uses
+a fixed seed and round-robin opponent-style/seat strata before any search outcome
+is seen. It freezes the exact teams, moves, seat, energy bias, opponent policy,
+champion chain, engine and inputs. Rebuilt-engine baseline scores and ratings
+must reproduce the archived league outcomes exactly.
+
+The `--tactical-search` simulator mode records eligible throw, shield and switch
+decisions for one side. Its four separate searches change only throws, only
+shields, only switches, or all three. A beam explores scripts of up to three
+chronologically ordered interventions, including initially losing setup actions;
+each branch resumes the normal policies between interventions. The opponent's
+policy remains unchanged, but reacts normally to changed battle state. Each
+category retains the baseline as a fallback and reports its rollout count,
+budget exhaustion, completed depth, best sequence and replay trace. Search ranks
+win/tie/loss first and final rating second. Enumeration and tie breaking are
+deterministic. Switches are limited to existing orchestrator decision seams.
+
+For every case the engine repeats the baseline and separately forces **every
+original eligible choice**, checking the entire resulting trace and outcome.
+Every category's best script must independently reproduce its trace and outcome.
+The Python runner verifies baseline provenance, script order/depth, legal actions,
+category boundaries, replay flags and rollout budgets before accepting results.
+
+```sh
+rl/venv/bin/python rl/tactical_benchmark.py \
+    rl/runs/feedback-loop-001/iteration-003/training \
+    --output rl/runs/tactical-benchmark-001 \
+    --exclude-teams rl/runs/feedback-loop-001/all_seen_teams.json \
+    --cases 16 --depth 3 --width 6 --budget 1600 --seed 1300001
+```
+
+`tactical-benchmark-001` completed all 16 cases, covering four opponent styles,
+both seats and energy biases 0/10/20. It verified 451 forced-original decisions
+and ran 11,160 search branches. With rosters fixed, the reference rescued:
+
+| Changed decisions | Selected losses converted to wins |
+| --- | --- |
+| Throws only | 12 / 16 |
+| Shields only | 12 / 16 |
+| Switches only | 15 / 16 |
+| Combined | 16 / 16 |
+
+The categories overlap; these counts cannot be added. Three stored combined
+winning scripts contain multiple interventions. That alone does not prove each
+requires multiple changes, because selection also maximizes final rating.
+Case 11 is particularly useful: none of the category-only searches found a win,
+while the combined reference won with switch → throw → switch. This is evidence
+of coordination within the explored search, not proof that every alternative
+single-category strategy loses. That case's full search was independently rerun
+and produced byte-identical JSON (`reproducibility-check.json`). No category hit
+the rollout cap, though beam pruning can still miss solutions.
+
+These are **privileged diagnostic best responses**, not an observable-state
+policy or an unbiased win-rate evaluation. The search ranks exact simulator
+outcomes; current shield/switch observations also retain opponent-information
+assumptions. `observablePolicyResult` is explicitly null. Search success proves
+simulator tactical headroom on these selected losses; it does not establish the
+improvement a live bot could obtain. Search failure never proves optimality.
+Case selection comes from previously consumed evaluation games, so their rosters
+remain reserved in `all_seen_teams.json`; do not reuse them as fresh promotion
+evidence after teaching from them.
+
+The rebuilt RL executable compiles, all 80 Python tests pass, and the two-case
+smoke benchmark also completed exact replay checks. Tests cover stratified seeded
+selection, outcome/trace integrity, action legality, category isolation, rollout
+bounds and baseline retention. The existing 1,730-variant roster bank, offline
+champion and live resources are unchanged.
+
+The next learner should prioritize switch choices and coordinated continuations,
+using these frozen cases as diagnostic fixtures. It must receive sanitized
+observable state, then demonstrate improvement on separate fresh rosters and
+opponents. The benchmark has not yet trained that learner or changed the
+controller's default training recipe.
