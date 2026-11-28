@@ -334,3 +334,58 @@ relative to broad-only data across six screening conditions. Broad-only gained
 about +0.76 points against the existing baseline, versus +1.10 for mixed data.
 The effect varied by condition, including a negative result; this one-seed
 screening comparison supports further investigation, not a promotion claim.
+
+## Train against a frozen policy population
+
+The 300-team remediation round passed screening and fresh confirmation. Its
+confirmation gain was **+2.41 percentage points** against the field, with every
+existing gate satisfied. `remediation-loop-001/loop.json` selects the archived
+three-stage chain as the offline champion. This does not replace live weights.
+
+`policy_population.py` archives named ordered throw-policy chains, checks their
+feature schemas and hashes, and carries all supplied roster exclusions forward.
+Duplicate chains are rejected. The archive also fixes the gamemaster, rankings,
+shield/switch policy hashes and conservative margin that training must match.
+
+```sh
+rl/venv/bin/python rl/policy_population.py \
+    --source-run rl/runs/remediation-loop-001/round-002 \
+    --member baseline=PokeParty/Resources/throw_policy_r1.json,PokeParty/Resources/throw_policy_r2.json \
+    --member earlier=PokeParty/Resources/throw_policy_r1.json,PokeParty/Resources/throw_policy_r2.json,rl/runs/loop-001/round-003/throw_candidate.json \
+    --member champion=PokeParty/Resources/throw_policy_r1.json,PokeParty/Resources/throw_policy_r2.json,rl/runs/remediation-loop-001/round-002/throw_candidate.json \
+    --exclude-teams rl/runs/remediation-loop-001/all_seen_teams.json \
+    --output rl/runs/population-001
+
+rl/venv/bin/python rl/battle_training_loop.py \
+    --run-dir rl/runs/population-loop-001 \
+    --opponent-population rl/runs/population-001/population.json \
+    --curriculum rl/runs/decision-labels-003 \
+    --exclude-teams rl/runs/population-smoke-001/all_seen_teams.json \
+    --team-counts 200,300 --seed 610001 --workers 4 \
+    --base-chain \
+    rl/runs/remediation-loop-001/round-002/inputs/throw_base_0.json \
+    rl/runs/remediation-loop-001/round-002/inputs/throw_base_1.json \
+    rl/runs/remediation-loop-001/round-002/throw_candidate.json
+```
+
+Both the single-round runner and the bounded loop accept `--opponent-population`.
+They capture the opponent weights and exclude every supplied population roster
+from evaluation. During label generation, game assignments rotate deterministically
+through the archived opponents and the five existing opponents. If a population
+member is identical to the current base, it is not counted twice. Each label's
+alternative actions continue against that same opponent. The loop freezes the
+archive and all its weight files across rounds. The single-round source snapshot
+includes the population loader for reproduction.
+
+`--base-chain` lets the bounded loop continue improving the confirmed offline
+champion rather than restarting from live resource weights. Screening and fresh
+confirmation still compare against that starting champion and the existing fixed
+field; population membership is not a deployment approval or evidence of distinct
+styles. The 12-team `population-smoke-001` completed generation, training and all
+six screening conditions, verified deterministic replay checks, and rejected its
+weak candidate as expected. It is an integration check, not a quality benchmark.
+
+This stage expands training opponents. It does not yet add learned shields or
+switches, behavioral style measurements, population-wide promotion tests, or team
+hill climbing against the population. Those remain the next steps before claiming
+broader strategic exploration.

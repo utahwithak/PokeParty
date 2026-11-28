@@ -120,6 +120,7 @@ def main():
     ])
     parser.add_argument("--curriculum", type=Path,
                         help="completed label_battler directory; mix train-only repair labels with fresh self-play")
+    parser.add_argument("--opponent-population", type=Path, help="frozen policy_population.json archive manifest")
     args = parser.parse_args()
     if min(args.train_teams, args.eval_teams) < 4 or args.pool_size < 4:
         parser.error("use at least four teams and a pool of at least four species")
@@ -140,6 +141,13 @@ def main():
                           ("exclude-teams.json", "exclusionsSHA256")]:
             if digest(args.curriculum / name) != curriculum[key]:
                 parser.error("curriculum changed: " + name)
+
+    population = None
+    if args.opponent_population:
+        from policy_population import load_population
+        population = load_population(args.opponent_population)
+        if population['margin'] != args.margin:
+            parser.error("population and training margins must match")
 
     run_dir = args.run_dir.resolve()
     generator = args.generator.resolve()
@@ -172,7 +180,7 @@ def main():
                                   else str(value) if isinstance(value, Path) else value
                                   for key, value in manifest["configuration"].items()}
     sources = [ROOT / "rl/main.swift", ROOT / "rl/train_throw.py", ROOT / "rl/throw_training_metrics.py",
-               Path(__file__).resolve()]
+               Path(__file__).resolve(), ROOT / "rl/policy_population.py"]
     for folder in ["Sources/BattleCore", "PokeParty/Engine", "PokeParty/Models"]:
         sources.extend(sorted((ROOT / folder).rglob("*.swift")))
     manifest["sourceSHA256"] = {str(p.relative_to(ROOT)): digest(p) for p in sources}
@@ -224,6 +232,37 @@ def main():
             curriculum_data = snapshot(args.curriculum / "throw_dataset.jsonl", "curriculum.jsonl")
             curriculum_meta = snapshot(args.curriculum / "throw_meta.json", "curriculum_meta.json")
             curriculum_teams = snapshot(args.curriculum / "exclude-teams.json", "curriculum_teams.json")
+        opponent_chains = population_teams = None
+        if population:
+            snapshot(args.opponent_population, "opponent_population.json")
+            for name, expected in population['contextSHA256'].items():
+                if digest(inputs / name) != expected:
+                    raise ValueError("population simulator context differs: " + name)
+            population_root = args.opponent_population.resolve().parent
+            captured_chains = []
+            sampled_members = []
+            base_signature = tuple(digest(path) for path in chain)
+            for index, member in enumerate(population['members']):
+                stages = []
+                for stage, entry in enumerate(member['chain']):
+                    captured = snapshot(population_root / entry['path'], f"opponent_{index}_{stage}.json")
+                    if digest(captured) != entry['sha256']:
+                        raise ValueError("opponent policy changed while capturing inputs")
+                    stages.append(str(captured))
+                if tuple(entry['sha256'] for entry in member['chain']) != base_signature:
+                    captured_chains.append(stages)
+                    sampled_members.append(member['name'])
+            if not captured_chains:
+                raise ValueError('population has no opponents distinct from the current base')
+            opponent_chains = inputs / "opponent_chains.json"
+            opponent_chains.write_text(json.dumps(captured_chains) + "\n")
+            manifest['inputs'][opponent_chains.name] = {'source': 'generated from captured population', 'sha256': digest(opponent_chains)}
+            population_teams = snapshot(population_root / population['exclusions']['path'], "population_teams.json")
+            if digest(population_teams) != population['exclusions']['sha256']:
+                raise ValueError("population exclusions changed while capturing inputs")
+            manifest['opponentPopulation'] = {'members': sampled_members,
+                                              'basePolicy': 'already included once among existing opponents',
+                                              'sampling': 'round-robin alongside the five existing opponents'}
         save_manifest()
         base_chain = ",".join(map(str, chain))
         common = [generator, inputs, args.pool_size, inputs]
@@ -237,6 +276,8 @@ def main():
             generate.extend(["--teams", supplied])
         if curriculum_teams and not supplied:
             generate.extend(["--exclude-teams", curriculum_teams])
+        if opponent_chains:
+            generate.extend(["--opponent-chains", opponent_chains])
         execute(generate, "generate.log")
         # The generator writes the feature schema alongside the input policies.
         shutil.copyfile(inputs / "throw_meta.json", run_dir / "throw_meta.json")
@@ -257,6 +298,8 @@ def main():
             excluded_teams.extend(json.loads(prior_teams.read_text()))
         if curriculum_teams:
             excluded_teams.extend(json.loads(curriculum_teams.read_text()))
+        if population_teams:
+            excluded_teams.extend(json.loads(population_teams.read_text()))
         exclusion_path = run_dir / "excluded_teams.json"
         exclusion_path.write_text(json.dumps(excluded_teams) + "\n")
         training_rosters = {roster_key(t) for t in excluded_teams}

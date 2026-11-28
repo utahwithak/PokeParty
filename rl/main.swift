@@ -1292,7 +1292,17 @@ if CommandLine.arguments.contains("--throw-gen") {
     let registry = blindPlayerRegistry()
     func named(_ n: String) -> BlindPlayer? { registry.first { $0.name == n }?.play ?? nil }
     // Opponents: a mix of styles, so the labels hold against more than one way of playing.
-    let opponents: [BlindPlayer] = [base, rulesBlindPlayer(), named("engine-blind")!, named("nuke")!, named("spam")!]
+    var opponents: [BlindPlayer] = [base, rulesBlindPlayer(), named("engine-blind")!, named("nuke")!, named("spam")!]
+    // Archived policies are fixed for the entire experiment. Python snapshots and verifies every stage.
+    if let path = stringFlag("--opponent-chains") {
+        let chains = try JSONDecoder().decode([[String]].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+        guard (1...16).contains(chains.count), chains.allSatisfy({ !$0.isEmpty }) else {
+            print("error: expected 1...16 nonempty opponent chains"); exit(1)
+        }
+        let margin = Double(flagValue("--base-margin", default: 40))
+        for chain in chains { opponents.append(try throwChain(chain.joined(separator: ","), margin: margin)) }
+        print("Archived opponent population: \(chains.count) policies plus 5 existing opponents")
+    }
     // Opponent-energy estimate error per game, around the live tracker's (+25 on recordings): `--bias-center`.
     let center = flagValue("--bias-center", default: 25)
     let biases = [-10, -5, 0, 5, 10].map { center + $0 }

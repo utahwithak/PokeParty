@@ -84,6 +84,10 @@ def main():
     parser.add_argument("--generator", type=Path, default=ROOT / "rl/generate")
     parser.add_argument("--curriculum", type=Path, help="verified decision-label directory for every training round")
     parser.add_argument("--exclude-teams", type=Path, help="rosters already seen in earlier experiments")
+    parser.add_argument("--opponent-population", type=Path, help="frozen archived-policy opponents for training")
+    parser.add_argument("--base-chain", type=Path, nargs="+", default=[
+        ROOT / "PokeParty/Resources/throw_policy_r1.json", ROOT / "PokeParty/Resources/throw_policy_r2.json"],
+                        help="starting offline champion; live resources are only the default")
     args = parser.parse_args()
     if not 1 <= len(args.team_counts) <= 10 or min(args.team_counts) < 4:
         parser.error("specify one to ten rounds, with at least four training teams each")
@@ -98,10 +102,17 @@ def main():
     frozen = [generator, data_dir / "gamemaster.json", data_dir / "rankings-1500.json",
               ROOT / "Sources/BattleCore/Resources/shield_policy.json",
               ROOT / "Sources/BattleCore/Resources/switch_policy.json",
-              ROOT / "PokeParty/Resources/throw_policy_r1.json",
-              ROOT / "PokeParty/Resources/throw_policy_r2.json",
+              *[p.resolve() for p in args.base_chain],
               ROOT / "rl/train_battler.py", ROOT / "rl/train_throw.py", ROOT / "rl/throw_training_metrics.py",
-              Path(__file__).resolve()]
+              Path(__file__).resolve(), ROOT / "rl/policy_population.py"]
+    population = None
+    if args.opponent_population:
+        from policy_population import load_population
+        population = load_population(args.opponent_population)
+        root = args.opponent_population.resolve().parent
+        frozen.append(args.opponent_population.resolve())
+        frozen.append(root / population['exclusions']['path'])
+        frozen.extend(root / entry['path'] for member in population['members'] for entry in member['chain'])
     if args.curriculum:
         frozen.extend(args.curriculum.resolve() / name for name in
                       ["labels.json", "throw_dataset.jsonl", "throw_meta.json", "exclude-teams.json"])
@@ -115,14 +126,15 @@ def main():
     baseline_dir = folder / "baseline"
     baseline_dir.mkdir()
     champion = []
-    for index, path in enumerate(frozen[5:7]):
+    for index, path in enumerate(args.base_chain):
         target = baseline_dir / f"throw_base_{index}.json"
         shutil.copyfile(path, target)
         champion.append(target)
     environment = dict(os.environ, RL_WORKERS=str(args.workers), OPENBLAS_NUM_THREADS=str(args.workers),
                        VECLIB_MAXIMUM_THREADS=str(args.workers), OMP_NUM_THREADS=str(args.workers))
     status = {"schemaVersion": 1, "started": timestamp(), "status": "running", "deployment": "unchanged",
-              "configuration": {key: str(value) if isinstance(value, Path) else value
+              "configuration": {key: [str(x) if isinstance(x, Path) else x for x in value] if isinstance(value, list)
+                                else str(value) if isinstance(value, Path) else value
                                 for key, value in vars(args).items()},
               "frozenInputs": hashes, "champion": list(map(str, champion)), "rounds": [],
               "interpretation": "Acceptance selects an offline simulator champion; live validation is still required."}
@@ -132,6 +144,9 @@ def main():
         seen_teams.extend(json.loads(args.exclude_teams.read_text()))
     if args.curriculum:
         seen_teams.extend(json.loads((args.curriculum / "exclude-teams.json").read_text()))
+    if population:
+        root = args.opponent_population.resolve().parent
+        seen_teams.extend(json.loads((root / population['exclusions']['path']).read_text()))
     exclusions.write_text(json.dumps(seen_teams) + "\n")
 
     def save():
@@ -164,6 +179,8 @@ def main():
                 command.extend(["--exclude-teams", str(exclusions)])
             if args.curriculum:
                 command.extend(["--curriculum", str(args.curriculum.resolve())])
+            if args.opponent_population:
+                command.extend(["--opponent-population", str(args.opponent_population.resolve())])
             command.extend(["--base-chain", *map(str, champion)])
             entry["command"] = command
             save()
