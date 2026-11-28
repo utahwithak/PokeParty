@@ -1194,6 +1194,11 @@ func playBlindResult(_ setup: BlindSetup, _ ti: Int, _ tj: Int, _ a: BlindPlayer
     return battle.run()
 }
 
+if CommandLine.arguments.contains("--belief-lab") {
+    try BeliefSwitchLab.run()
+    exit(0)
+}
+
 // Diagnostic best-response search on one frozen matchup. Opponent behavior stays
 // fixed; full simulator outcomes rank scripts, so these are privileged results.
 if CommandLine.arguments.contains("--tactical-search") {

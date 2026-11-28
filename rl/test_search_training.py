@@ -1,0 +1,62 @@
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from search_training_loop import episode_rows, evaluation_summary, parity_dataset
+from train_battler import ROOT
+from train_search_switch import select
+
+
+class SearchLearningTests(unittest.TestCase):
+    def test_evaluation_preserves_field_differences_and_ties(self):
+        rows = [dict(seed=1, baseline=0, search=1, student=.5),
+                dict(seed=1, baseline=1, search=1, student=0),
+                dict(seed=2, baseline=.5, search=0, student=1)]
+        report = evaluation_summary(rows)
+        self.assertEqual(report['pairedGames'], 3)
+        self.assertAlmostEqual(report['searchMinusBaseline'], 1 / 6)
+        self.assertEqual(report['fields'][0]['searchMinusBaseline'], .5)
+        self.assertEqual(report['fields'][1]['searchMinusBaseline'], -.5)
+
+    def test_conservative_selector_masks_illegal_and_requires_strict_gain(self):
+        q = np.array([[0, .05, 99], [0, .051, 99]])
+        legal = np.array([[1, 1, 0], [1, 1, 0]], dtype=bool)
+        np.testing.assert_array_equal(select(q, legal, np.array([0, 0])), [0, 1])
+
+    def test_equal_information_analytic_task_learns_on_unseen_inputs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            dataset = parity_dataset(root / 'parity')
+            model = root / 'model.json'
+            subprocess.run([sys.executable, str(ROOT / 'rl/train_search_switch.py'), str(dataset), str(model)],
+                           check=True, capture_output=True)
+            report = json.loads(model.read_text())
+            self.assertLess(report['validationRegret'], .25 * report['baselineRegret'])
+            self.assertGreater(report['validationOverrides'], 0)
+            self.assertEqual(report['modelKind'], 'belief-action-advantages-v1')
+
+    def test_learner_rows_preserve_behavior_and_expected_outcome_targets(self):
+        observation = dict(own=[], active=0, ownShields=1, opponentShields=1, opponent={}, history=[],
+                           opponentOthers=2, mandatory=False, locked=False, clock=0)
+        label = dict(observation=observation, x=[.1], legal=[0, 1], c=0, chosen=1, v=[.2, .8, 0], y=1)
+        episode = dict(featureNames=['public'], labels=[label])
+        case = dict(partition='train', teams=[[dict(speciesId='a')], [dict(speciesId='b')]])
+        row = episode_rows(case, episode, 2)[0]
+        self.assertEqual(row['iteration'], 2)
+        self.assertEqual(row['chosen'], 1)
+        self.assertEqual(row['v'], [.2, .8, 0])
+        observation['actualOpponentTeam'] = ['forbidden']
+        with self.assertRaisesRegex(ValueError, 'public observation boundary'):
+            episode_rows(case, episode, 2)
+
+    def test_invalid_sampled_probabilities_rejected(self):
+        observation = dict(own=[], active=0, ownShields=1, opponentShields=1, opponent={}, history=[],
+                           opponentOthers=2, mandatory=False, locked=False, clock=0)
+        label = dict(observation=observation, x=[.1], legal=[0, 1], c=0, chosen=0, v=[.2, float('nan'), 0], y=1)
+        with self.assertRaisesRegex(ValueError, 'sampled action values'):
+            episode_rows(dict(partition='train', teams=[]), dict(featureNames=['public'], labels=[label]), 1)

@@ -1005,3 +1005,111 @@ classifier. Any hybrid fallback to the old switch network must retain its
 privileged-information limitation explicitly; it cannot be called an observable
 policy. Preserve this run's `all_seen_teams.json` for subsequent fresh evaluation.
 The 1,730-variant bank, confirmed champion and live weights remain unchanged.
+
+## Public-belief search and learner-state training (2026-11-28)
+
+Implemented a separate controlled experiment in `rl/BeliefSwitchLab.swift`,
+`search_training_loop.py` and `train_search_switch.py`. The purpose is to test
+whether search can improve decisions using the same public information supplied
+to a student, before attempting another incumbent promotion. This experiment
+does not replace the archived champion or rebuild/discard the roster bank.
+
+The new observation boundary contains known own stats, moves, HP, energy and
+buffs; visible opponent identity, coarse HP, revealed charged moves, shields,
+switch-lock status and a last-seen history. A frozen ranked catalog supplies
+opponent move/stat priors. It is captured before actual supplied matchups append
+their members to the CLI pool. Neither the actual opponent roster nor its true
+energy/moves crosses the planner boundary. Student features preserve visible
+species/move identities, own stats and public-prior matchup damage (105 inputs).
+
+Search samples possible worlds from that observation and the public catalog,
+then evaluates every legal root switch on the same sampled worlds. It averages
+terminal win scores before selecting an action; it does not choose separate root
+actions after seeing each sample's hidden truth. Known observed faints are
+excluded. Ranked moves/stats and broad energy hypotheses are approximate priors,
+not a calibrated posterior. Rollouts reset the clock, omit pending fast attacks
+and approximate switch timers. This is root-sampled rollout search, not full
+POMCP. Simulator switch-seam invocation timing can still depend on engine state.
+It is a restricted research task, not a complete live-observation integration.
+
+Both sides use the same public-information charged-move/shield rules and safe
+switch baseline. Only the tested side's switch policy changes. The three tested
+policies are safe baseline, online search, and trained student. These outcomes
+are not comparisons against the richer incumbent bot. Training and evaluation
+use actual engine battles, not the analytic preflight described below.
+
+The loop first checks that the optimizer can learn a known analytic mapping on
+unseen public inputs. This only verifies the training wiring. It then collects
+expected values for every legal action at switch states reached by the behavior
+policy, trains a 105→64→64→3 network to predict advantages over the safe baseline,
+and collects the next round under that student. It aggregates prior rounds,
+keeps both rosters of validation games out of training, masks illegal actions,
+and requires predicted advantage greater than 0.05 before overriding the baseline.
+Checkpoint selection uses validation regret under sampled action-value labels;
+actual fresh-game performance is evaluated separately. Earlier-round value
+targets retain their earlier continuation policy, so this is approximate
+cost-sensitive dataset aggregation, not a convergence guarantee.
+
+Each run captures its engine, sources, model/input hashes, per-episode public
+observations, dense action values, actual learner actions, command log and atomic
+`learning.json` status. A standalone query verifies that contradictory hidden
+extras leave features and values unchanged. The final runner additionally checks
+that changing known own energy changes its features. Fresh evaluation consumes
+new roster fields with both team assignments, preserves roster exclusions, and
+reports pooled and per-field differences. Shared rosters make those games
+correlated; descriptive gains are not an independent-game confidence bound or
+an incumbent promotion gate. Small fields may contain species already present
+in training; roster separation is not species separation.
+
+```sh
+rl/venv/bin/python rl/search_training_loop.py \
+    rl/runs/feedback-loop-001/iteration-003/training \
+    --output rl/runs/belief-loop-001 \
+    --exclude-teams rl/runs/belief-loop-smoke-001/all_seen_teams.json \
+    --iterations 2 --train-cases 96 --validation-cases 32 \
+    --eval-teams 8 --worlds 8 --seed 1730001
+```
+
+`belief-loop-001` completed two rounds on a fixed 96-training/32-validation game
+case partition. Round one collected 916 positions; round two added 881 positions
+under the first student, including 218 actual overrides. The final aggregated
+dataset contains 1,797 positions. Local held-out expected regret fell from
+0.09170 to 0.08036, but this did not predict better battle outcomes.
+
+| Fresh field seed | Paired games | Online search minus baseline | Student minus baseline |
+| --- | --- | --- | --- |
+| 1740001 | 56 | +3.57 percentage points | −7.14 percentage points |
+| 1740002 | 56 | +9.82 percentage points | −14.29 percentage points |
+| Combined | 112 | +6.70 percentage points | −10.71 percentage points |
+
+The safe baseline scores 50% across both assignments. The equal-information
+analytic preflight and hidden-extra checks passed. A subsequent sensitivity
+query changed exactly `own_0_energy`; results and actual override counts are in
+`learning-audit.json`. The captured runner for this experiment predates automatic
+per-field/sensitivity reporting; that audit was computed from its saved outcomes
+and captured engine without altering its source hashes. Source teaching cases
+can repeat a matchup across old style/bias labels even though this controlled
+task uses one safe opponent policy; position count is not unique battle count.
+
+This is evidence that public-belief search can help on this small controlled
+field. It is also a failed student transfer experiment. Do not promote the
+student or infer that more unchanged iterations will fix it. Next work should
+check rollout-state fidelity and sampled advantage calibration, then compare
+search and selective learned corrections on larger untouched fields before
+connecting this policy to incumbent promotion and team/pilot co-evolution.
+The existing 1,730-variant roster bank remains available for later joint tests.
+
+Validation: the release CLI compiles with the new module; 88 Python tests cover
+the analytic learning check, conservative action masking, dense target validity,
+learner-action preservation and per-field reporting. The real two-round runs
+exercise native observation encoding, model loading, public-only search,
+student-driven collection and paired evaluation. No app/Core source changed in
+this step; the earlier app build and focused Swift results apply to that earlier
+revision, not additional checks performed here.
+
+The final reporting/sensitivity implementation also completed
+`belief-pipeline-check-001`: two rounds, four training and four validation games,
+two sampled worlds and two fresh four-team fields (24 paired games). Both
+boundary assertions and automatic per-field reporting passed. This small wiring
+check is not a quality benchmark: search varied from −4.17 to +16.67 percentage
+points between its fields, and the student regressed on both.
