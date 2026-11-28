@@ -278,3 +278,59 @@ changes improved outcomes in 28 matchups (216 positions). The initial small
 60-team mixed training run, `rl/runs/remediation-001`, lost 3.60 percentage points
 against the field on fresh evaluation. It was not promoted. Larger bounded rounds
 use the existing gates; the presence of repair labels does not relax acceptance.
+
+## Measure whether the feedback examples help
+
+A positive result against the existing player does not establish that adding repair
+examples helped. `compare_curriculum.py` trains a control using exactly the captured
+broad-play dataset with the appended repair suffix removed. It preserves sample
+order and uses the archived trainer, base chain, feature schema and simulator.
+Both variants are then compared on the original screening matchups, with identical
+teams, moves, seats, opponent styles and energy biases. An unchanged baseline must
+reproduce both scores and ratings; missing, duplicate or unpaired cases fail.
+
+```sh
+rl/venv/bin/python rl/compare_curriculum.py \
+    rl/runs/remediation-loop-001/round-001 \
+    --output rl/runs/curriculum-control-001 --workers 4
+```
+
+`comparison.json` reports `meanMixedMinusBroad`: positive favors adding the repair
+curriculum. It includes per-style gained/lost games, the broad-only result against
+the existing baseline, hashes, reproduction commands and logs. This is a controlled
+screening diagnostic from one training seed. It reuses the source screening teams;
+it is not fresh confirmation or proof that the effect persists across training
+seeds. Changing dataset size also changes the optimization trajectory. Live weights
+remain unchanged.
+
+## Exploration and distinct play styles
+
+The simulator supplies transitions and outcomes. Player policies and a separate
+team-search policy learn from them. The current learner explores isolated
+throw/hold alternatives; it does not yet learn complete shield/switch strategies.
+A broader loop should:
+
+1. Learn shield and switch choices from the player's observable team context,
+   removing the current privileged opponent features first. Allow varied legal
+   choices during training and evaluate complete sequences, including delayed
+   benefits such as conserving shields or carrying energy into the next matchup.
+2. Maintain a population of archived players and opponents. Track behavior such
+   as energy banked, shields spent, switches, alignment and sacrifice decisions.
+   Use these measurements to retain distinct competitive strategies, with battle
+   outcomes as the main objective. Avoid imposing one universal preferred style.
+3. Freeze that population while hill-climbing teams, moves and lead order. Retain
+   strong diverse teams and counterteams against several players rather than only
+   the latest player. Feed that population of teams into the next player round.
+4. Freeze separate opponents and teams for independent evaluation. Improvement
+   against the training population alone is insufficient for promotion.
+
+Population roles, exploration rates and style measures remain design work. The
+current pipeline does not claim to implement population self-play or reinforcement
+learning across all battle actions.
+
+The first completed control (`rl/runs/curriculum-control-001`, source: the
+200-team remediation round) measured **+0.34 percentage points** for mixed data
+relative to broad-only data across six screening conditions. Broad-only gained
+about +0.76 points against the existing baseline, versus +1.10 for mixed data.
+The effect varied by condition, including a negative result; this one-seed
+screening comparison supports further investigation, not a promotion claim.
