@@ -1227,6 +1227,7 @@ if CommandLine.arguments.contains("--label-decisions") {
     }
     struct Report: Encodable {
         let schemaVersion = 1
+        let featureNames = CommandLine.arguments.contains("--team-context") ? ExperimentThrowNet.teamFeatureNames : ThrowObservation.featureNames
         let candidate: Outcome
         let baseline: Outcome
         let labels: [Label]
@@ -1251,7 +1252,7 @@ if CommandLine.arguments.contains("--label-decisions") {
             }
             let action = policy(b, i, view)
             if let record {
-                record(Position(call: call, x: ThrowObservation.capture(me: me, view: view), legal: legal,
+                record(Position(call: call, x: trainingThrowFeatures(me: me, view: view), legal: legal,
                                 chosen: canonical(action, me, legal),
                                 baseline: canonical(baseline(b, i, view), me, legal)))
             }

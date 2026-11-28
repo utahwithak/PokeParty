@@ -102,7 +102,7 @@ class PopulationAdvanceTests(unittest.TestCase):
 
 
 class ControllerGateTests(unittest.TestCase):
-    def run_cycle(self, screening_passes, confirmation_passes):
+    def run_cycle(self, screening_passes, confirmation_passes, feedback=False, empty_review=False):
         import sys
         from unittest.mock import patch
         import team_player_loop as controller
@@ -111,7 +111,8 @@ class ControllerGateTests(unittest.TestCase):
         root = Path(temp.name)
         (root / 'rl').mkdir()
         for name in ('team_player_loop.py', 'search_population_teams.py', 'policy_population.py',
-                     'train_battler.py', 'train_throw.py', 'throw_training_metrics.py', 'battle_training_loop.py', 'generate'):
+                     'train_battler.py', 'train_throw.py', 'throw_training_metrics.py', 'battle_training_loop.py',
+                     'review_battler.py', 'label_battler.py', 'training_artifacts.py', 'generate'):
             (root / 'rl' / name).write_text(name)
         context = root / 'source-run/inputs'
         context.mkdir(parents=True)
@@ -161,6 +162,18 @@ class ControllerGateTests(unittest.TestCase):
                 (folder / 'search.json').write_text(json.dumps(dict(status='complete',
                     rosterBankSHA256=digest(folder / 'roster_bank.json'),
                     trainingTeamsSHA256=digest(folder / 'training_teams.json'))))
+            elif Path(command[1]).name == 'review_battler.py':
+                folder = Path(command[command.index('--output') + 1])
+                folder.mkdir()
+                (folder / 'review.json').write_text(json.dumps(dict(status='complete',
+                    cases=[] if empty_review else [dict(replayVerified=True)])))
+            elif Path(command[1]).name == 'label_battler.py':
+                folder = Path(command[command.index('--output') + 1])
+                folder.mkdir()
+                (folder / 'throw_dataset.jsonl').write_text('verified samples')
+                (folder / 'exclude-teams.json').write_text(json.dumps([teams[-1]]))
+                (folder / 'labels.json').write_text(json.dumps(dict(status='complete', positions=3,
+                    datasetSHA256=digest(folder / 'throw_dataset.jsonl'))))
             else:
                 train_calls.append(command)
                 folder = Path(command[command.index('--run-dir') + 1])
@@ -186,6 +199,8 @@ class ControllerGateTests(unittest.TestCase):
         argv = ['team_player_loop.py', '--output', str(output), '--population', str(population_path),
                 '--pilot', 'old-0', '--seed-bank', str(bank_path), '--exclude-teams', str(exclusions),
                 '--generator', str(root / 'rl/generate'), '--iterations', '2', '--broad-teams', '4', '--keep', '4']
+        if feedback:
+            argv.extend(['--feedback-cases', '2'])
         with patch.object(controller, 'ROOT', root), patch.object(sys, 'argv', argv), \
                 patch.object(controller.subprocess, 'run', side_effect=run), \
                 patch.object(controller, 'confirm', side_effect=confirmation) as confirm_mock:
@@ -220,3 +235,23 @@ class ControllerGateTests(unittest.TestCase):
         for command in searches:
             self.assertEqual(command[command.index('--opponents') + 1:command.index('--output')], ['old-0', 'old-1'])
         self.assertEqual(len(load_population(Path(status['population']))['members']), 4)
+
+    def test_rejected_player_supplies_verified_feedback_to_next_iteration(self):
+        status, commands, _, _ = self.run_cycle(False, True, feedback=True)
+        self.assertEqual(status['status'], 'complete')
+        self.assertEqual(status['pilot'], 'old-0')
+        trainers = [c for c in commands if Path(c[1]).name == 'train_battler.py']
+        self.assertNotIn('--curriculum', trainers[0])
+        self.assertEqual(trainers[1][trainers[1].index('--curriculum') + 1],
+                         status['iterations'][0]['curriculumProduced'])
+        labels = [c for c in commands if Path(c[1]).name == 'label_battler.py']
+        self.assertEqual(len(labels), 2)
+        self.assertEqual(len(labels[1][2:labels[1].index('--generator')]), 2)
+        self.assertTrue(all(i['feedbackPositions'] == 3 for i in status['iterations']))
+
+    def test_no_regressions_skip_repairs_and_continue_broad_training(self):
+        status, commands, _, _ = self.run_cycle(False, True, feedback=True, empty_review=True)
+        self.assertEqual(status['status'], 'complete')
+        self.assertTrue(all(i['feedbackCases'] == 0 for i in status['iterations']))
+        self.assertFalse(any(Path(c[1]).name == 'label_battler.py' for c in commands))
+        self.assertFalse(any('--curriculum' in c for c in commands))

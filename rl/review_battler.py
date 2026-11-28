@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 from train_battler import ROOT, digest
+from training_artifacts import review_inputs
 
 
 def policy_games(report, policy, opponents):
@@ -104,12 +105,9 @@ def main():
     if not 0 <= args.cases <= 100:
         parser.error("cases must be 0...100")
     run_dir = args.run_dir.resolve()
-    manifest = json.loads((run_dir / "manifest.json").read_text())
-    if manifest["status"] != "complete":
-        parser.error("only completed rounds can be reviewed")
-    generator, candidate = run_dir / "engine/generate", run_dir / "throw_candidate.json"
-    if digest(generator) != manifest["generatorSHA256"] or digest(candidate) != manifest["candidateSHA256"]:
-        parser.error("captured generator or candidate changed after training")
+    artifacts = review_inputs(run_dir)
+    manifest = artifacts['manifest']
+    generator, candidate = artifacts['generator'], artifacts['candidate']
     replay_generator = args.generator.resolve() if args.generator else generator
     if not replay_generator.is_file():
         parser.error("replay generator does not exist")
@@ -119,23 +117,22 @@ def main():
     config = manifest["configuration"]
     chain = [run_dir / "inputs" / f"throw_base_{index}.json" for index in range(len(config["base_chain"]))]
     reports, cases, conditions = {}, [], []
-    for seed in config["eval_seeds"]:
-        for bias in config["biases"]:
-            path = run_dir / f"eval-{seed}-bias-{bias}.json"
-            report = json.loads(path.read_text())
-            if report["seed"] != seed or report["energyBias"] != bias:
-                parser.error("evaluation condition does not match its manifest")
-            expected_games = len(report["teams"]) * (len(report["teams"]) - 1) // 2
-            expected_games *= len(report["players"]) * (len(report["players"]) - 1) // 2 * 4
-            if len(report["games"]) != expected_games:
-                parser.error("incomplete league report")
-            pairs = paired_games(report)
-            conditions.append(condition_summary(report, pairs))
-            reports[path.name] = digest(path)
-            for pair in pairs:
-                if pair["delta"] < 0:
-                    cases.append({**pair, "seed": seed, "energyBias": bias, "report": str(path),
-                                  "teams": [report["teams"][pair["teamA"]], report["teams"][pair["teamB"]]]})
+    for path in artifacts['reports']:
+        report = json.loads(path.read_text())
+        seed, bias = report['seed'], report['energyBias']
+        if path.name != f'eval-{seed}-bias-{bias}.json' and path.name != f'eval-{seed}-bias-{bias}-refined.json':
+            parser.error("evaluation condition does not match its manifest")
+        expected_games = len(report["teams"]) * (len(report["teams"]) - 1) // 2
+        expected_games *= len(report["players"]) * (len(report["players"]) - 1) // 2 * 4
+        if len(report["games"]) != expected_games:
+            parser.error("incomplete league report")
+        pairs = paired_games(report)
+        conditions.append(condition_summary(report, pairs))
+        reports[path.name] = digest(path)
+        for pair in pairs:
+            if pair["delta"] < 0:
+                cases.append({**pair, "seed": seed, "energyBias": bias, "report": str(path),
+                              "teams": [report["teams"][pair["teamA"]], report["teams"][pair["teamB"]]]})
     output = args.output.resolve() if args.output else run_dir / "review"
     output.mkdir(parents=True, exist_ok=False)
     if args.generator:
@@ -148,8 +145,9 @@ def main():
             shutil.copytree(bundle, engine_dir / bundle.name)
         replay_generator = engine_dir / "generate"
     review = {"schemaVersion": 1, "status": "running", "sourceRun": str(run_dir),
-              "sourceManifestSHA256": digest(run_dir / "manifest.json"), "reportsSHA256": reports,
-              "capturedGeneratorSHA256": manifest["generatorSHA256"],
+              "sourceManifestFile": artifacts['manifestPath'].name,
+              "sourceManifestSHA256": digest(artifacts['manifestPath']), "reportsSHA256": reports,
+              "capturedGeneratorSHA256": artifacts['generatorSHA256'],
               "replayGeneratorSHA256": digest(replay_generator), "usesCapturedGenerator": args.generator is None,
               "conditions": conditions, "cases": [], "deployment": "unchanged",
               "limitations": ["Cases reproduce complete simulator matchups, not individual decision mistakes.",

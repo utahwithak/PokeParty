@@ -759,3 +759,71 @@ paths need explicit refinement/context support before producing compatible
 repair labels. Preserve `roster-context-ablation-001/all_seen_teams.json` as the
 next battle-screening exclusion source. The champion, 798-variant bank and live
 weights remain unchanged.
+
+## Automatic loss-to-training feedback
+
+The team/player controller now closes the feedback path when `--feedback-cases N`
+is nonzero. Each iteration searches with the current pilot while retaining the
+entire bank, adds broad training teams, trains against frozen archived players,
+screens on excluded fresh rosters, and confirms any screening pass independently.
+Only two successful gates advance the offline pilot. After either acceptance or
+rejection, the controller exports up to N diverse candidate regressions, replays
+both policies exactly, branches every legal throw choice at each eligible
+position, and builds an accumulated repair curriculum from verified reviews.
+The next iteration passes this curriculum to `train_battler.py` automatically.
+
+Repairs remain training-only and at most 25% of combined positions. All reviewed
+evaluation rosters enter future evaluation exclusions. If no regressions exist,
+review completes without labels and training continues with any existing
+curriculum. Unverified replays, changed artifacts or incompatible feature schemas
+stop the cycle rather than publishing invalid labels. Iteration status records
+the curriculum consumed/produced, case counts and repair positions. The final
+curriculum is retained for inspection. The cycle is bounded to the requested
+iterations; it does not keep consuming compute indefinitely.
+
+`training_artifacts.py` normalizes verified training-round and refinement inputs
+for review/labeling. Refinements use `refined.json`, their actual screening
+conditions, report hashes and `refinement.json` provenance. The Swift decision
+labeler now emits the requested feature schema; context candidates receive 54
+features, legacy candidates receive 39. Refined-player replay and context-label
+generation were verified on three real archived losses: 107 positions with
+18 single-action outcome repairs. These are local opportunities, not global
+causal explanations. The default controller continues using its compatible
+39-feature population; context ablations did not justify changing that default.
+
+`feedback-smoke-001` completed two real iterations with 20 broad teams, four-team
+screening and two reviewed losses per iteration. Both small models failed gates.
+Round one produced 51 repair positions; round two's captured training manifest
+confirms those 51 were mixed with 3,752 fresh broad positions. Its final
+accumulated curriculum contains 116 positions. The bank grew from 798 to 902
+variants, preserving every old variant and evaluation, with champion unchanged.
+`integration-check.json` records these checks. Small integration runs do not
+establish player quality. The rebuilt simulator compiles and all 76 Python tests
+pass, including feedback after rejection, zero-regression continuation, artifact
+mutation guards and feature compatibility.
+
+The larger training cycle uses the preserved smoke-run bank and original
+confirmed champion, with every consumed roster excluded:
+
+```sh
+rl/venv/bin/python rl/team_player_loop.py \
+    --output rl/runs/feedback-loop-001 \
+    --population rl/runs/population-001/population.json --pilot champion \
+    --seed-bank rl/runs/feedback-smoke-001/iteration-002/roster_bank.json \
+    --exclude-teams rl/runs/feedback-smoke-001/all_seen_teams.json \
+    --iterations 3 --broad-teams 200 --eval-teams 40 --confirm-teams 60 \
+    --keep 8 --children 12 --search-generations 2 --catalog-teams 64 \
+    --feedback-cases 6 --seed 1240001 --workers 4
+```
+
+Monitor `rl/runs/feedback-loop-001/cycle.json` for the current stage, pilot,
+per-iteration gates and curriculum paths. Per-stage logs are under each iteration
+directory. To start a later bounded cycle, use a new output directory and fresh
+seeds, the completed cycle's population/pilot/bank, and its `all_seen_teams.json`.
+Do not overwrite an existing run directory. The current controller reconstructs
+repair feedback within each cycle; it does not resume an interrupted process or
+import a previous cycle's repair curriculum automatically.
+
+This completes the automatic simulator feedback loop for roster search and
+throw/hold learning. Shield/switch learning and live-recording training remain
+separate work. No stage changes bundled weights or deploys a live policy.

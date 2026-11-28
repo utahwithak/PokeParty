@@ -6,10 +6,20 @@ from pathlib import Path
 
 from train_battler import mix_curriculum
 
-from label_battler import summarize
+from label_battler import summarize, validate_schema
 
 
 class DecisionLabelTests(unittest.TestCase):
+    def test_feature_schema_preserved_for_legacy_and_context_labels(self):
+        for count in [39, 54]:
+            names = [str(i) for i in range(count)]
+            report = dict(featureNames=names, labels=[dict(sample=dict(x=[0] * count))])
+            validate_schema(report, names)
+            with self.assertRaises(ValueError):
+                validate_schema(report, list(reversed(names)))
+        with self.assertRaises(ValueError):
+            validate_schema(dict(labels=[dict(sample=dict(x=[0] * 39))]), [str(i) for i in range(54)])
+
     def setUp(self):
         self.case = dict(candidateScore=0, candidateRating=0, baselineScore=1, baselineRating=900)
         self.report = dict(candidate=dict(score=0, rating=0), baseline=dict(score=1, rating=900), labels=[

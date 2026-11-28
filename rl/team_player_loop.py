@@ -128,13 +128,15 @@ def main():
     parser.add_argument('--catalog-teams', type=int, default=64)
     parser.add_argument('--biases', type=integers, default=[0, 10, 20])
     parser.add_argument('--workers', type=int, default=4)
+    parser.add_argument('--feedback-cases', type=int, default=0,
+                        help='verified regression cases per iteration; zero disables automatic repair feedback')
     args = parser.parse_args()
     population = load_population(args.population)
     bank = json.loads(args.seed_bank.read_text())
     if (not 1 <= args.iterations <= 6 or min(args.broad_teams, args.eval_teams, args.confirm_teams) < 4
             or args.workers < 1 or args.seed < 0 or not 4 <= args.keep <= 32
             or not 1 <= args.search_generations <= 20 or args.children < 1
-            or args.catalog_teams < len(bank['anchors']) + args.keep):
+            or args.catalog_teams < len(bank['anchors']) + args.keep or not 0 <= args.feedback_cases <= 100):
         parser.error('invalid bounded cycle parameters')
     if args.pilot not in {m['name'] for m in population['members']}:
         parser.error('pilot must be an archived population member')
@@ -149,6 +151,8 @@ def main():
     frozen.append(args.population.resolve().parent / population['exclusions']['path'])
     scripts = ['team_player_loop.py', 'search_population_teams.py', 'policy_population.py', 'train_battler.py',
                'train_throw.py', 'throw_training_metrics.py', 'battle_training_loop.py']
+    if args.feedback_cases:
+        scripts.extend(['review_battler.py', 'label_battler.py', 'training_artifacts.py'])
     frozen.extend(ROOT / 'rl' / name for name in scripts)
     frozen.extend(ROOT / 'Sources/BattleCore/Resources' / name for name in ('shield_policy.json', 'switch_policy.json'))
     hashes = {str(p.resolve()): digest(p) for p in frozen}
@@ -181,6 +185,8 @@ def main():
     seen.extend(e['team'] for e in bank['teams'])
     exclusions = output / 'all_seen_teams.json'
     pilot = args.pilot
+    curriculum = None
+    reviews = []
     fixed_opponents = [m['name'] for m in population['members']]
     environment = dict(os.environ, RL_WORKERS=str(args.workers), OPENBLAS_NUM_THREADS=str(args.workers),
                        VECLIB_MAXIMUM_THREADS=str(args.workers), OMP_NUM_THREADS=str(args.workers))
@@ -258,12 +264,17 @@ def main():
             save()
             training = folder / 'training'
             eval_seeds = [args.seed + 10000 + index * 10, args.seed + 10001 + index * 10]
-            execute([sys.executable, ROOT / 'rl/train_battler.py', '--run-dir', training, '--generator', generator,
+            train_command = [sys.executable, ROOT / 'rl/train_battler.py', '--run-dir', training, '--generator', generator,
                      '--data-dir', context, '--teams', teams_path, '--train-teams', len(combined),
                      '--sample', 25, '--eval-teams', args.eval_teams, '--train-seed', seed + 1,
                      '--eval-seeds', ','.join(map(str, eval_seeds)), '--biases', ','.join(map(str, args.biases)),
                      '--opponent-population', population_path, '--exclude-teams', exclusions,
-                     '--margin', current_population['margin'], '--base-chain', *chain], folder / 'training.log')
+                     '--margin', current_population['margin']]
+            if curriculum:
+                train_command.extend(['--curriculum', curriculum])
+                entry['curriculumUsed'] = str(curriculum)
+            train_command.extend(['--base-chain', *chain])
+            execute(train_command, folder / 'training.log')
             training_meta = verify_training_artifacts(training)
             candidate = training / 'throw_candidate.json'
             if training_meta['status'] != 'complete' or digest(candidate) != training_meta['candidateSHA256']:
@@ -299,6 +310,29 @@ def main():
                     pilot = f'cycle-player-{number:03d}'
                     archive_player(population_path, pilot, [*captured_chain, candidate])
                     entry['accepted'] = True
+            if args.feedback_cases:
+                entry['status'] = 'reviewing'
+                save()
+                review = folder / 'review'
+                execute([sys.executable, ROOT / 'rl/review_battler.py', training, '--output', review,
+                         '--cases', args.feedback_cases, '--replay'], folder / 'review.log')
+                review_meta = json.loads((review / 'review.json').read_text())
+                if review_meta['status'] != 'complete' or any(not c['replayVerified'] for c in review_meta['cases']):
+                    raise ValueError('feedback review incomplete or replay unverified')
+                if review_meta['cases']:
+                    reviews.append(review)
+                    entry['status'] = 'labelling'
+                    save()
+                    curriculum = folder / 'curriculum'
+                    execute([sys.executable, ROOT / 'rl/label_battler.py', *reviews, '--generator', generator,
+                             '--output', curriculum], folder / 'labels.log')
+                    labels = json.loads((curriculum / 'labels.json').read_text())
+                    if labels['status'] != 'complete' or digest(curriculum / 'throw_dataset.jsonl') != labels['datasetSHA256']:
+                        raise ValueError('feedback labels incomplete or changed')
+                    seen.extend(json.loads((curriculum / 'exclude-teams.json').read_text()))
+                    entry.update(feedbackPositions=labels['positions'], curriculumProduced=str(curriculum))
+                    status['curriculum'] = str(curriculum)
+                entry['feedbackCases'] = len(review_meta['cases'])
             entry.update(status='accepted' if entry['accepted'] else 'rejected', reasons=reasons,
                          pilotAfter=pilot, finished=timestamp())
             update_population_exclusions(population_path, seen)

@@ -10,6 +10,13 @@ import zlib
 from pathlib import Path
 
 from train_battler import ROOT, digest
+from training_artifacts import review_inputs
+
+
+def validate_schema(report, names):
+    if report.get('featureNames', names) != names or any(
+            len(row['sample']['x']) != len(names) for row in report['labels']):
+        raise ValueError('decision-label feature schema differs from candidate')
 
 
 def summarize(case, report):
@@ -75,11 +82,10 @@ def main():
     try:
         for review_folder, review in reviews:
             run = Path(review['sourceRun'])
-            source = json.loads((run / 'manifest.json').read_text())
-            if digest(run / 'manifest.json') != review['sourceManifestSHA256']:
+            artifacts = review_inputs(run)
+            source = artifacts['manifest']
+            if digest(artifacts['manifestPath']) != review['sourceManifestSHA256']:
                 raise ValueError('source training manifest changed')
-            if digest(run / 'throw_candidate.json') != source['candidateSHA256']:
-                raise ValueError('candidate changed')
             config = source['configuration']
             archive = output / f'inputs-{len(manifest["sources"]):03d}'
             archive.mkdir()
@@ -87,7 +93,7 @@ def main():
                 if digest(run / 'inputs' / name) != entry['sha256']:
                     raise ValueError(f'input changed: {name}')
                 shutil.copy2(run / 'inputs' / name, archive / name)
-            shutil.copy2(run / 'throw_candidate.json', archive / 'candidate.json')
+            shutil.copy2(artifacts['candidate'], archive / 'candidate.json')
             names = json.loads((archive / 'candidate.json').read_text())['featureNames']
             if feature_names is not None and names != feature_names:
                 raise ValueError('source feature schemas differ')
@@ -118,12 +124,15 @@ def main():
                            ','.join(map(str, [*chain, archive / 'candidate.json'])),
                            '--margin', str(config['margin']), '--seat', str(case['seat']),
                            '--bias', str(case['energyBias']), '--opponent', case['opponent'], '--group', group]
+                if 'own_bench_known' in names:
+                    command.append('--team-context')
                 entry = {'sourceCase': case['directory'], 'command': command, 'status': 'running'}
                 manifest['cases'].append(entry)
                 with (directory / 'labels.log').open('w') as log:
                     subprocess.run(command, cwd=ROOT, env=dict(os.environ, RL_WORKERS='1'),
                                    stdout=log, stderr=subprocess.STDOUT, check=True)
                 report = json.loads((directory / 'labels.json').read_text())
+                validate_schema(report, names)
                 entry.update(summarize(case, report), status='complete', labelsSHA256=digest(directory / 'labels.json'))
                 samples.extend(row['sample'] for row in report['labels'])
                 print(f'{directory.name}: {entry["positions"]} positions, {entry["outcomeRepairs"]} outcome repairs', flush=True)
