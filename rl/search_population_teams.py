@@ -145,6 +145,7 @@ def compare_players(bank, eval_context, current_scores):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--population', type=Path, required=True)
+    parser.add_argument('--opponents', nargs='+', help='fixed population members used to score teams; default all members')
     parser.add_argument('--pilot', required=True, help='population member controlling the teams being searched')
     parser.add_argument('--output', type=Path, required=True, help='new search directory')
     parser.add_argument('--generator', type=Path, default=ROOT / 'rl/generate')
@@ -171,6 +172,9 @@ def main():
     population = load_population(args.population)
     if args.pilot not in {m['name'] for m in population['members']}:
         parser.error('pilot must name a frozen population member')
+    opponents = args.opponents or [m['name'] for m in population['members']]
+    if not opponents or len(set(opponents)) != len(opponents) or not set(opponents) <= {m['name'] for m in population['members']}:
+        parser.error('opponents must name distinct population members')
     context = args.context.resolve() if args.context else Path(population['sourceRun']) / 'inputs'
     for name, expected in population['contextSHA256'].items():
         if digest(context / name) != expected:
@@ -297,7 +301,7 @@ def main():
             archive_team(team)
         eval_context = {'pilot': args.pilot,
                         'pilotChainSHA256': [e['sha256'] for m in population['members'] if m['name'] == args.pilot for e in m['chain']],
-                        'opponentChainsSHA256': {m['name']: [e['sha256'] for e in m['chain']] for m in population['members']},
+                        'opponentChainsSHA256': {m['name']: [e['sha256'] for e in m['chain']] for m in population['members'] if m['name'] in opponents},
                         'anchorsSHA256': fingerprint(anchors), 'biases': args.biases,
                         'generatorSHA256': manifest['generatorSHA256'], 'contextSHA256': population['contextSHA256'],
                         'margin': population['margin']}
@@ -339,7 +343,7 @@ def main():
             batch.write_text(json.dumps([*anchors, *candidates]) + '\n')
             rows = {team_key(t): {'team': t, 'opponents': {}} for t in candidates}
             hashes = {}
-            for opponent in policies:
+            for opponent in opponents:
                 conditions = []
                 for bias in args.biases:
                     name = f'generation-{generation:03d}-{opponent}-bias-{bias}'

@@ -451,6 +451,59 @@ rejected: field deltas against the confirmed champion were about -0.60 and -0.80
 percentage points. The earlier confirmed champion and live weights remain intact.
 
 The supplied search commands perform individual bounded searches. Carrying the
-bank forward is explicit with `--seed-bank`; a fully automatic alternating team and
-player curriculum controller is not yet implemented. Learned shield/switch style
-exploration also remains separate work.
+bank forward is explicit with `--seed-bank`; the controller below now automates
+that carry-forward between team search and player training. Learned shield/switch
+style exploration remains separate work.
+
+
+## Automatic team/player cycles
+
+`team_player_loop.py` now alternates the two stages for a bounded number of
+iterations. It starts from an existing roster bank and an archived pilot. Each
+iteration:
+
+1. Carries the complete bank, selected teams, fixed anchors and revisit cursor
+   into team search. Search opponents remain the initial frozen population even
+   when a newly accepted player becomes the pilot.
+2. Preserves the searched training teams exactly and supplements them with fresh
+   broad rosters sampled from known-valid bootstrap members. The small searched
+   shortlist no longer replaces the entire training population. All broad rosters
+   also enter the bank, retaining earlier scores and making them eligible for
+   future revisits.
+3. Trains against archived policies, then screens the new player on unseen
+   rosters. All searched, inherited and training rosters are excluded. Screening
+   rosters are then excluded from a separate fresh confirmation.
+4. Advances the pilot only if both stages pass the existing gates. Accepted
+   chains join the archived training population; original search opponents remain
+   fixed for matched comparisons. A rejection keeps the previous pilot, the
+   complete roster bank and the candidate artifacts. It does not write off teams.
+
+```sh
+rl/venv/bin/python rl/team_player_loop.py \
+    --output rl/runs/team-player-loop-001 \
+    --population rl/runs/population-001/population.json --pilot champion \
+    --seed-bank rl/runs/team-player-smoke-001/iteration-002/roster_bank.json \
+    --exclude-teams rl/runs/team-player-smoke-001/all_seen_teams.json \
+    --iterations 2 --broad-teams 200 --workers 4
+```
+
+`cycle.json` records the selected pilot, latest bank and population, each stage's
+status, commands, gains and rejection reasons. It reports `deployment: unchanged`.
+Every iteration snapshots the population. All newly queried and evaluated rosters
+are carried forward in both the controller exclusions and the exported population.
+The controller captures its engine, context, scripts and input bank; changes to
+frozen source inputs stop the run. Candidate, engine and captured policy/input
+hashes are checked before and after confirmation.
+
+The first two-iteration integration run, `team-player-smoke-001`, used 16 broad
+rosters plus 14 searched/anchor teams per iteration and small evaluation sets. Both
+players failed screening, so the pilot stayed `champion`. All first-iteration
+variants and anchors survived into the second iteration, ending with 246 variants.
+These are infrastructure checks, not model-quality benchmarks. Tests exercise
+screening rejection, confirmation rejection and successful pilot advancement while
+preserving the original search opponents.
+
+The next full-size experiment uses 200 broad teams plus the carried searched
+teams. Results remain simulator evidence for throw/hold decisions. This controller
+does not yet learn shields or switches, measure emerging behavioral styles, or
+establish prospective live battle improvement.
