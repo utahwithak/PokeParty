@@ -93,7 +93,7 @@ def main():
     bundle = args.generator.parent / 'PokePartyCore_BattleCore.bundle'
     if bundle.is_dir():
         shutil.copytree(bundle, engine / bundle.name)
-    for name in ['main.swift', 'BeliefSwitchLab.swift']:
+    for name in ['main.swift', 'BeliefSwitchLab.swift', 'PublicChampionPilot.swift']:
         shutil.copy2(ROOT / 'rl' / name, engine / name)
     scripts = output / 'source'
     scripts.mkdir()

@@ -19,21 +19,35 @@ from train_battler import ROOT, digest, roster_key
 STYLES = ('balanced', 'pressure', 'patient')
 
 
-def summarize(rows, times, field_count):
+def mirror_controls(rows):
+    controls = {}
+    for row in rows:
+        if row['style'] == 'champion':
+            controls.setdefault((row['seed'], row['pairing'], row['seat']), []).append(row)
+    if any(len(group) != 2 or {r['actor'] for r in group} != {0, 1}
+           or sum(r['baseline'] for r in group) != 1 for group in controls.values()):
+        raise ValueError('identical public champion self-play is not complementary across actor labels')
+    return dict(checkedGames=2 * len(controls), passed=bool(controls))
+
+
+def summarize(rows, times, field_count, styles=STYLES):
     def score(group):
         return dict(pairedGames=len(group), baselineScore=sum(r['baseline'] for r in group) / len(group),
                     searchScore=sum(r['search'] for r in group) / len(group),
                     difference=sum(r['search'] - r['baseline'] for r in group) / len(group))
     fields = [dict(seed=seed, **score([r for r in rows if r['seed'] == seed])) for seed in sorted({r['seed'] for r in rows})]
-    styles = [dict(style=style, **score([r for r in rows if r['style'] == style])) for style in STYLES]
+    actors = [dict(actor=actor, **score([r for r in rows if r.get('actor') == actor]))
+              for actor in sorted({r['actor'] for r in rows if 'actor' in r})]
+    styles = [dict(style=style, **score([r for r in rows if r['style'] == style])) for style in styles]
     latency = dict(decisions=len(times), p50Milliseconds=float(np.quantile(times, .5)),
                    p95Milliseconds=float(np.quantile(times, .95)), maxMilliseconds=max(times)) if times else {}
     overall = score(rows)
     checks = dict(meanGainAtLeastTwoPoints=overall['difference'] >= .02,
                   positiveOnAtLeastThreeQuartersOfFields=sum(f['difference'] > 0 for f in fields) >= (3 * field_count + 3) // 4,
                   positiveAgainstEachStyle=all(s['difference'] > 0 for s in styles),
+                  positiveInBothSimulatorSeats=all(a['difference'] > 0 for a in actors),
                   searchP95Within100Milliseconds=bool(times) and latency['p95Milliseconds'] <= 100)
-    return dict(**overall, fields=fields, styles=styles, latency=latency, checks=checks,
+    return dict(**overall, fields=fields, styles=styles, actors=actors, latency=latency, checks=checks,
                 passed=all(checks.values()),
                 interpretation='Descriptive field/style replication with correlated roster pairings; not statistical proof or incumbent promotion.')
 
@@ -49,7 +63,12 @@ def main():
     parser.add_argument('--worlds', type=int, default=16)
     parser.add_argument('--workers', type=int, default=2)
     parser.add_argument('--seed', type=int, default=1790001)
+    parser.add_argument('--champion', action='store_true', help='project archived champion weights through the public boundary')
+    parser.add_argument('--styles', default=','.join(STYLES))
     args = parser.parse_args()
+    styles = args.styles.split(',')
+    if len(set(styles)) != len(styles) or not styles or set(styles) - {*STYLES, 'champion'} or ('champion' in styles and not args.champion):
+        parser.error('invalid styles or missing public champion adapter')
     if not 2 <= args.fields <= 8 or not 4 <= args.teams <= 24 or not 1 <= args.worlds <= 64 or not 1 <= args.workers <= 4 or args.seed < 0:
         parser.error('invalid bounded evaluation')
     source = args.source.resolve()
@@ -73,9 +92,9 @@ def main():
     shutil.copytree(bundle, engine / bundle.name)
     scripts = output / 'source'
     scripts.mkdir()
-    paths = ['rl/evaluate_belief_search.py', 'rl/BeliefSwitchLab.swift', 'rl/main.swift',
+    paths = ['rl/evaluate_belief_search.py', 'rl/BeliefSwitchLab.swift', 'rl/PublicChampionPilot.swift', 'rl/main.swift',
              'Sources/BattleCore/ThreeVThreeBattle.swift', 'Sources/BattleCore/SwitchObservation.swift',
-             'Sources/BattleCore/Battle.swift']
+             'Sources/BattleCore/ShieldObservation.swift', 'Sources/BattleCore/Battle.swift']
     for path in paths:
         shutil.copy2(ROOT / path, scripts / Path(path).name)
     excluded = json.loads(args.exclude_teams.read_text()) + json.loads((source / 'all_seen_teams.json').read_text())
@@ -86,12 +105,15 @@ def main():
         generatorSHA256=digest(generator), inputSHA256={p.name: digest(p) for p in (output / 'inputs').iterdir()},
         sourceSHA256={p.name: digest(p) for p in scripts.iterdir()}, sourceManifestSHA256=digest(source / 'learning.json'),
         completedFields=0, completedPairedGames=0,
-        criteria=dict(minimumMeanGain=.02, minimumPositiveFieldFraction=.75, eachStylePositive=True, searchP95Milliseconds=100),
+        reference='public-projected champion' if args.champion else 'safe observable baseline',
+        criteria=dict(minimumMeanGain=.02, minimumPositiveFieldFraction=.75, eachStylePositive=True,
+                      eachActorPositive=True, searchP95Milliseconds=100),
         limitations=['Controlled public-belief switch research, not an incumbent comparison.',
             'Exact public animation and cooldown tracking assumed; not measured from live video.',
             'Ranked move/stat priors and broad energy samples are uncalibrated.',
             'Counter-swap boundary phases and unobserved ability/status state remain approximate.',
             'Three simple opponent styles; rollouts assume balanced behavior for every actual opponent.',
+            'With the public champion adapter, rollouts assume projected champion behavior; energy prior is fixed at 40 and shield logits average public move hypotheses.',
             'Search timing excludes process startup and I/O; concurrent CLI measurements are not device latency.',
             'Shared roster pairings are correlated. Passing descriptive criteria is not statistical proof.'])
 
@@ -119,22 +141,24 @@ def main():
             raise ValueError('frozen evaluation context changed')
 
     def evaluate(case):
-        seed, index, a, b, seat, style = case
-        directory = output / f'field-{seed}' / f'{index:03d}-{seat}-{style}'
+        seed, index, a, b, seat, style, actor = case
+        directory = output / f'field-{seed}' / f'{index:03d}-{seat}-{style}-actor{actor}'
         directory.mkdir(parents=True)
         teams = directory / 'teams.json'
         teams.write_text(json.dumps([a, b]) + '\n')
-        row = dict(seed=seed, pairing=index, seat=seat, style=style)
+        row = dict(seed=seed, pairing=index, seat=seat, style=style, actor=actor)
         measurements = []
         for name in ['baseline', 'search']:
             path = directory / f'{name}.json'
-            argv = [*common, '--belief-lab', '--teams', teams, '--seat', seat, '--belief-opponent', style,
+            argv = [*common, '--belief-lab', '--teams', teams, '--seat', seat, '--belief-opponent', style, '--belief-actor', actor,
                     '--worlds', args.worlds, '--belief-seed', 7001, '--out', path]
             if name == 'search':
                 argv.append('--belief-search-player')
+            if args.champion:
+                argv.append('--belief-champion')
             execute(argv, path.with_suffix('.log'))
             episode = json.loads(path.read_text())
-            if episode['featureNames'][-1] != 'after_charged_move':
+            if episode['featureNames'][-1] != 'after_charged_move' or episode['actorSide'] != actor:
                 raise ValueError('generator lacks resumed-timing observation schema')
             row[name] = episode['score']
             if name == 'search':
@@ -157,8 +181,8 @@ def main():
             excluded.extend(teams)
             manifest['stage'] = f'evaluating-{seed}'
             save()
-            cases = [(seed, i, a, b, seat, style) for i, (a, b) in enumerate(itertools.combinations(teams, 2))
-                     for seat in [0, 1] for style in STYLES]
+            cases = [(seed, i, a, b, seat, style, actor) for i, (a, b) in enumerate(itertools.combinations(teams, 2))
+                     for seat in [0, 1] for style in styles for actor in [0, 1]]
             with ThreadPoolExecutor(max_workers=args.workers) as workers:
                 for start in range(0, len(cases), args.workers * 8):
                     for row, measurements in workers.map(evaluate, cases[start:start + args.workers * 8]):
@@ -173,8 +197,9 @@ def main():
             save()
             print(f'Completed fresh field {seed}', flush=True)
         frozen()
-        manifest.update(status='complete', stage='complete', results=summarize(outcomes, times, args.fields),
-                        promotion='not evaluated against incumbent')
+        manifest['baselineMirrorSymmetry'] = mirror_controls(outcomes)
+        manifest.update(status='complete', stage='complete', results=summarize(outcomes, times, args.fields, styles),
+                        promotion='public projection evaluated; original privileged incumbent unchanged' if args.champion else 'not evaluated against incumbent')
     except BaseException as error:
         manifest.update(status='interrupted' if isinstance(error, KeyboardInterrupt) else 'failed', error=str(error))
         raise

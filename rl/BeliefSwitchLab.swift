@@ -3,18 +3,7 @@ import Foundation
 
 /// Research-only boundary. No opponent BattlePokemon or opposing roster crosses it.
 struct SwitchLabObservation: Codable, Equatable {
-    struct Own: Codable, Equatable {
-        let species: String
-        let fast: String
-        let charged: [String]
-        let attack: Double
-        let defense: Double
-        let maxHP: Int
-        let hp: Double
-        let energy: Int
-        let buffs: [Int]
-        let alive: Bool
-    }
+    typealias Own = KnownCombatantState
     struct Seen: Codable, Equatable {
         let species: String
         let hpBar: Double
@@ -94,6 +83,7 @@ final class BeliefSwitchLab {
     let worlds: Int
     let seed: UInt64
     let student: PolicyMLP?
+    let champion: PublicChampionPilot?
     let threshold = 0.05
     var searchDecisionMilliseconds: [Double] = []
 
@@ -101,6 +91,15 @@ final class BeliefSwitchLab {
         self.catalog = catalog
         self.worlds = worlds
         self.seed = seed
+        if CommandLine.arguments.contains("--belief-champion") {
+            guard weights == nil else {
+                throw NSError(domain: "BeliefSwitchLab", code: 2,
+                    userInfo: [NSLocalizedDescriptionKey: "safe-baseline students cannot override a different reference policy"])
+            }
+            self.champion = try PublicChampionPilot(directory: outDir)
+        } else {
+            self.champion = nil
+        }
         if let weights {
             let header = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: weights))) as? [String: Any]
             guard header?["modelKind"] as? String == "belief-action-advantages-v1",
@@ -144,13 +143,17 @@ final class BeliefSwitchLab {
             stats: .init(atk: member.attack, def: member.defense, hp: member.maxHP), movesById: movesById, shields: 0) else {
             fatalError("invalid known own member")
         }
-        p.startHp = max(1, Int(member.hp * Double(p.stats.hp)))
+        p.startHp = max(1, Int((member.hp * Double(p.stats.hp)).rounded()))
         p.startEnergy = member.energy
         p.startStatBuffs = member.buffs
         return p
     }
 
     func baseline(_ observation: SwitchLabObservation) -> Int {
+        champion?.switchAction(observation, lab: self) ?? safeBaseline(observation)
+    }
+
+    func safeBaseline(_ observation: SwitchLabObservation) -> Int {
         let opponent = prior(observation.opponent)
         func strength(_ index: Int) -> Double {
             let member = ownPokemon(observation.own[index])
@@ -230,7 +233,7 @@ final class BeliefSwitchLab {
             var opponent = [prior(observation.opponent)]
             opponent[0].startEnergy = Int(rng.next(below: 5)) * 20
             var used = Set([observation.opponent.species.replacingOccurrences(of: "_shadow", with: "")])
-            let known = observation.history.filter { $0.species != observation.opponent.species && $0.hpBar > 0 && !$0.knownFainted }
+            let known = observation.history.filter { $0.species != observation.opponent.species && !$0.knownFainted }
             used.formUnion(observation.history.filter(\.knownFainted).map { $0.species.replacingOccurrences(of: "_shadow", with: "") })
             for member in known.prefix(max(0, observation.opponentOthers)) {
                 if used.insert(member.species.replacingOccurrences(of: "_shadow", with: "")).inserted { opponent.append(prior(member)) }
@@ -271,7 +274,8 @@ final class BeliefSwitchLab {
                 // Let the orchestrator execute the root swap: its outgoing fast attack and
                 // charged-end timing must follow the same rules as the actual episode.
                 let opening: SwitchDecision? = observation.mandatory ? nil : choice == 0 ? .stay : .switchTo(targetIndex)
-                installPolicies(&battle, learner: true, opening: opening, history: observation)
+                installPolicies(&battle, learner: true, opening: opening, history: observation,
+                    opponentStyle: champion == nil ? "balanced" : "champion")
                 let outcome = battle.run()
                 result[choice] += outcome.winner == .teamA ? 1 : outcome.winner == .tie ? 0.5 : 0
             }
@@ -291,20 +295,30 @@ final class BeliefSwitchLab {
 
     func installPolicies(_ battle: inout ThreeVThreeBattle, learner: Bool, opening: SwitchDecision? = nil,
                          history: SwitchLabObservation? = nil, collect: ((Label) -> Void)? = nil,
-                         search: Bool = false, opponentStyle: String = "balanced") {
+                         search: Bool = false, opponentStyle: String = "balanced", learnerSide: Int = 0) {
         let ledgers = [SwitchLabLedger(), SwitchLabLedger()]
         if let history {
-            ledgers[0].seen = Dictionary(uniqueKeysWithValues: history.history.map { ($0.species, $0) })
-            ledgers[0].others = history.opponentOthers
-            ledgers[0].lastActive = history.opponent.species
+            ledgers[learnerSide].seen = Dictionary(uniqueKeysWithValues: history.history.map { ($0.species, $0) })
+            ledgers[learnerSide].others = history.opponentOthers
+            ledgers[learnerSide].lastActive = history.opponent.species
         }
         var opening = opening
         let spam: (Int) -> BlindPlayer = { side in
             { b, i, view in
                 ledgers[side].observe(view)
+                if let champion = self.champion, side == learnerSide || opponentStyle == "champion" {
+                    guard let observation = ledgers[side].seen[view.opponent.speciesId] else {
+                        preconditionFailure("public active opponent must be observed")
+                    }
+                    let choice = champion.throwAction(KnownCombatantState(b.pokemon[i]), opponent: observation,
+                        ownShields: b.pokemon[i].shields, opponentShields: view.opponent.shields,
+                        ownBench: view.ownBench?.map { KnownCombatantState($0) } ?? [],
+                        opponentOthers: view.opponentOthersAlive, lab: self)
+                    return chargedAction(b, i, choice)
+                }
                 let me = b.pokemon[i]
                 let ready = me.chargedMoves.indices.filter { me.chargedMoves[$0].energy <= me.energy }
-                if side == 1 && opponentStyle == "patient" {
+                if side != learnerSide && opponentStyle == "patient" {
                     let strongest = me.chargedMoves.indices.max { me.chargedMoves[$0].power < me.chargedMoves[$1].power }
                     return chargedAction(b, i, strongest.flatMap { ready.contains($0) ? $0 : nil })
                 }
@@ -315,15 +329,28 @@ final class BeliefSwitchLab {
         battle.blindMoveGuess = { truth, seen in self.prior(.init(species: truth.speciesId, hpBar: 1, charged: seen, knownFainted: false)).chargedMoves }
         // Own HP, own energy and visible shield count only; no incoming move identity/damage.
         battle.shieldDecisionHook = { side, x, _ in
-            if side == 1 && opponentStyle == "pressure" { return true }
-            if side == 1 && opponentStyle == "patient" { return x[0] < 0.45 }
+            if side != learnerSide && opponentStyle == "pressure" { return true }
+            if side != learnerSide && opponentStyle == "patient" { return x[0] < 0.45 }
             return x[0] < 0.6 || x[3] > 0.5
+        }
+        if let champion {
+            battle.publicShieldDecisionHook = { prompt in
+                guard prompt.side == learnerSide || opponentStyle == "champion" else {
+                    if opponentStyle == "pressure" { return true }
+                    if opponentStyle == "patient" { return prompt.own.hp < 0.45 }
+                    return prompt.own.hp < 0.6 || prompt.own.energy > 50
+                }
+                return champion.shield(prompt, seen: ledgers[prompt.side].seen[prompt.opponentSpecies]?.charged ?? [], lab: self)
+            }
         }
         battle.switchDecisionHook = { context in
             let observation = ledgers[context.side].snapshot(context)
             let base = self.baseline(observation)
-            if context.side == 0, let decision = opening { opening = nil; return decision }
-            guard context.side == 0 else { return SwitchObservation.decision(for: base, context) }
+            if context.side == learnerSide, let decision = opening { opening = nil; return decision }
+            guard context.side == learnerSide else {
+                let opponentBase = opponentStyle == "champion" ? base : self.safeBaseline(observation)
+                return SwitchObservation.decision(for: opponentBase, context)
+            }
             var chosen = learner ? self.action(observation) : base
             if observation.legal.count > 1 && (collect != nil || search) {
                 let values = self.values(observation)
@@ -347,9 +374,22 @@ final class BeliefSwitchLab {
         encoder.outputFormatting = [.sortedKeys]
         if let query = stringFlag("--belief-query") {
             let observation = try JSONDecoder().decode(SwitchLabObservation.self, from: Data(contentsOf: URL(fileURLWithPath: query)))
-            struct Query: Encodable { let featureNames: [String]; let x: [Double]; let legal: [Int]; let c: Int; let v: [Double] }
+            struct Query: Encodable {
+                let featureNames: [String]; let x: [Double]; let legal: [Int]; let c: Int; let v: [Double]
+                let championThrow: Int?; let championShieldLogit: Double?
+            }
+            let active = observation.own[observation.active]
+            let thrown = active.alive ? lab.champion?.throwAction(active, opponent: observation.opponent,
+                ownShields: observation.ownShields, opponentShields: observation.opponentShields,
+                ownBench: observation.backups.map { observation.own[$0] }, opponentOthers: observation.opponentOthers, lab: lab) : nil
+            let shielded = active.alive ? lab.champion?.shieldLogit(active, opponent: observation.opponent,
+                ownShields: observation.ownShields, opponentShields: observation.opponentShields,
+                ownOthers: observation.backups.count, opponentOthers: observation.opponentOthers,
+                ownOthersHP: observation.backups.map { observation.own[$0].hp }.reduce(0, +),
+                clock: observation.clock, opportunity: 0, lab: lab) : nil
             let result = Query(featureNames: names, x: lab.features(observation), legal: observation.legal,
-                               c: lab.baseline(observation), v: lab.values(observation))
+                               c: lab.baseline(observation), v: lab.values(observation),
+                               championThrow: thrown, championShieldLogit: shielded)
             try encoder.encode(result).write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
             return
         }
@@ -361,19 +401,24 @@ final class BeliefSwitchLab {
         var labels: [Label] = []
         let collect = CommandLine.arguments.contains("--collect")
         let opponentStyle = stringFlag("--belief-opponent") ?? "balanced"
-        guard ["balanced", "pressure", "patient"].contains(opponentStyle) else { fatalError("unknown observable opponent") }
+        let learnerSide = flagValue("--belief-actor", default: 0)
+        guard (0...1).contains(learnerSide) else { fatalError("invalid learner engine seat") }
+        guard ["balanced", "pressure", "patient", "champion"].contains(opponentStyle),
+              opponentStyle != "champion" || lab.champion != nil else { fatalError("unknown or unavailable observable opponent") }
         lab.installPolicies(&battle, learner: lab.student != nil,
             collect: collect ? { labels.append($0) } : nil, search: CommandLine.arguments.contains("--belief-search-player"),
-            opponentStyle: opponentStyle)
+            opponentStyle: opponentStyle, learnerSide: learnerSide)
         let result = battle.run()
         struct Episode: Encodable {
             let featureNames: [String]; let score: Double; let labels: [Label]
             let searchDecisionMilliseconds: [Double]
+            let actorSide: Int
             let information = "public observation + ranked priors; restricted simulator research task"
         }
-        let score: Double = result.winner == .teamA ? 1 : result.winner == .tie ? 0.5 : 0
+        let ownWinner: TeamBattleResult.Winner = learnerSide == 0 ? .teamA : .teamB
+        let score: Double = result.winner == ownWinner ? 1 : result.winner == .tie ? 0.5 : 0
         try encoder.encode(Episode(featureNames: names, score: score, labels: labels,
-                                   searchDecisionMilliseconds: lab.searchDecisionMilliseconds))
+                                   searchDecisionMilliseconds: lab.searchDecisionMilliseconds, actorSide: learnerSide))
             .write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
     }
 }

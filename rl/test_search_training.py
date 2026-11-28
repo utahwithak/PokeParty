@@ -10,10 +10,33 @@ import numpy as np
 from search_training_loop import episode_rows, evaluation_summary, parity_dataset
 from train_battler import ROOT
 from train_search_switch import select
-from evaluate_belief_search import STYLES, summarize
+from evaluate_belief_search import STYLES, summarize, mirror_controls
 
 
 class SearchLearningTests(unittest.TestCase):
+    def test_mirror_control_uses_actor_labels_in_identical_games(self):
+        # Simulator seat effects can make team swapping non-antisymmetric.
+        # Identical self-play with the score read from opposite actors must complement.
+        rows = [dict(seed=1, pairing=0, seat=seat, style='champion', actor=actor, baseline=actor)
+                for seat in [0, 1] for actor in [0, 1]]
+        self.assertEqual(mirror_controls(rows), dict(checkedGames=4, passed=True))
+        rows[1]['baseline'] = 0
+        with self.assertRaisesRegex(ValueError, 'actor labels'):
+            mirror_controls(rows)
+
+    def test_mirror_control_rejects_a_missing_actor(self):
+        rows = [dict(seed=1, pairing=0, seat=0, style='champion', actor=0, baseline=.5)]
+        with self.assertRaisesRegex(ValueError, 'actor labels'):
+            mirror_controls(rows)
+
+    def test_search_checkpoint_cannot_hide_a_simulator_seat_regression(self):
+        rows = [dict(seed=seed, style=style, actor=actor, baseline=.5, search=1 if actor==0 else .4)
+                for seed in range(4) for style in STYLES for actor in [0, 1]]
+        report = summarize(rows, [1], 4)
+        self.assertGreater(report['difference'], 0)
+        self.assertFalse(report['checks']['positiveInBothSimulatorSeats'])
+        self.assertFalse(report['passed'])
+
     def test_search_checkpoint_requires_replication_styles_and_latency(self):
         rows = [dict(seed=seed, style=style, baseline=0, search=1)
                 for seed in range(4) for style in STYLES]

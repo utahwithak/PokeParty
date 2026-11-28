@@ -15,6 +15,50 @@
 
 import Foundation
 
+/// A player's own combatant, without opponent-dependent move caches or simulator internals.
+public nonisolated struct KnownCombatantState: Codable, Equatable, Sendable {
+    public let species: String
+    public let fast: String
+    public let charged: [String]
+    public let attack: Double
+    public let defense: Double
+    public let maxHP: Int
+    public let hp: Double
+    public let energy: Int
+    public let buffs: [Int]
+    public let alive: Bool
+
+    public init(species: String, fast: String, charged: [String], attack: Double, defense: Double,
+                maxHP: Int, hp: Double, energy: Int, buffs: [Int], alive: Bool) {
+        self.species = species; self.fast = fast; self.charged = charged
+        self.attack = attack; self.defense = defense; self.maxHP = maxHP
+        self.hp = hp; self.energy = energy; self.buffs = buffs; self.alive = alive
+    }
+
+    public init(_ pokemon: BattlePokemon) {
+        self.init(species: pokemon.speciesId, fast: pokemon.fastMove.moveId,
+            charged: pokemon.chargedMoves.map(\.moveId), attack: pokemon.stats.atk, defense: pokemon.stats.def,
+            maxHP: pokemon.stats.hp, hp: Double(pokemon.hp) / Double(max(pokemon.stats.hp, 1)),
+            energy: pokemon.energy, buffs: pokemon.statBuffs, alive: pokemon.hp > 0)
+    }
+}
+
+/// Information available at the shield prompt, before the incoming move is revealed.
+/// There is no incoming move, opponent energy, opponent IVs, or opposing back line here.
+public nonisolated struct PublicShieldPrompt: Sendable {
+    public let side: Int
+    public let own: KnownCombatantState
+    public let ownShields: Int
+    public let opponentSpecies: String
+    public let opponentHPBar: Double
+    public let opponentShields: Int
+    public let ownOthers: Int
+    public let opponentOthers: Int
+    public let ownOthersHP: Double
+    public let clock: Int
+    public let opportunity: Int
+}
+
 public nonisolated enum ShieldObservation: Sendable {
 
     /// Stable feature order; the Python trainer reads these names from the

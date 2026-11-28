@@ -145,6 +145,8 @@ public nonisolated struct ThreeVThreeBattle {
     /// context) and may force it (nil: the usual brain decides). For labelling shield decisions by playing the
     /// rest of the 3v3 out both ways (rl/ `--shield3-gen`).
     public var shieldDecisionHook: ((Int, [Double], [Double]) -> Bool?)?
+    /// Public-information alternative: does not expose the identity or damage of the incoming move.
+    public var publicShieldDecisionHook: ((PublicShieldPrompt) -> Bool)?
     /// Sides (0 = team A, 1 = team B) that shield every charged move while they
     /// have a shield — a novice's play. Takes precedence over every other shield
     /// brain for that side; the other side is unaffected. Used by skill-tier
@@ -635,6 +637,18 @@ public nonisolated struct ThreeVThreeBattle {
                 battle.shieldPolicy = { [unowned battle] d, o, move in
                     let x = ShieldObservation.capture(battle: battle, defenderIndex: d, opportunity: o, move: move)
                     return hook(d, x, shieldContext[d]) ?? prior?(d, o, move)
+                }
+            }
+            if let hook = publicShieldDecisionHook {
+                battle.shieldPolicy = { [unowned battle] side, opportunity, _ in
+                    let own = battle.pokemon[side], opponent = battle.pokemon[1 - side]
+                    let back = side == 0 ? backA : backB
+                    return hook(PublicShieldPrompt(side: side, own: KnownCombatantState(own), ownShields: own.shields,
+                        opponentSpecies: opponent.speciesId,
+                        opponentHPBar: (10 * Double(opponent.hp) / Double(max(opponent.stats.hp, 1))).rounded() / 10,
+                        opponentShields: opponent.shields, ownOthers: back.count,
+                        opponentOthers: side == 0 ? backB.count : backA.count, ownOthersHP: back.hp,
+                        clock: battle.time, opportunity: opportunity))
                 }
             }
             if !alwaysShieldSides.isEmpty {

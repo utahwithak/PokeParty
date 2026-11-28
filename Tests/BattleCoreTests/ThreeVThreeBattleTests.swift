@@ -31,6 +31,43 @@ private func team(_ prefix: String, atk: Double, def: Double, hp: Int) -> [Battl
 
 @Suite struct ThreeVThreeBattleTests {
 
+    @Test func knownOwnStateExcludesOpponentDependentMoveCaches() {
+        var pokemon = makePoke("own", type: "normal", atk: 100, def: 100, hp: 150)
+        let before = KnownCombatantState(pokemon)
+        pokemon.fastMove.damage = 999
+        pokemon.chargedMoves[0].damage = 999
+        #expect(KnownCombatantState(pokemon) == before)
+    }
+
+    @Test func publicShieldPromptDoesNotRevealIncomingMoveOrOpponentEnergy() {
+        func firstPrompt(power: Int, energy: Int) -> PublicShieldPrompt? {
+            let own = makePoke("own", type: "normal", atk: 100, def: 100, hp: 200)
+            var enemy = makePoke("enemy", type: "normal", atk: 120, def: 100, hp: 200)
+            enemy.chargedMoves = [makeMove("hidden", type: "normal", power: power, energy: 35, gain: 0)]
+            var battle = ThreeVThreeBattle(teamA: [own], teamB: [enemy], optimalShields: false)
+            battle.startingEnergyB = [0: energy]
+            battle.blindPlayers = [{ _, _, _ in nil }, { b, i, _ in
+                guard b.pokemon[i].energy >= 35 else { return nil }
+                return TimelineAction(type: .charged, actor: i, turn: b.turns, value: 0, priority: b.pokemon[i].priority)
+            }]
+            var first: PublicShieldPrompt?
+            battle.publicShieldDecisionHook = { prompt in
+                if prompt.side == 0 && first == nil { first = prompt }
+                return false
+            }
+            _ = battle.run()
+            return first
+        }
+        let a = firstPrompt(power: 20, energy: 35), b = firstPrompt(power: 200, energy: 100)
+        #expect(a != nil && b != nil)
+        #expect(a?.own == b?.own)
+        #expect(a?.opponentSpecies == b?.opponentSpecies)
+        #expect(a?.opponentHPBar == b?.opponentHPBar)
+        #expect(a?.opponentShields == b?.opponentShields)
+        #expect(a?.clock == b?.clock)
+        #expect(a?.opportunity == b?.opportunity)
+    }
+
     @Test func resumedBattleUsesRemainingSharedClock() {
         let a = team("A", atk: 100, def: 200, hp: 1000)
         let b = team("B", atk: 100, def: 200, hp: 1000)

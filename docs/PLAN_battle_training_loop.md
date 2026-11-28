@@ -1205,3 +1205,78 @@ fair comparison against the incumbent with an explicit observation contract,
 followed by selective learned corrections only after validating that reference.
 Preserve this run's `all_seen_teams.json` for subsequent untouched evaluation.
 The 1,730-variant bank, archived champion and deployed weights are preserved.
+
+## Autonomous improvement campaign (2026-11-28, active)
+
+The user authorized continued investigation while promising directions remain.
+This does not establish global optimality when a particular search plateaus.
+Retain reproducible improvements, preserve all roster variants, and carry every
+consumed evaluation roster into subsequent exclusions. Do not deploy a candidate
+on local training metrics or describe a projected policy as the original champion.
+
+`PublicChampionPilot.swift` adapts the archived three-stage throw chain (margin
+40), shield net and switch net to a public observation boundary. It reconstructs
+own combatants from `KnownCombatantState`, stripping opponent-dependent damage
+caches, and recomputes move features against frozen ranked priors. The first
+version uses a fixed opponent-energy prior of 40; this is explicitly approximate.
+Switch suggestions come from the safe public heuristic. At shield prompts the
+incoming move is unavailable: the adapter averages net logits over public move
+hypotheses. `ThreeVThreeBattle.publicShieldDecisionHook` supplies own known state,
+visible opponent identity/coarse HP/shields, public counts and clock, without
+incoming move identity, true opponent energy or opposing IVs. Two new Swift tests
+verify cache stripping and prompt invariance to hidden energy/incoming power.
+
+This adapter is a new policy under a different information contract, not an
+unchanged replay of the privileged archived champion. Both comparison policies
+use the adapter's identical throw/shield policies; only the candidate's switch
+selection changes. Search continuations assume the projected champion even when
+the real opponent uses another style. Existing safe-baseline students cannot be
+combined with this different reference policy without retraining.
+
+An integration control caught an important evaluation limitation. In
+`public-champion-search-smoke-001`, one matchup lost from engine seat A under
+both team assignments. Therefore team swapping alone is not an adequate
+self-play symmetry assertion. Replaying identical games with the score read for
+actor A versus actor B produced complementary scores, confirming an engine-seat
+effect rather than a scoring complement failure. The evaluator now crosses both
+team assignments with both **actual policy seats**, records per-seat results,
+requires positive mean gains in both seats, and checks identical champion
+self-play controls individually. Earlier research results with the learner
+always in engine seat A retain that limitation; their matched comparisons are
+not evidence of performance in both seats.
+
+The corrected integration run (`public-champion-search-smoke-002`) completed 192
+paired comparisons on two four-team fields and four sampled worlds. Mean score
+gain was +4.17 percentage points, including +4.17 points in champion head-to-head
+play and in each actual seat. One field regressed and pressure-style gain was
+zero, so the quality criteria failed. This small run validates the wiring only.
+The public champion switch/throw/shield projection and search also pass a native
+query check with contradictory hidden extras, including incoming move identity.
+
+```sh
+rl/venv/bin/python rl/evaluate_belief_search.py \
+    rl/runs/belief-loop-001 \
+    --output rl/runs/public-champion-search-001 \
+    --exclude-teams rl/runs/public-champion-search-smoke-002/all_seen_teams.json \
+    --fields 4 --teams 10 --worlds 8 --workers 2 --seed 1830001 \
+    --champion --styles balanced,pressure,patient,champion
+```
+
+This schedules 2,880 paired comparisons including the projected champion as an
+opponent, both assignments and both actual seats. The extra seat-positivity gate
+was specified before this larger run. Engine, model inputs and relevant sources
+are frozen per experiment. Current validation: 92 Python tests, 25 orchestrator
+Swift tests, release CLI compilation, Xcode app build and concurrency checks pass.
+
+| Direction | Evidence/status | Next discriminating check |
+| --- | --- | --- |
+| Public rollout search versus safe baseline | Positive on four fields; originally actor A only | Both-seat stronger-reference evaluation |
+| Public-projected champion plus switch search | Integration complete; larger run active | Field/style/seat replication and head-to-head score |
+| Search estimate calibration | Pending | Replay a first changed switch with baseline continuation on the actual frozen matchup |
+| Public energy/move tracking and conditional priors | Pending | Infer from revealed events, never simulator energy; test against fixed-prior reference |
+| Search budget, selectivity and continuation policies | Pending | Fresh-field comparisons with preserved latency and rejected-variant records |
+| Transfer to a compact learner | Previous students regressed | Revisit only with a verified observable reference and independent game outcomes |
+| Joint roster/pilot specialization | 1,730 variants preserved | Rerank retained rosters under verified pilots without discarding weakly played teams |
+
+No direction in this table is considered exhausted merely because another one
+failed, and no unverified candidate replaces the archived or deployed champion.
