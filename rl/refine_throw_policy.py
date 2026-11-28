@@ -15,6 +15,33 @@ from team_player_loop import verify_training_artifacts
 from train_battler import ROOT, digest, integers, roster_key, summarize
 
 
+def refinement_reference(source, folder, eval_seeds):
+    """Verify a prior refinement before using its candidate as the paired control."""
+    folder = folder.resolve()
+    path = folder / 'refinement.json'
+    reference = json.loads(path.read_text())
+    expected = {'sourceManifestSHA256': digest(source / 'manifest.json'),
+                'datasetSHA256': digest(source / 'throw_dataset.jsonl'),
+                'originalCandidateSHA256': digest(source / 'throw_candidate.json'),
+                'generatorSHA256': digest(source / 'engine/generate')}
+    if reference['status'] != 'complete' or any(reference[k] != v for k, v in expected.items()):
+        raise ValueError('reference refinement is incomplete or uses a different training source')
+    candidate, exclusions = folder / 'refined.json', folder / 'all_seen_teams.json'
+    if (digest(candidate) != reference['refinedCandidateSHA256']
+            or digest(exclusions) != reference['allSeenTeamsSHA256']):
+        raise ValueError('reference candidate or exclusions changed')
+    if json.loads(candidate.read_text())['featureNames'] != json.loads((source / 'throw_meta.json').read_text())['featureNames']:
+        raise ValueError('reference feature schema differs from source')
+    consumed_seeds = {r['seed'] for r in reference['conditions']}
+    consumed_seeds.update(r['seed'] for r in reference.get('confirmation', {}).get('conditions', []))
+    if consumed_seeds & set(eval_seeds):
+        raise ValueError('use fresh seeds after reference refinement')
+    return candidate, json.loads(exclusions.read_text()), {
+        'path': str(folder), 'manifestSHA256': digest(path),
+        'candidateSHA256': digest(candidate), 'allSeenTeamsSHA256': digest(exclusions),
+        'experiment': reference['experiment']}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source_run', type=Path)
@@ -27,6 +54,8 @@ def main():
     parser.add_argument('--objective', choices=['centered', 'base-advantage'], default='base-advantage')
     parser.add_argument('--mask-team-context', action='store_true', help='same-width own-bench input ablation')
     parser.add_argument('--validation-split', choices=['pair', 'roster'], default='pair')
+    parser.add_argument('--reference-refinement', type=Path,
+                        help='compare against a verified prior refinement of the same source')
     args = parser.parse_args()
     if min(args.eval_teams, args.confirm_teams) < 4 or args.workers < 1 or min(args.eval_seeds) < 0:
         parser.error('invalid evaluation parameters')
@@ -37,6 +66,7 @@ def main():
     config = captured['configuration']
     if config['train_seed'] in args.eval_seeds or set(config['eval_seeds']) & set(args.eval_seeds):
         parser.error('use fresh evaluation seeds')
+    reference = refinement_reference(source, args.reference_refinement, args.eval_seeds) if args.reference_refinement else None
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     for name in ('inputs', 'engine'):
@@ -48,12 +78,18 @@ def main():
     names = json.loads((output / 'throw_meta.json').read_text())['featureNames']
     if names != json.loads((output / 'throw_candidate.json').read_text())['featureNames']:
         parser.error('source feature schema changed')
+    if reference:
+        shutil.copy2(reference[0], output / 'throw_candidate.json')
+        if digest(output / 'throw_candidate.json') != reference[2]['candidateSHA256']:
+            raise ValueError('reference candidate changed during capture')
     trainer = output / 'trainer'
     trainer.mkdir()
     for name in ('train_throw.py', 'throw_training_metrics.py'):
         shutil.copy2(ROOT / 'rl' / name, trainer / name)
     shutil.copy2(Path(__file__), output / 'refine-source.py')
     excluded = json.loads((source / 'excluded_teams.json').read_text())
+    if reference:
+        excluded.extend(reference[1])
     extra_hashes = {}
     for path in args.exclude_teams:
         excluded.extend(json.loads(path.read_text()))
@@ -82,6 +118,8 @@ def main():
                 'limitations': ['Same archived labels and architecture; selected objective and optional context masking are recorded.',
                                 'Local override metrics are rollout-label diagnostics, not live or independent outcome evidence.',
                                 'The fresh screening comparison is one training seed; acceptance still requires separate confirmation.']}
+    if reference:
+        manifest['referenceRefinement'] = reference[2]
 
     def save():
         all_seen = output / 'all_seen_teams.json'

@@ -701,3 +701,36 @@ The next controlled comparison is masked versus full-context learning under this
 same roster-disjoint split, excluding `roster-validation-001/all_seen_teams.json`
 from future battle screening. No roster has been discarded and no default
 training objective, champion, or live weight changed.
+
+## Bench-context ablation with roster-disjoint validation
+
+`refine_throw_policy.py --reference-refinement` can use a completed refinement's
+`refined.json` as the paired control while retaining the original verified
+training dataset and base chain. It checks the reference's source manifest,
+dataset, source candidate, generator and feature schema, then verifies the
+reference model and consumed-roster hashes. Its consumed rosters are automatically
+excluded, and its screening/confirmation seeds cannot be reused. The output
+captures the reference model as `throw_candidate.json` and records its provenance
+under `referenceRefinement`; `originalCandidateSHA256` identifies that captured
+control. No acceptance status is inherited from the reference.
+
+```sh
+rl/venv/bin/python rl/refine_throw_policy.py rl/runs/team-context-001 \
+    --output rl/runs/roster-context-ablation-001 \
+    --objective centered --validation-split roster --mask-team-context \
+    --reference-refinement rl/runs/roster-validation-001 \
+    --exclude-teams rl/runs/roster-validation-001/all_seen_teams.json \
+    --eval-seeds 1160001,1160002 --eval-teams 40 --confirm-teams 60 --workers 4
+```
+
+This compares masked and full-context learners using the same architecture,
+initialization seed, archived labels, roster partition, objective and override
+margin. Their checkpoint epochs may differ because each is selected on its own
+validation regret. `meanRefinedMinusOriginal` means **masked minus full context**.
+Both candidates are also measured against the confirmed champion on the same
+fresh battle teams. Normal gates and independent confirmation still apply;
+neither live weights nor the roster bank are changed.
+
+Reference tests cover capture provenance, carried exclusions, reused seeds,
+modified model/exclusion files, incomplete or mismatched source context, and
+feature-schema mismatches. The full Python suite passes 70 tests.
