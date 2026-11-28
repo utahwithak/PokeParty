@@ -686,3 +686,18 @@ are excluded. `refinement.json` records progress and final gates. The persistent
 Tests verify canonical roster separation, exclusion of cross-partition battles,
 legacy pair-split compatibility, refusal of unknown group provenance, and a
 subprocess training run that records all three decision counts.
+
+`roster-validation-001` completed all six paired conditions. Its candidate improved
+field score by 0.497 percentage points over the archived full-context candidate,
+but remained 0.897 points below the confirmed champion (the archived candidate
+was 1.394 points below on these same teams). Four paired conditions improved and
+two regressed. Every head-to-head condition stayed below the required 51%.
+All normal gate categories failed, so no confirmation or promotion followed.
+Local held-out regret fell from the base's 64.58 to 58.67 rating, with 88 overrides
+(8 helpful, 0 harmful, 80 neutral), illustrating why local rollout diagnostics
+still need independent battle validation. This remains one training seed.
+
+The next controlled comparison is masked versus full-context learning under this
+same roster-disjoint split, excluding `roster-validation-001/all_seen_teams.json`
+from future battle screening. No roster has been discarded and no default
+training objective, champion, or live weight changed.
