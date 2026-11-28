@@ -18,13 +18,15 @@ import zlib
 from pathlib import Path
 
 import numpy as np
-from throw_training_metrics import conservative_actions
+from throw_training_metrics import base_advantage_loss, conservative_actions, override_metrics
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("dataset", type=Path, nargs="?", default=Path("data/throw_dataset.jsonl"))
 parser.add_argument("output", type=Path, nargs="?")
 parser.add_argument("--selection-margin", type=float,
                     help="select checkpoints using conservative overrides at this rating margin")
+parser.add_argument("--objective", choices=["centered", "base-advantage"], default="centered",
+                    help="experimental base-relative objective; centered preserves the existing trainer")
 args = parser.parse_args()
 if args.selection_margin is not None and (args.selection_margin < 0 or not np.isfinite(args.selection_margin)):
     parser.error("selection margin must be finite and nonnegative")
@@ -65,7 +67,7 @@ mean = (V * M).sum(1, keepdims=True) / M.sum(1, keepdims=True)
 T = (V - mean) * M / 100.0          # centred, in units of 100 rating
 
 val = np.asarray([zlib.crc32(k.encode()) % 10 == 0 for k in keys], dtype=bool)
-Xtr, Mtr, Ttr = X[~val], M[~val], T[~val]
+Xtr, Mtr, Ttr, Ctr = X[~val], M[~val], T[~val], C[~val]
 Xva, Mva, Vva, Cva = X[val], M[val], V[val], C[val]
 best_v = np.where(Mva > 0, Vva, -np.inf).max(1)
 stakes = best_v - np.where(Mva > 0, Vva, np.inf).min(1)
@@ -96,17 +98,21 @@ def forward(x):
     h2 = np.maximum(h1 @ W2 + b2, 0)
     return h1, h2, h2 @ W3 + b3
 
-def grads(x, t, mask):
+def grads(x, t, mask, base):
     h1, h2, q = forward(x)
-    err = (q - t) * mask
-    n = mask.sum()
-    dq = 2 * err / n
+    if args.objective == "base-advantage":
+        loss, dq = base_advantage_loss(q, t, mask, base)
+    else:
+        err = (q - t) * mask
+        n = mask.sum()
+        loss = float((err ** 2).sum() / n)
+        dq = 2 * err / n
     g3 = h2.T @ dq; c3 = dq.sum(0)
     dh2 = (dq @ W3.T) * (h2 > 0)
     g2 = h1.T @ dh2; c2 = dh2.sum(0)
     dh1 = (dh2 @ W2.T) * (h1 > 0)
     g1 = x.T @ dh1; c1 = dh1.sum(0)
-    return float((err ** 2).sum() / n), [g1, c1, g2, c2, g3, c3]
+    return loss, [g1, c1, g2, c2, g3, c3]
 
 def val_regret():
     _, _, q = forward(Xva)
@@ -119,12 +125,18 @@ if args.selection_margin is not None:
 m = [np.zeros_like(p) for p in params]
 s = [np.zeros_like(p) for p in params]
 step, best, best_params = 0, np.inf, None
+if args.objective == "base-advantage" and args.selection_margin is not None:
+    # A zero-output stage is an exact abstention under the conservative selector.
+    # Keep it unless a learned checkpoint improves local held-out regret.
+    best, best_params = regret_of(Cva), [p.copy() for p in params]
+    best_params[-2].fill(0)
+    best_params[-1].fill(0)
 for epoch in range(1, EPOCHS + 1):
     order = rng.permutation(len(Xtr))
     total = 0.0
     for i in range(0, len(order), BATCH):
         idx = order[i:i + BATCH]
-        loss, g = grads(Xtr[idx], Ttr[idx], Mtr[idx])
+        loss, g = grads(Xtr[idx], Ttr[idx], Mtr[idx], Ctr[idx])
         total += loss * len(idx)
         step += 1
         for k, (p, gk) in enumerate(zip(params, g)):
@@ -141,7 +153,9 @@ W1, b1, W2, b2, W3, b3 = best_params
 print(f"\nbest checkpoint: val regret {val_regret():.2f} rating per decision")
 OUT.write_text(json.dumps({
     "featureNames": names, "hidden": HIDDEN, "valRegret": round(best, 3),
-    "selectionMargin": args.selection_margin,
+    "selectionMargin": args.selection_margin, "objective": args.objective,
+    "overrideValidation": override_metrics(forward(Xva)[2], Mva, Cva, Vva, args.selection_margin)
+        if args.selection_margin is not None else None,
     "greedyValRegret": round(regret_of(legal_pick(forward(Xva)[2])), 3),
     "W1": W1.tolist(), "b1": b1.tolist(), "W2": W2.tolist(), "b2": b2.tolist(),
     "W3": W3.tolist(), "b3": b3.tolist(),

@@ -507,3 +507,58 @@ The next full-size experiment uses 200 broad teams plus the carried searched
 teams. Results remain simulator evidence for throw/hold decisions. This controller
 does not yet learn shields or switches, measure emerging behavioral styles, or
 establish prospective live battle improvement.
+
+## Improve the override learner before expanding its action space
+
+The first full team/player cycle completed with 200 broad plus 14 searched teams
+per iteration. Both candidates were rejected: field scores were about -0.40 and
+-0.48 percentage points relative to the confirmed champion. The bank grew to 798
+variants, the pilot stayed `champion`, and live weights remained unchanged.
+
+`train_throw.py --objective base-advantage` is an experimental alternative to the
+existing `centered` objective, which remains the default. For every legal action it
+fits `(Q(action) - Q(base))` to the corresponding rollout rating difference, with
+gradients through both the proposed and base action. The model, 39 features, legal
+actions, inference interface and override margin stay the same. The conservative
+variant includes an exact abstention checkpoint (zero output weights), retained
+unless a learned checkpoint improves held-out local decision regret. This fallback
+is not evidence of generalization to complete battles.
+
+Models now record held-out override counts: helpful, harmful and neutral, alongside
+rating gain and regret. These describe counterfactual rollout labels, not observed
+live wins. Tests check the base-relative loss gradient with finite differences,
+constant-shift invariance, illegal actions, and exact zero-output abstention.
+
+```sh
+rl/venv/bin/python rl/refine_throw_policy.py \
+    rl/runs/team-player-loop-001/iteration-002/training \
+    --output rl/runs/advantage-refinement-001 \
+    --exclude-teams rl/runs/team-player-loop-001/all_seen_teams.json \
+    --eval-teams 30 --confirm-teams 60 --workers 4
+```
+
+The refinement experiment reuses the exact archived labels and base chain, captures
+the new trainer and engine, and compares the new and archived candidates on
+identical fresh teams in both seats against the existing field. Baseline scores
+and ratings must reproduce between the two reports. Neither source training/search
+rosters nor its screening rosters can enter the new screening benchmark. Standard
+screening gates and a further fresh confirmation remain required for offline
+acceptance; no live weights are written. `refinement.json` records both policies'
+summaries, the paired difference, hashes, commands, override diagnostics and gate
+failures. Future refinements also export `all_seen_teams.json` for roster exclusion.
+
+The existing controller keeps its original training objective until experiments
+justify changing it. Learning shields/switches and adding observable team context
+remain future work; changing this loss does not provide those capabilities.
+
+
+The first refinement completed and failed the normal gates. Across six fresh
+conditions, the base-advantage candidate scored -0.60 percentage points against
+the champion, versus -0.31 for the archived centered-loss candidate. Its paired
+change was -0.28 points. Local decision regret was almost tied (69.97 versus
+69.95), so this experiment does not justify switching the default objective.
+The new checkpoint made 1,008 held-out local overrides: 61 helpful, 45 harmful,
+and 902 neutral under the archived rollout labels. The confirmed champion,
+798-variant roster bank, and live weights remain unchanged. The experiment's
+consumed rosters were also exported after completion, with a separate provenance
+sidecar so the original completed manifest was preserved.

@@ -32,3 +32,53 @@ class ConservativeSelectionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BaseAdvantageTests(unittest.TestCase):
+    def test_gradient_matches_finite_differences_and_ignores_illegal_actions(self):
+        from throw_training_metrics import base_advantage_loss
+        q = np.array([[.3, -.2, .8], [.1, .6, .4]])
+        target = np.array([[1., 0., 2.], [1., 2., 0.]])
+        mask = np.array([[1, 0, 1], [1, 1, 1]])
+        base = np.array([0, 1])
+        _, gradient = base_advantage_loss(q, target, mask, base)
+        numerical = np.zeros_like(q)
+        for index in np.ndindex(q.shape):
+            left, right = q.copy(), q.copy()
+            left[index] -= 1e-6
+            right[index] += 1e-6
+            numerical[index] = (base_advantage_loss(right, target, mask, base)[0] -
+                                base_advantage_loss(left, target, mask, base)[0]) / 2e-6
+        np.testing.assert_allclose(gradient, numerical, atol=1e-8)
+        self.assertEqual(gradient[0, 1], 0)
+        np.testing.assert_allclose(gradient.sum(axis=1), 0, atol=1e-10)
+
+    def test_only_relative_values_matter(self):
+        from throw_training_metrics import base_advantage_loss
+        q, target = np.array([[.1, .5, .8]]), np.array([[1., 2., 3.]])
+        original = base_advantage_loss(q, target, np.ones_like(q), np.array([1]))
+        shifted = base_advantage_loss(q + 100, target - 20, np.ones_like(q), np.array([1]))
+        self.assertAlmostEqual(original[0], shifted[0])
+        np.testing.assert_allclose(original[1], shifted[1])
+
+    def test_override_audit_counts_beneficial_harmful_and_abstention(self):
+        from throw_training_metrics import override_metrics
+        q = np.array([[0., 1., 0.], [0., 1., 0.], [0., .1, 0.]])
+        result = override_metrics(q, np.ones_like(q), np.zeros(3, dtype=int),
+                                  np.array([[100, 200, 0], [200, 0, 0], [100, 200, 0]]), 40)
+        self.assertEqual(result['overrides'], 2)
+        self.assertEqual(result['helpfulOverrides'], 1)
+        self.assertEqual(result['harmfulOverrides'], 1)
+        self.assertAlmostEqual(result['meanGainRating'], -100 / 3)
+
+    def test_illegal_base_and_no_alternatives_fail(self):
+        from throw_training_metrics import base_advantage_loss
+        for mask in [np.array([[0, 1, 1]]), np.array([[1, 0, 0]])]:
+            with self.assertRaises(ValueError):
+                base_advantage_loss(np.zeros((1, 3)), np.zeros((1, 3)), mask, np.array([0]))
+
+    def test_zero_output_checkpoint_preserves_every_legal_base_action(self):
+        q = np.zeros((3, 3))
+        mask = np.array([[1, 1, 0], [1, 1, 1], [1, 0, 1]])
+        base = np.array([0, 1, 2])
+        np.testing.assert_array_equal(conservative_actions(q, mask, base, 40), base)
