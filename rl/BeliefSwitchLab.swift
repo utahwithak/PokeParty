@@ -84,13 +84,21 @@ final class BeliefSwitchLab {
     let seed: UInt64
     let student: PolicyMLP?
     let champion: PublicChampionPilot?
-    let threshold = 0.05
+    let threshold: Double
     var searchDecisionMilliseconds: [Double] = []
+    var appliedForcedSwitches: Set<Int> = []
+    var searchOverrides = 0
 
     init(catalog: [PoolEntry], worlds: Int, seed: UInt64, weights: String?) throws {
         self.catalog = catalog
         self.worlds = worlds
         self.seed = seed
+        let margin = flagValue("--belief-margin-bps", default: 500)
+        guard (0...10000).contains(margin), weights == nil || margin == 500 else {
+            throw NSError(domain: "BeliefSwitchLab", code: 3,
+                userInfo: [NSLocalizedDescriptionKey: "invalid search margin or incompatible student margin"])
+        }
+        self.threshold = Double(margin) / 10000
         if CommandLine.arguments.contains("--belief-champion") {
             guard weights == nil else {
                 throw NSError(domain: "BeliefSwitchLab", code: 2,
@@ -284,6 +292,7 @@ final class BeliefSwitchLab {
     }
 
     struct Label: Codable {
+        let index: Int
         let observation: SwitchLabObservation
         let x: [Double]
         let legal: [Int]
@@ -295,7 +304,8 @@ final class BeliefSwitchLab {
 
     func installPolicies(_ battle: inout ThreeVThreeBattle, learner: Bool, opening: SwitchDecision? = nil,
                          history: SwitchLabObservation? = nil, collect: ((Label) -> Void)? = nil,
-                         search: Bool = false, opponentStyle: String = "balanced", learnerSide: Int = 0) {
+                         search: Bool = false, opponentStyle: String = "balanced", learnerSide: Int = 0,
+                         forced: [Int: Int] = [:], maximumChanges: Int = 10000) {
         let ledgers = [SwitchLabLedger(), SwitchLabLedger()]
         if let history {
             ledgers[learnerSide].seen = Dictionary(uniqueKeysWithValues: history.history.map { ($0.species, $0) })
@@ -303,6 +313,8 @@ final class BeliefSwitchLab {
             ledgers[learnerSide].lastActive = history.opponent.species
         }
         var opening = opening
+        var nextDecision = 0
+        var changes = 0
         let spam: (Int) -> BlindPlayer = { side in
             { b, i, view in
                 ledgers[side].observe(view)
@@ -351,14 +363,28 @@ final class BeliefSwitchLab {
                 let opponentBase = opponentStyle == "champion" ? base : self.safeBaseline(observation)
                 return SwitchObservation.decision(for: opponentBase, context)
             }
+            let index = nextDecision
+            nextDecision += 1
+            if let forcedAction = forced[index], !observation.legal.contains(forcedAction) {
+                preconditionFailure("forced switch action is illegal at the requested decision")
+            }
             var chosen = learner ? self.action(observation) : base
-            if observation.legal.count > 1 && (collect != nil || search) {
+            if observation.legal.count > 1 && (collect != nil || (search && changes < maximumChanges)) {
                 let values = self.values(observation)
                 let best = observation.legal.max { values[$0] < values[$1] } ?? base
                 let target = values[best] - values[base] > self.threshold ? best : base
-                if search { chosen = target }
-                collect?(Label(observation: observation, x: self.features(observation), legal: observation.legal,
+                if search && changes < maximumChanges { chosen = target }
+                if let forcedAction = forced[index] { chosen = forcedAction }
+                collect?(Label(index: index, observation: observation, x: self.features(observation), legal: observation.legal,
                                c: base, chosen: chosen, v: values, y: target))
+            }
+            if let forcedAction = forced[index] {
+                chosen = forcedAction
+                self.appliedForcedSwitches.insert(index)
+            }
+            if search && chosen != base && forced[index] == nil {
+                changes += 1
+                self.searchOverrides += 1
             }
             return SwitchObservation.decision(for: chosen, context)
         }
@@ -402,23 +428,37 @@ final class BeliefSwitchLab {
         let collect = CommandLine.arguments.contains("--collect")
         let opponentStyle = stringFlag("--belief-opponent") ?? "balanced"
         let learnerSide = flagValue("--belief-actor", default: 0)
+        let maximumChanges = flagValue("--belief-max-changes", default: 10000)
         guard (0...1).contains(learnerSide) else { fatalError("invalid learner engine seat") }
+        guard (0...10000).contains(maximumChanges) else { fatalError("invalid intervention budget") }
         guard ["balanced", "pressure", "patient", "champion"].contains(opponentStyle),
               opponentStyle != "champion" || lab.champion != nil else { fatalError("unknown or unavailable observable opponent") }
+        struct ForcedSwitch: Decodable { let index: Int; let action: Int }
+        let forced: [Int: Int]
+        if let path = stringFlag("--belief-forced-switches") {
+            let rows = try JSONDecoder().decode([ForcedSwitch].self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+            guard Set(rows.map(\.index)).count == rows.count,
+                  rows.allSatisfy({ $0.index >= 0 && (0...2).contains($0.action) }) else { fatalError("invalid forced switch script") }
+            forced = Dictionary(uniqueKeysWithValues: rows.map { ($0.index, $0.action) })
+        } else { forced = [:] }
         lab.installPolicies(&battle, learner: lab.student != nil,
             collect: collect ? { labels.append($0) } : nil, search: CommandLine.arguments.contains("--belief-search-player"),
-            opponentStyle: opponentStyle, learnerSide: learnerSide)
+            opponentStyle: opponentStyle, learnerSide: learnerSide, forced: forced, maximumChanges: maximumChanges)
         let result = battle.run()
+        guard lab.appliedForcedSwitches == Set(forced.keys) else { fatalError("forced switch decision was not reached") }
         struct Episode: Encodable {
             let featureNames: [String]; let score: Double; let labels: [Label]
             let searchDecisionMilliseconds: [Double]
             let actorSide: Int
+            let forcedApplied: [Int]
+            let searchOverrides: Int
             let information = "public observation + ranked priors; restricted simulator research task"
         }
         let ownWinner: TeamBattleResult.Winner = learnerSide == 0 ? .teamA : .teamB
         let score: Double = result.winner == ownWinner ? 1 : result.winner == .tie ? 0.5 : 0
         try encoder.encode(Episode(featureNames: names, score: score, labels: labels,
-                                   searchDecisionMilliseconds: lab.searchDecisionMilliseconds, actorSide: learnerSide))
+                                   searchDecisionMilliseconds: lab.searchDecisionMilliseconds, actorSide: learnerSide,
+                                   forcedApplied: lab.appliedForcedSwitches.sorted(), searchOverrides: lab.searchOverrides))
             .write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
     }
 }

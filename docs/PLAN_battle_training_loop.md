@@ -1280,3 +1280,60 @@ Swift tests, release CLI compilation, Xcode app build and concurrency checks pas
 
 No direction in this table is considered exhausted merely because another one
 failed, and no unverified candidate replaces the archived or deployed champion.
+
+The larger `public-champion-search-001` run completed 2,880 comparisons. The
+projected champion scored 69.27% and unrestricted switch search scored 73.51%
+(+4.24 points). All four fields improved (+3.89, +7.78, +4.44, +0.83 points), as
+did both actual seats. Head-to-head score against the projected champion was
+56.39% over 720 comparisons. Balanced and pressure styles each gained 5.42
+points, but patient style regressed 0.28 points, so the full gate **failed**.
+Search latency was 14.39 ms median, 44.99 ms p95 and 67.43 ms maximum across
+20,505 decisions. Retain this as a promising research reference, not a promotion.
+
+`probe_belief_losses.py` and native `--belief-forced-switches` support diagnostic
+single-action counterfactuals. Scripts address an actual own-switch decision
+ordinal and fail for invalid/unreached actions. Labels carry that ordinal.
+`public-champion-probes-001` selected 12 changed-outcome cases from the consumed
+integration fields, reproduced baseline/search outcomes, and verified that
+forcing the original action preserves the complete public trajectory. Changing
+only the first search intervention, then following the baseline, improved six
+cases, left three unchanged and worsened three. In the three neutral-first cases,
+later search choices caused the full-search loss. Two high-confidence errors
+shared a fully revealed opponent roster, suggesting resource/state modeling
+deserves attention. These are outcome-selected, correlated diagnostics, not a
+population performance or calibration estimate.
+
+The CLI now supports an intervention budget (`--belief-max-changes`) and a
+minimum predicted gain (`--belief-margin-bps`, 500 = 0.05). Defaults preserve the
+unrestricted reference. `sweep_belief_search.py` develops variants on consumed
+data using complete four-orientation blocks (both assignments × both actors),
+replays both archived controls, and requires a zero-budget search to reproduce
+the baseline score and complete public trajectory. Its output is explicitly
+development data, never confirmation.
+
+```sh
+rl/venv/bin/python rl/probe_belief_losses.py \
+    rl/runs/public-champion-search-smoke-002 \
+    --output rl/runs/public-champion-probes-001 --cases 12 --seed 1840001
+rl/venv/bin/python rl/sweep_belief_search.py \
+    rl/runs/public-champion-search-001 \
+    --output rl/runs/search-selectivity-development-001 \
+    --blocks 4 --workers 2 --seed 1850001
+```
+
+The selectivity sweep completed 256 cases, with all zero-budget/control replays
+passing. One-change search lost 3.91 points to unrestricted search; two-change
+search and a 0.20 margin each lost 1.56 points. None met the development
+eligibility checks, so none advances to fresh confirmation. This direction's
+tested variants are rejected; the reference remains unchanged. The full evaluator
+can additionally compare against unrestricted search while retaining the original
+projected champion as a separate anchor (`--reference-search`). Current Python
+validation is 94 tests; later diagnostic/budget changes affect the CLI only.
+
+Next discriminating experiment: represent uncertainty in previously seen bench
+energy and unrevealed charged moves. Current sampled worlds assign zero energy
+to seen benches, even though real benches may retain energy; ranked-only unknown
+moves also miss the field generator's off-meta moves. First test these prior
+changes separately and jointly, with separate random streams preserving the
+same sampled roster worlds. A live-compatible public event tracker remains a
+further direction; broader sampling alone is not a calibrated posterior.

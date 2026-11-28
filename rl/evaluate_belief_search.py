@@ -25,7 +25,7 @@ def mirror_controls(rows):
         if row['style'] == 'champion':
             controls.setdefault((row['seed'], row['pairing'], row['seat']), []).append(row)
     if any(len(group) != 2 or {r['actor'] for r in group} != {0, 1}
-           or sum(r['baseline'] for r in group) != 1 for group in controls.values()):
+           or sum(r.get('anchor', r['baseline']) for r in group) != 1 for group in controls.values()):
         raise ValueError('identical public champion self-play is not complementary across actor labels')
     return dict(checkedGames=2 * len(controls), passed=bool(controls))
 
@@ -47,7 +47,13 @@ def summarize(rows, times, field_count, styles=STYLES):
                   positiveAgainstEachStyle=all(s['difference'] > 0 for s in styles),
                   positiveInBothSimulatorSeats=all(a['difference'] > 0 for a in actors),
                   searchP95Within100Milliseconds=bool(times) and latency['p95Milliseconds'] <= 100)
-    return dict(**overall, fields=fields, styles=styles, actors=actors, latency=latency, checks=checks,
+    anchor = {}
+    if rows and 'anchor' in rows[0]:
+        anchor = dict(score=sum(r['anchor'] for r in rows) / len(rows),
+                      candidateDifference=sum(r['search']-r['anchor'] for r in rows) / len(rows))
+        checks['positiveAgainstOriginalChampionInEveryStyle'] = all(
+            sum(r['search']-r['anchor'] for r in rows if r['style']==style['style']) > 0 for style in styles)
+    return dict(**overall, fields=fields, styles=styles, actors=actors, anchor=anchor, latency=latency, checks=checks,
                 passed=all(checks.values()),
                 interpretation='Descriptive field/style replication with correlated roster pairings; not statistical proof or incumbent promotion.')
 
@@ -65,7 +71,12 @@ def main():
     parser.add_argument('--seed', type=int, default=1790001)
     parser.add_argument('--champion', action='store_true', help='project archived champion weights through the public boundary')
     parser.add_argument('--styles', default=','.join(STYLES))
+    parser.add_argument('--max-changes', type=int, default=10000)
+    parser.add_argument('--margin-bps', type=int, default=500)
+    parser.add_argument('--reference-search', action='store_true', help='compare against unrestricted search and retain original champion as anchor')
     args = parser.parse_args()
+    if not 0 <= args.max_changes <= 10000 or not 0 <= args.margin_bps <= 10000:
+        parser.error('invalid search intervention budget or margin')
     styles = args.styles.split(',')
     if len(set(styles)) != len(styles) or not styles or set(styles) - {*STYLES, 'champion'} or ('champion' in styles and not args.champion):
         parser.error('invalid styles or missing public champion adapter')
@@ -105,7 +116,7 @@ def main():
         generatorSHA256=digest(generator), inputSHA256={p.name: digest(p) for p in (output / 'inputs').iterdir()},
         sourceSHA256={p.name: digest(p) for p in scripts.iterdir()}, sourceManifestSHA256=digest(source / 'learning.json'),
         completedFields=0, completedPairedGames=0,
-        reference='public-projected champion' if args.champion else 'safe observable baseline',
+        reference='unrestricted public search' if args.reference_search else 'public-projected champion' if args.champion else 'safe observable baseline',
         criteria=dict(minimumMeanGain=.02, minimumPositiveFieldFraction=.75, eachStylePositive=True,
                       eachActorPositive=True, searchP95Milliseconds=100),
         limitations=['Controlled public-belief switch research, not an incumbent comparison.',
@@ -148,12 +159,14 @@ def main():
         teams.write_text(json.dumps([a, b]) + '\n')
         row = dict(seed=seed, pairing=index, seat=seat, style=style, actor=actor)
         measurements = []
-        for name in ['baseline', 'search']:
+        for name in (['anchor', 'baseline', 'search'] if args.reference_search else ['baseline', 'search']):
             path = directory / f'{name}.json'
             argv = [*common, '--belief-lab', '--teams', teams, '--seat', seat, '--belief-opponent', style, '--belief-actor', actor,
                     '--worlds', args.worlds, '--belief-seed', 7001, '--out', path]
-            if name == 'search':
+            if name == 'search' or (name == 'baseline' and args.reference_search):
                 argv.append('--belief-search-player')
+            if name == 'search':
+                argv.extend(['--belief-max-changes', args.max_changes, '--belief-margin-bps', args.margin_bps])
             if args.champion:
                 argv.append('--belief-champion')
             execute(argv, path.with_suffix('.log'))
@@ -162,6 +175,8 @@ def main():
                 raise ValueError('generator lacks resumed-timing observation schema')
             row[name] = episode['score']
             if name == 'search':
+                if episode['searchOverrides'] > args.max_changes:
+                    raise ValueError('candidate exceeded intervention budget')
                 measurements = episode['searchDecisionMilliseconds']
                 if not all(np.isfinite(t) and t >= 0 for t in measurements):
                     raise ValueError('invalid monotonic search timings')

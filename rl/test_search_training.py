@@ -11,9 +11,28 @@ from search_training_loop import episode_rows, evaluation_summary, parity_datase
 from train_battler import ROOT
 from train_search_switch import select
 from evaluate_belief_search import STYLES, summarize, mirror_controls
+from probe_belief_losses import choose_cases
+from sweep_belief_search import pick_cases
 
 
 class SearchLearningTests(unittest.TestCase):
+    def test_development_sampling_keeps_complete_assignment_actor_blocks(self):
+        rows = [dict(seed=seed, style='champion', pairing=pair, seat=seat, actor=actor)
+                for seed in [1,2] for pair in range(6) for seat in [0,1] for actor in [0,1]]
+        picked = pick_cases(rows, 2, 7)
+        self.assertEqual(picked, pick_cases(rows, 2, 7))
+        self.assertEqual(len(picked), 16)
+        with self.assertRaisesRegex(ValueError, 'both assignments'):
+            pick_cases(rows[1:], 6, 7)
+
+    def test_counterfactual_selection_is_reproducible_and_outcome_stratified(self):
+        rows = [dict(id=i, baseline=.5, search=(0 if i<5 else 1 if i<10 else .5)) for i in range(15)]
+        chosen = choose_cases(rows, 8, 7)
+        self.assertEqual(chosen, choose_cases(rows, 8, 7))
+        self.assertEqual(len({r['id'] for r in chosen}), 8)
+        self.assertEqual(sum(r['search'] < r['baseline'] for r in chosen), 4)
+        self.assertEqual(sum(r['search'] > r['baseline'] for r in chosen), 4)
+
     def test_mirror_control_uses_actor_labels_in_identical_games(self):
         # Simulator seat effects can make team swapping non-antisymmetric.
         # Identical self-play with the score read from opposite actors must complement.
