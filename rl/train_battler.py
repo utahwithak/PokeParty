@@ -83,6 +83,21 @@ def integers(text):
     return values
 
 
+def mix_curriculum(dataset, curriculum_data):
+    """Keep repairs in training and broad self-play as the majority and validation source."""
+    import zlib
+    rows = [json.loads(line) for line in curriculum_data.read_text().splitlines()]
+    if any(zlib.crc32(row["g"].encode()) % 10 == 0 for row in rows):
+        raise ValueError("curriculum groups must be training-only")
+    broad_count = len(dataset.read_text().splitlines())
+    if not rows or len(rows) > broad_count // 3:
+        raise ValueError("increase broad training teams: curriculum must be nonempty and at most 25% of combined positions")
+    with dataset.open("a") as stream:
+        stream.write(curriculum_data.read_text())
+    return {"broadPositions": broad_count, "repairPositions": len(rows),
+            "validation": "fresh broad-play groups only"}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", required=True, type=Path, help="new directory for this experiment")
@@ -103,6 +118,8 @@ def main():
         ROOT / "PokeParty/Resources/throw_policy_r1.json",
         ROOT / "PokeParty/Resources/throw_policy_r2.json",
     ])
+    parser.add_argument("--curriculum", type=Path,
+                        help="completed label_battler directory; mix train-only repair labels with fresh self-play")
     args = parser.parse_args()
     if min(args.train_teams, args.eval_teams) < 4 or args.pool_size < 4:
         parser.error("use at least four teams and a pool of at least four species")
@@ -112,6 +129,17 @@ def main():
         parser.error("training and evaluation seeds must differ")
     if not 1 <= args.sample <= 100 or args.margin < 0:
         parser.error("sample must be 1...100 and margin must be nonnegative")
+
+    curriculum = None
+    if args.curriculum:
+        curriculum = json.loads((args.curriculum / "labels.json").read_text())
+        if curriculum["status"] != "complete":
+            parser.error("curriculum must be complete")
+        for name, key in [("throw_dataset.jsonl", "datasetSHA256"),
+                          ("throw_meta.json", "featureSchemaSHA256"),
+                          ("exclude-teams.json", "exclusionsSHA256")]:
+            if digest(args.curriculum / name) != curriculum[key]:
+                parser.error("curriculum changed: " + name)
 
     run_dir = args.run_dir.resolve()
     generator = args.generator.resolve()
@@ -190,6 +218,12 @@ def main():
         chain = [snapshot(path, f"throw_base_{index}.json") for index, path in enumerate(args.base_chain)]
         supplied = snapshot(args.teams, "supplied_teams.json") if args.teams else None
         prior_teams = snapshot(args.exclude_teams, "prior_training_teams.json") if args.exclude_teams else None
+        curriculum_data = curriculum_teams = curriculum_meta = None
+        if curriculum:
+            snapshot(args.curriculum / "labels.json", "curriculum_manifest.json")
+            curriculum_data = snapshot(args.curriculum / "throw_dataset.jsonl", "curriculum.jsonl")
+            curriculum_meta = snapshot(args.curriculum / "throw_meta.json", "curriculum_meta.json")
+            curriculum_teams = snapshot(args.curriculum / "exclude-teams.json", "curriculum_teams.json")
         save_manifest()
         base_chain = ",".join(map(str, chain))
         common = [generator, inputs, args.pool_size, inputs]
@@ -201,9 +235,15 @@ def main():
                     "--out", dataset, "--team-manifest", train_teams]
         if supplied:
             generate.extend(["--teams", supplied])
+        if curriculum_teams and not supplied:
+            generate.extend(["--exclude-teams", curriculum_teams])
         execute(generate, "generate.log")
         # The generator writes the feature schema alongside the input policies.
         shutil.copyfile(inputs / "throw_meta.json", run_dir / "throw_meta.json")
+        if curriculum_data:
+            if json.loads(curriculum_meta.read_text()) != json.loads((run_dir / "throw_meta.json").read_text()):
+                raise ValueError("curriculum feature schema differs from generator")
+            manifest["curriculumMix"] = mix_curriculum(dataset, curriculum_data)
         groups = {json.loads(line)["g"] for line in dataset.read_text().splitlines()}
         import zlib
         if not any(zlib.crc32(g.encode()) % 10 == 0 for g in groups) or not any(
@@ -215,6 +255,8 @@ def main():
         excluded_teams = json.loads(train_teams.read_text())
         if prior_teams:
             excluded_teams.extend(json.loads(prior_teams.read_text()))
+        if curriculum_teams:
+            excluded_teams.extend(json.loads(curriculum_teams.read_text()))
         exclusion_path = run_dir / "excluded_teams.json"
         exclusion_path.write_text(json.dumps(excluded_teams) + "\n")
         training_rosters = {roster_key(t) for t in excluded_teams}

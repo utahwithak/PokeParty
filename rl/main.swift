@@ -1167,6 +1167,110 @@ struct ThrowSample: Encodable {
     let c: Int
 }
 
+// Replay an exact reviewed matchup. Every branch changes one eligible throw decision,
+// then resumes the candidate policy; decision indices refer to the unchanged candidate prefix.
+if CommandLine.arguments.contains("--label-decisions") {
+    guard stringFlag("--teams") != nil, let path = stringFlag("--out") else {
+        print("error: --label-decisions requires --teams and --out"); exit(1)
+    }
+    let setup = makeBlindSetup(teamCount: 2, seed: 1, offMeta: 0)
+    let registry = blindPlayerRegistry()
+    func requiredPlayer(_ name: String) -> BlindPlayer {
+        guard let entry = registry.first(where: { $0.name == name }), let play = entry.play else {
+            print("error: missing blind player \(name)"); exit(1)
+        }
+        return play
+    }
+    let candidate = requiredPlayer("chain2"), baseline = requiredPlayer("chain")
+    let opponent = requiredPlayer(stringFlag("--opponent") ?? "rules-blind")
+    let side = flagValue("--seat", default: 0), bias = flagValue("--bias", default: 0)
+    guard setup.trios.count == 2, (0...1).contains(side) else { print("error: invalid matchup"); exit(1) }
+    let shieldNet = try ShieldPolicyNet(contentsOf: URL(fileURLWithPath: "\(outDir)/shield_policy.json"))
+    let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))
+    struct Outcome: Codable, Equatable { let rating: Int; let score: Double }
+    struct Position {
+        let call: Int
+        let x: [Double]
+        let legal: [ThrowObservation.Action]
+        let chosen: ThrowObservation.Action
+        let baseline: ThrowObservation.Action
+    }
+    struct Label: Encodable {
+        let sample: ThrowSample
+        let baselineAction: Int
+        let outcomes: [Outcome]
+        let replayVerified: Bool
+    }
+    struct Report: Encodable {
+        let schemaVersion = 1
+        let candidate: Outcome
+        let baseline: Outcome
+        let labels: [Label]
+    }
+    func canonical(_ action: TimelineAction?, _ me: BattlePokemon,
+                   _ legal: [ThrowObservation.Action]) -> ThrowObservation.Action {
+        let index = action?.type == .charged ? action?.value : nil
+        return legal.first { ThrowObservation.moveIndex($0, me) == index } ?? .hold
+    }
+    func run(policy: @escaping BlindPlayer, force: (Int, ThrowObservation.Action)? = nil,
+             record: ((Position) -> Void)? = nil) -> Outcome? {
+        var call = 0
+        var forced = false
+        let labelled: BlindPlayer = { b, i, view in
+            let me = b.pokemon[i], legal = ThrowObservation.legal(b.pokemon[i])
+            guard legal.count > 1 else { return policy(b, i, view) }
+            defer { call += 1 }
+            if let force, force.0 == call {
+                guard legal.contains(force.1) else { return policy(b, i, view) }
+                forced = true
+                return chargedAction(b, i, ThrowObservation.moveIndex(force.1, me))
+            }
+            let action = policy(b, i, view)
+            if let record {
+                record(Position(call: call, x: ThrowObservation.capture(me: me, view: view), legal: legal,
+                                chosen: canonical(action, me, legal),
+                                baseline: canonical(baseline(b, i, view), me, legal)))
+            }
+            return action
+        }
+        guard let result = playBlindResult(setup, 0, 1, side == 0 ? labelled : opponent,
+                                           side == 0 ? opponent : labelled, bias: bias,
+                                           shieldNet: shieldNet, switchNet: switchNet),
+              force == nil || forced else { return nil }
+        let scoreA: Double = result.winner == .teamA ? 1 : result.winner == .tie ? 0.5 : 0
+        return Outcome(rating: side == 0 ? result.ratingA : 1000 - result.ratingA,
+                       score: side == 0 ? scoreA : 1 - scoreA)
+    }
+    var positions: [Position] = []
+    guard let original = run(policy: candidate, record: { positions.append($0) }),
+          let baselineOutcome = run(policy: baseline) else { print("error: failed replay"); exit(1) }
+    var labels: [Label] = []
+    let group = stringFlag("--group") ?? "reviewed-matchup"
+    for position in positions {
+        // Check every position, including forcing its original action, before publishing any labels.
+        var outcomes: [Outcome] = []
+        for action in position.legal {
+            guard let outcome = run(policy: candidate, force: (position.call, action)) else {
+                print("error: branch did not reach the expected decision"); exit(1)
+            }
+            if action == position.chosen && outcome != original {
+                print("error: original-action branch failed deterministic replay"); exit(1)
+            }
+            outcomes.append(outcome)
+        }
+        labels.append(Label(sample: ThrowSample(g: group, game: 0, side: side, decision: position.call,
+                                                x: position.x, legal: position.legal.map(\.rawValue),
+                                                v: outcomes.map(\.rating), c: position.chosen.rawValue),
+                            baselineAction: position.baseline.rawValue, outcomes: outcomes, replayVerified: true))
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    try encoder.encode(Report(candidate: original, baseline: baselineOutcome, labels: labels))
+        .write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+    print("Verified \(labels.count) decision positions → \(path)")
+    exit(0)
+}
+
 // Usage: --throw-gen N [--seed S] [--sample P%] [--offmeta P%] [--base-throw net.json] [--out file]
 if CommandLine.arguments.contains("--throw-gen") {
     let switchNet = try SwitchPolicyNet(contentsOf: URL(fileURLWithPath: switchWeightsPath))

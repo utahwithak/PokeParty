@@ -82,6 +82,8 @@ def main():
     parser.add_argument("--max-style-loss", type=float, default=0.02)
     parser.add_argument("--data-dir", type=Path, default=ROOT / "bench/data")
     parser.add_argument("--generator", type=Path, default=ROOT / "rl/generate")
+    parser.add_argument("--curriculum", type=Path, help="verified decision-label directory for every training round")
+    parser.add_argument("--exclude-teams", type=Path, help="rosters already seen in earlier experiments")
     args = parser.parse_args()
     if not 1 <= len(args.team_counts) <= 10 or min(args.team_counts) < 4:
         parser.error("specify one to ten rounds, with at least four training teams each")
@@ -100,6 +102,11 @@ def main():
               ROOT / "PokeParty/Resources/throw_policy_r2.json",
               ROOT / "rl/train_battler.py", ROOT / "rl/train_throw.py", ROOT / "rl/throw_training_metrics.py",
               Path(__file__).resolve()]
+    if args.curriculum:
+        frozen.extend(args.curriculum.resolve() / name for name in
+                      ["labels.json", "throw_dataset.jsonl", "throw_meta.json", "exclude-teams.json"])
+    if args.exclude_teams:
+        frozen.append(args.exclude_teams.resolve())
     if any(not path.is_file() for path in frozen):
         parser.error("missing training inputs or generator; build with zsh rl/build.sh first")
     hashes = {str(path): digest(path) for path in frozen}
@@ -121,6 +128,11 @@ def main():
               "interpretation": "Acceptance selects an offline simulator champion; live validation is still required."}
     exclusions = folder / "all_seen_teams.json"
     seen_teams = []
+    if args.exclude_teams:
+        seen_teams.extend(json.loads(args.exclude_teams.read_text()))
+    if args.curriculum:
+        seen_teams.extend(json.loads((args.curriculum / "exclude-teams.json").read_text()))
+    exclusions.write_text(json.dumps(seen_teams) + "\n")
 
     def save():
         pending = folder / "loop.json.tmp"
@@ -150,6 +162,8 @@ def main():
                        "--biases", ",".join(map(str, args.biases)), "--margin", str(args.margin)]
             if seen_teams:
                 command.extend(["--exclude-teams", str(exclusions)])
+            if args.curriculum:
+                command.extend(["--curriculum", str(args.curriculum.resolve())])
             command.extend(["--base-chain", *map(str, champion)])
             entry["command"] = command
             save()

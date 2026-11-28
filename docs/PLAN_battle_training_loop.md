@@ -226,3 +226,55 @@ replay infers its league; the first simulator training loop remains Great League
 
 An LLM can explain branch evidence and suggest scenarios later. Outcome labels
 come from validated simulations and observations, not generated commentary.
+
+## Verified decision curriculum
+
+`rl/label_battler.py` now connects regression review to training. It accepts
+completed, replay-verified reviews, archives the engine and policies, and replays
+both policy outcomes before accepting labels. On the candidate trajectory it tries
+every legal throw/hold action at each eligible decision, continues with the
+candidate policy, and verifies that forcing the original action reproduces both
+the original score and rating at every position. A branch that fails verification
+fails the export. Comparisons with the baseline policy use the same candidate
+state, rather than matching decision numbers across divergent battles.
+
+```sh
+rl/venv/bin/python rl/label_battler.py \
+    rl/runs/loop-001/round-001/review \
+    rl/runs/loop-001/round-002/review \
+    rl/runs/loop-001/round-003/review-verified \
+    --output rl/runs/decision-labels-003
+
+rl/venv/bin/python rl/battle_training_loop.py \
+    --run-dir rl/runs/remediation-loop-001 \
+    --curriculum rl/runs/decision-labels-003 \
+    --exclude-teams rl/runs/loop-001/all_seen_teams.json \
+    --team-counts 200,300 --seed 410001 --workers 4
+```
+
+The label directory contains a trainer-compatible `throw_dataset.jsonl`, its
+feature schema, per-case branch results and summaries, and `exclude-teams.json`.
+The exclusions cover **every roster in the source evaluation reports**, not only
+the selected regression cases. The loop freezes the curriculum and propagates
+these exclusions through screening and confirmation. `--exclude-teams` also
+carries rosters forward from previous experiments.
+
+`train_battler.py --curriculum DIRECTORY` mixes these labels with newly generated
+broad self-play. Repair examples may occupy at most 25% of the combined positions;
+increase training teams if this limit fails. Related repair cases are grouped and
+kept entirely in training. Checkpoint validation uses fresh broad-play groups,
+whose recorded base choices match the current conservative chain. Repair labels
+may come from several archived candidate continuations; they are experimental
+off-policy value targets, not validation examples or evidence of deployment gains.
+
+A local opportunity means changing one action improved the final score or rating
+under candidate continuation. A costly policy divergence additionally requires
+that choosing the baseline's action at that same state improved the result.
+These are local counterfactuals, not proof of the earliest global cause of a loss.
+Full position reconstruction from real recordings remains a separate step.
+
+The first export produced 567 verified positions from 30 matchups. Single-action
+changes improved outcomes in 28 matchups (216 positions). The initial small
+60-team mixed training run, `rl/runs/remediation-001`, lost 3.60 percentage points
+against the field on fresh evaluation. It was not promoted. Larger bounded rounds
+use the existing gates; the presence of repair labels does not relax acceptance.
