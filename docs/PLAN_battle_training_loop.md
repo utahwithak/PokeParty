@@ -734,3 +734,28 @@ neither live weights nor the roster bank are changed.
 Reference tests cover capture provenance, carried exclusions, reused seeds,
 modified model/exclusion files, incomplete or mismatched source context, and
 feature-schema mismatches. The full Python suite passes 70 tests.
+
+`roster-context-ablation-001` completed six fresh paired conditions. Masking
+context improved field score by 0.329 percentage points over full context, with
+five conditions improving and one regressing. Against the confirmed champion,
+masked scored -0.055 points and full context -0.383 points on the same teams.
+The masked candidate failed mean-gain, condition-regression and head-to-head
+gates (head-to-head range 49.10%–50.71%); no confirmation or promotion followed.
+The small mean deficit is not evidence of equivalence or superiority.
+
+`paired-training-check.json` verifies identical feature names, architecture,
+objective, margin and split counts between the captured models, and exactly zero
+masked context weight rows. Local masked regret was 60.89 versus full context
+58.67, despite the masked policy's stronger independent battle result. Both
+experiments use one training seed. Neither this run nor the earlier pair-split
+ablation supports enabling bench context in the default player, and neither
+establishes that roster-aware play cannot help with a different learner.
+
+The next diagnostic step is verified regression review of these refined players:
+replay concrete lost games and identify costly throw decisions before choosing
+another training change. The current review tool expects single-round training
+artifacts, and decision labeling still uses the legacy feature schema, so those
+paths need explicit refinement/context support before producing compatible
+repair labels. Preserve `roster-context-ablation-001/all_seen_teams.json` as the
+next battle-screening exclusion source. The champion, 798-variant bank and live
+weights remain unchanged.
