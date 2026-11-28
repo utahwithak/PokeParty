@@ -974,3 +974,34 @@ project build, rebuilt release simulator and the concurrency check. Dataset
 tests cover roster separation (including forced-training fixtures), illegal
 targets, nonfinite inputs and real classifier training. The runtime integration
 test above exercises the candidate switch attachment and complete evaluation.
+
+`switch-distillation-001` completed all 624 teaching games and six fresh screening
+conditions. Its 4,212 positions split into 3,568 training positions on 67 rosters
+and 644 validation positions on 13 disjoint rosters. Held-out teacher agreement
+was 66.46%. The student lost 3.633 percentage points against the champion's field
+score, with head-to-head scores 44.55%–47.37%, and failed every gate category.
+No confirmation or promotion followed. All four opponent styles regressed.
+
+The post-run `learning-audit.json` measures a useful gap on searched trajectories:
+the legacy switch network agrees with 89.21% of training teacher choices and
+90.84% of validation teacher choices, whereas the new classifier matches only
+66.46% of validation choices. The reference changes 385/3,568 training decisions
+and 59/644 validation decisions. The old network has richer, partly privileged
+inputs, so this comparison cannot by itself attribute failure to the objective.
+The current student also omits visible opponent species identity/public matchup
+priors and has 50 training input groups with conflicting action targets.
+These are diagnostic leads, not demonstrated causes of the battle regression.
+
+The privileged switch search remains much stronger on these teaching scenarios:
+it wins 521/528 training games (baseline 188) and 94/96 validation games (baseline
+47). Those scenarios were sampled for teaching and are not an unbiased win-rate
+estimate. This gap between reference outcomes and student outcomes does not show
+that the same gains are achievable with observable inputs or imitation alone.
+
+The next experiment should collect action-outcome targets on student-reached
+states, preserve useful observable opponent identity/priors, and test selective
+corrections rather than replace every incumbent decision with an imitation
+classifier. Any hybrid fallback to the old switch network must retain its
+privileged-information limitation explicitly; it cannot be called an observable
+policy. Preserve this run's `all_seen_teams.json` for subsequent fresh evaluation.
+The 1,730-variant bank, confirmed champion and live weights remain unchanged.
