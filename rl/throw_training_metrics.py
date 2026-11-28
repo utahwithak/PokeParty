@@ -1,6 +1,36 @@
 """Validation action selection matching the deployed conservative throw chain."""
 
+import zlib
+
 import numpy as np
+
+
+def validation_split(keys, mode='pair'):
+    """Hold out pairs, or entire canonical rosters on both sides of a battle.
+
+    Roster mode drops cross-partition battles so no held-out roster contributes
+    training gradients. Keys without simulator roster provenance fail closed.
+    """
+    held_out = lambda key: zlib.crc32(key.encode()) % 10 == 0
+    if mode == 'pair':
+        validation = np.asarray([held_out(k) for k in keys], dtype=bool)
+        return ~validation, validation
+    if mode != 'roster':
+        raise ValueError('unknown validation split')
+    pairs = []
+    for key in keys:
+        sides = key.split(' vs ')
+        if len(sides) != 2:
+            raise ValueError('roster split requires simulator team-pair keys')
+        canonical = []
+        for side in sides:
+            members = side.split('+')
+            if len(members) != 3 or any(not m.strip() for m in members) or len(set(members)) != 3:
+                raise ValueError('roster split requires three distinct members per side')
+            canonical.append('+'.join(sorted(members)))
+        pairs.append([held_out(roster) for roster in canonical])
+    partitions = np.asarray(pairs, dtype=bool).reshape(-1, 2)
+    return ~partitions.any(axis=1), partitions.all(axis=1)
 
 
 def conservative_actions(values, legal_mask, base_actions, margin):

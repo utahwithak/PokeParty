@@ -1,8 +1,40 @@
 import unittest
+import zlib
 
 import numpy as np
 
-from throw_training_metrics import conservative_actions
+from throw_training_metrics import conservative_actions, validation_split
+
+
+class ValidationSplitTests(unittest.TestCase):
+    def test_pair_default_preserves_existing_partition(self):
+        keys = [str(i) for i in range(100)]
+        train, validation = validation_split(keys)
+        expected = np.array([zlib.crc32(k.encode()) % 10 == 0 for k in keys])
+        np.testing.assert_array_equal(validation, expected)
+        np.testing.assert_array_equal(train, ~expected)
+
+    def test_rosters_cannot_cross_training_and_validation_even_with_reordered_members(self):
+        rosters = [f'a{i}+b{i}+c{i}' for i in range(100)]
+        held = [r for r in rosters if zlib.crc32(r.encode()) % 10 == 0]
+        seen = [r for r in rosters if zlib.crc32(r.encode()) % 10 != 0]
+        reverse = lambda roster: '+'.join(reversed(roster.split('+')))
+        keys = [f'{seen[0]} vs {seen[1]}', f'{held[0]} vs {held[1]}',
+                f'{reverse(held[0])} vs {seen[0]}', f'{seen[0]} vs {reverse(held[1])}',
+                f'{reverse(held[1])} vs {reverse(held[0])}']
+        train, validation = validation_split(keys, 'roster')
+        np.testing.assert_array_equal(train, [True, False, False, False, False])
+        np.testing.assert_array_equal(validation, [False, True, False, False, True])
+        training_rosters = {tuple(sorted(r.split('+'))) for k, use in zip(keys, train) if use for r in k.split(' vs ')}
+        validation_rosters = {tuple(sorted(r.split('+'))) for k, use in zip(keys, validation) if use for r in k.split(' vs ')}
+        self.assertFalse(training_rosters & validation_rosters)
+
+    def test_unknown_provenance_and_invalid_modes_fail(self):
+        for key in ['reviewed-matchup', 'a+b vs c+d+e', 'a+a+b vs c+d+e', 'a+b+ vs c+d+e']:
+            with self.assertRaises(ValueError):
+                validation_split([key], 'roster')
+        with self.assertRaises(ValueError):
+            validation_split(['anything'], 'invalid')
 
 
 class ConservativeSelectionTests(unittest.TestCase):

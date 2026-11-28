@@ -635,3 +635,54 @@ added. The check is saved as `paired-label-check.json`. The small masked-input
 integration run also completed all paired conditions, with both small policies
 failing normal quality gates. It verifies that masking/evaluation works; it does
 not establish a benefit from bench context.
+
+The full matched ablation (`team-context-ablation-001`) completed six fresh
+conditions. Masking context improved field score by 0.939 percentage points
+relative to the full-context candidate. Both lost to the confirmed champion:
+masked -0.928 points, full context -1.867 points. Neither passed the normal gates;
+no confirmation or promotion followed. This one training seed does not establish
+that bench context is unhelpful in general. It shows this training recipe did not
+turn the added inputs into a stronger player.
+
+## Roster-disjoint checkpoint validation experiment
+
+The existing local checkpoint split hashes the team-pair key. It keeps a pair's
+decisions together, but every one of the 214 rosters in the context dataset occurs
+in both training and local validation. The fresh battle evaluation still uses
+excluded, unseen rosters; its results above remain valid. The local split may
+nevertheless select checkpoints that generalize poorly to new rosters.
+
+`train_throw.py --validation-split roster` now hashes each canonical, sorted
+three-member roster independently. Training uses battles with both rosters in
+the training partition; validation uses battles with both rosters held out.
+Cross-partition battles are excluded from gradient updates and checkpoint
+selection. Member order cannot move a roster across partitions. Unrecognized
+group keys fail rather than silently allowing leakage. The default remains
+`pair`, preserving existing controller behavior and repair-label compatibility.
+The saved model records the split and decision counts.
+
+On the archived 175,138-row context dataset this yields 144,409 training decisions
+from 194 rosters, 1,355 validation decisions from 20 disjoint rosters, and 29,374
+excluded cross-partition decisions. This changes both training membership and
+checkpoint selection; it is not an isolated comparison of selection alone. The
+smaller validation set also makes local regret noisier. Independent battle
+screening and fresh confirmation remain the acceptance criteria.
+
+```sh
+rl/venv/bin/python rl/refine_throw_policy.py rl/runs/team-context-001 \
+    --output rl/runs/roster-validation-001 \
+    --objective centered --validation-split roster \
+    --exclude-teams rl/runs/team-context-ablation-001/all_seen_teams.json \
+    --eval-seeds 1140001,1140002 --eval-teams 40 --confirm-teams 60 --workers 4
+```
+
+This run compares the new full-context checkpoint with the archived full-context
+candidate on identical fresh teams, in both seats, while separately assessing
+each against the confirmed champion. The source labels, architecture, base chain,
+objective and margin are preserved. All previously consumed ablation rosters
+are excluded. `refinement.json` records progress and final gates. The persistent
+798-variant roster bank and live resources are unchanged.
+
+Tests verify canonical roster separation, exclusion of cross-partition battles,
+legacy pair-split compatibility, refusal of unknown group provenance, and a
+subprocess training run that records all three decision counts.

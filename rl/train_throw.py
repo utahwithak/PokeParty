@@ -14,11 +14,10 @@ validation regret (rating left on the table vs the rollout-best action) is kept.
 """
 import argparse
 import json
-import zlib
 from pathlib import Path
 
 import numpy as np
-from throw_training_metrics import base_advantage_loss, conservative_actions, override_metrics
+from throw_training_metrics import base_advantage_loss, conservative_actions, override_metrics, validation_split
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("dataset", type=Path, nargs="?", default=Path("data/throw_dataset.jsonl"))
@@ -28,6 +27,8 @@ parser.add_argument("--selection-margin", type=float,
 parser.add_argument("--objective", choices=["centered", "base-advantage"], default="centered",
                     help="experimental base-relative objective; centered preserves the existing trainer")
 parser.add_argument("--mask-team-context", action="store_true", help="54-feature control: train with own-bench features disabled")
+parser.add_argument("--validation-split", choices=["pair", "roster"], default="pair",
+                    help="experimental roster split excludes held-out rosters from all training battles")
 args = parser.parse_args()
 if args.selection_margin is not None and (args.selection_margin < 0 or not np.isfinite(args.selection_margin)):
     parser.error("selection margin must be finite and nonnegative")
@@ -72,8 +73,13 @@ if args.mask_team_context:
 mean = (V * M).sum(1, keepdims=True) / M.sum(1, keepdims=True)
 T = (V - mean) * M / 100.0          # centred, in units of 100 rating
 
-val = np.asarray([zlib.crc32(k.encode()) % 10 == 0 for k in keys], dtype=bool)
-Xtr, Mtr, Ttr, Ctr = X[~val], M[~val], T[~val], C[~val]
+train, val = validation_split(keys, args.validation_split)
+if not train.any() or not val.any():
+    parser.error("validation split requires nonempty training and validation decisions")
+split_summary = dict(mode=args.validation_split, trainingDecisions=int(train.sum()),
+                     validationDecisions=int(val.sum()), excludedDecisions=int((~(train | val)).sum()))
+print(f"Validation split: {split_summary}")
+Xtr, Mtr, Ttr, Ctr = X[train], M[train], T[train], C[train]
 Xva, Mva, Vva, Cva = X[val], M[val], V[val], C[val]
 best_v = np.where(Mva > 0, Vva, -np.inf).max(1)
 stakes = best_v - np.where(Mva > 0, Vva, np.inf).min(1)
@@ -162,6 +168,7 @@ print(f"\nbest checkpoint: val regret {val_regret():.2f} rating per decision")
 OUT.write_text(json.dumps({
     "featureNames": names, "hidden": HIDDEN, "valRegret": round(best, 3),
     "selectionMargin": args.selection_margin, "objective": args.objective, "maskedTeamContext": args.mask_team_context,
+    "validationSplit": split_summary,
     "overrideValidation": override_metrics(forward(Xva)[2], Mva, Cva, Vva, args.selection_margin)
         if args.selection_margin is not None else None,
     "greedyValRegret": round(regret_of(legal_pick(forward(Xva)[2])), 3),
