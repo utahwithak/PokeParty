@@ -10,9 +10,23 @@ import numpy as np
 from search_training_loop import episode_rows, evaluation_summary, parity_dataset
 from train_battler import ROOT
 from train_search_switch import select
+from evaluate_belief_search import STYLES, summarize
 
 
 class SearchLearningTests(unittest.TestCase):
+    def test_search_checkpoint_requires_replication_styles_and_latency(self):
+        rows = [dict(seed=seed, style=style, baseline=0, search=1)
+                for seed in range(4) for style in STYLES]
+        self.assertTrue(summarize(rows, [1, 2, 3], 4)['passed'])
+        self.assertFalse(summarize(rows, [1000], 4)['passed'])
+        for row in rows:
+            if row['style'] == 'patient':
+                row.update(baseline=1, search=0)
+        report = summarize(rows, [1], 4)
+        self.assertGreater(report['difference'], 0)
+        self.assertFalse(report['checks']['positiveAgainstEachStyle'])
+        self.assertFalse(report['passed'])
+
     def test_evaluation_preserves_field_differences_and_ties(self):
         rows = [dict(seed=1, baseline=0, search=1, student=.5),
                 dict(seed=1, baseline=1, search=1, student=0),
@@ -42,7 +56,7 @@ class SearchLearningTests(unittest.TestCase):
 
     def test_learner_rows_preserve_behavior_and_expected_outcome_targets(self):
         observation = dict(own=[], active=0, ownShields=1, opponentShields=1, opponent={}, history=[],
-                           opponentOthers=2, mandatory=False, locked=False, clock=0)
+                           opponentOthers=2, mandatory=False, locked=False, clock=0, timing={})
         label = dict(observation=observation, x=[.1], legal=[0, 1], c=0, chosen=1, v=[.2, .8, 0], y=1)
         episode = dict(featureNames=['public'], labels=[label])
         case = dict(partition='train', teams=[[dict(speciesId='a')], [dict(speciesId='b')]])
@@ -56,7 +70,7 @@ class SearchLearningTests(unittest.TestCase):
 
     def test_invalid_sampled_probabilities_rejected(self):
         observation = dict(own=[], active=0, ownShields=1, opponentShields=1, opponent={}, history=[],
-                           opponentOthers=2, mandatory=False, locked=False, clock=0)
+                           opponentOthers=2, mandatory=False, locked=False, clock=0, timing={})
         label = dict(observation=observation, x=[.1], legal=[0, 1], c=0, chosen=0, v=[.2, float('nan'), 0], y=1)
         with self.assertRaisesRegex(ValueError, 'sampled action values'):
             episode_rows(dict(partition='train', teams=[]), dict(featureNames=['public'], labels=[label]), 1)

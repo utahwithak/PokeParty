@@ -213,6 +213,12 @@ public nonisolated struct ThreeVThreeBattle {
     /// before it can act (`quickSwapTurns`), while team B's active carries on.
     public var teamASwappingIn = false
 
+    /// Resume a research rollout on the original shared clock (zero preserves normal battles).
+    public var startingTime = 0
+    public var startingPendingFastA: PendingFastTiming?
+    public var startingPendingFastB: PendingFastTiming?
+    public var startingAfterChargedMove = false
+
     /// Turns farming on, driven by the learned farm-vs-switch policy. A no-op when
     /// `net` is nil: ungated farming (every safe window) measured as a wash in
     /// rl `--farm-eval`, so farming is only worth enabling with the policy picking
@@ -361,13 +367,14 @@ public nonisolated struct ThreeVThreeBattle {
         var activeB = min(max(leadB, 0), teamB.count - 1)
         var entrancesA = [activeA]
         var entrancesB = [activeB]
-        var globalTime = 0
+        var globalTime = max(0, startingTime)
         var timedOut = false
         // Time of each side's last voluntary switch (for the switch timer). Start
         // off-cooldown so a turn-0 safe-swap is allowed.
-        var lastSwitchA = startingSwitchCooldownA.map { max(0, $0) - Self.switchTimerMs }
-            ?? (teamASwitchLockedAtStart ? 0 : -Self.switchTimerMs)
-        var lastSwitchB = startingSwitchCooldownB.map { max(0, $0) - Self.switchTimerMs } ?? -Self.switchTimerMs
+        var lastSwitchA = startingSwitchCooldownA.map { globalTime + max(0, $0) - Self.switchTimerMs }
+            ?? (teamASwitchLockedAtStart ? globalTime : globalTime - Self.switchTimerMs)
+        var lastSwitchB = startingSwitchCooldownB.map { globalTime + max(0, $0) - Self.switchTimerMs }
+            ?? globalTime - Self.switchTimerMs
 
         // Safety bound: at most (all Pokémon faint) + 1 faint-ended segments, plus —
         // with voluntary switching — one interrupt-ended segment per switch-timer
@@ -382,10 +389,23 @@ public nonisolated struct ThreeVThreeBattle {
         let ledger = BlindLedger()
         // Each side's fast move under way when the last segment stopped short of a faint (an interrupt), and
         // whether that stop came right after a charged move (a swap then is free).
-        var carried: [(elapsedTurns: Int, cooldown: Int)?] = [nil, nil]
-        var afterChargedMove = false
+        var carried: [(elapsedTurns: Int, cooldown: Int)?] = [startingPendingFastA, startingPendingFastB].map {
+            $0.map { (elapsedTurns: $0.elapsedTurns, cooldown: $0.cooldown) }
+        }
+        var afterChargedMove = startingAfterChargedMove
 
-        while segment < maxSegments {
+        func timing(_ side: Int, switchedA: Bool = false, switchedB: Bool = false) -> SwitchTiming {
+            let pending = carried.enumerated().map { i, value -> PendingFastTiming? in
+                guard !(i == 0 ? switchedA : switchedB), let value else { return nil }
+                return PendingFastTiming(elapsedTurns: value.elapsedTurns, cooldown: value.cooldown)
+            }
+            let cooldowns = [max(0, lastSwitchA + Self.switchTimerMs - globalTime),
+                             max(0, lastSwitchB + Self.switchTimerMs - globalTime)]
+            return SwitchTiming(ownCooldown: cooldowns[side], opponentCooldown: cooldowns[1 - side],
+                ownFast: pending[side], opponentFast: pending[1 - side], afterChargedMove: afterChargedMove)
+        }
+
+        while segment < maxSegments && globalTime <= battleTimeLimit {
             segment += 1
 
             // Which side (if any) voluntarily switched into this segment, and the
@@ -408,7 +428,7 @@ public nonisolated struct ThreeVThreeBattle {
                 var aTarget = aCanSwitch ? resolvedSwitchTarget(
                     side: 0, team: teamA, fainted: faintedA, active: activeA,
                     opponent: teamB[activeB], teamShields: teamAShields, opponentShields: teamBShields,
-                    time: globalTime, opponentLocked: false, mandatory: false) {
+                    time: globalTime, opponentLocked: false, mandatory: false, timing: timing(0)) {
                         boundarySwitchTarget(
                             team: teamA, fainted: faintedA, active: activeA,
                             opponent: teamB[activeB], teamShields: teamAShields, opponentShields: teamBShields)
@@ -416,7 +436,7 @@ public nonisolated struct ThreeVThreeBattle {
                 var bTarget = bCanSwitch ? resolvedSwitchTarget(
                     side: 1, team: teamB, fainted: faintedB, active: activeB,
                     opponent: teamA[activeA], teamShields: teamBShields, opponentShields: teamAShields,
-                    time: globalTime, opponentLocked: false, mandatory: false) {
+                    time: globalTime, opponentLocked: false, mandatory: false, timing: timing(1)) {
                         boundarySwitchTarget(
                             team: teamB, fainted: faintedB, active: activeB,
                             opponent: teamA[activeA], teamShields: teamBShields, opponentShields: teamAShields)
@@ -454,7 +474,8 @@ public nonisolated struct ThreeVThreeBattle {
                     if aSwitched, bCanSwitch, let c = resolvedSwitchTarget(
                         side: 1, team: teamB, fainted: faintedB, active: activeB,
                         opponent: teamA[activeA], teamShields: teamBShields, opponentShields: teamAShields,
-                        time: globalTime, opponentLocked: true, mandatory: false, heuristic: {
+                        time: globalTime, opponentLocked: true, mandatory: false,
+                        timing: timing(1, switchedA: true), heuristic: {
                             reactiveSwitchTarget(
                                 team: teamB, fainted: faintedB, active: activeB,
                                 opponent: teamA[activeA], teamShields: teamBShields, opponentShields: teamAShields)
@@ -471,7 +492,8 @@ public nonisolated struct ThreeVThreeBattle {
                     } else if bSwitched, aCanSwitch, let c = resolvedSwitchTarget(
                         side: 0, team: teamA, fainted: faintedA, active: activeA,
                         opponent: teamB[activeB], teamShields: teamAShields, opponentShields: teamBShields,
-                        time: globalTime, opponentLocked: true, mandatory: false, heuristic: {
+                        time: globalTime, opponentLocked: true, mandatory: false,
+                        timing: timing(0, switchedB: true), heuristic: {
                             reactiveSwitchTarget(
                                 team: teamA, fainted: faintedA, active: activeA,
                                 opponent: teamB[activeB], teamShields: teamAShields, opponentShields: teamBShields)
@@ -693,7 +715,7 @@ public nonisolated struct ThreeVThreeBattle {
                 if let n = resolvedSwitchTarget(
                     side: 0, team: teamA, fainted: faintedA, active: activeA,
                     opponent: teamB[activeB], teamShields: teamAShields, opponentShields: teamBShields,
-                    time: globalTime, opponentLocked: false, mandatory: true, heuristic: {
+                    time: globalTime, opponentLocked: false, mandatory: true, timing: timing(0), heuristic: {
                         chooseNext(team: teamA, fainted: faintedA, teamShields: teamAShields,
                                    opponent: teamB[activeB], opponentShields: teamBShields)
                     }) {
@@ -703,7 +725,7 @@ public nonisolated struct ThreeVThreeBattle {
                 if let n = resolvedSwitchTarget(
                     side: 1, team: teamB, fainted: faintedB, active: activeB,
                     opponent: teamA[activeA], teamShields: teamBShields, opponentShields: teamAShields,
-                    time: globalTime, opponentLocked: false, mandatory: true, heuristic: {
+                    time: globalTime, opponentLocked: false, mandatory: true, timing: timing(1), heuristic: {
                         chooseNext(team: teamB, fainted: faintedB, teamShields: teamBShields,
                                    opponent: teamA[activeA], opponentShields: teamAShields)
                     }) {
@@ -715,6 +737,7 @@ public nonisolated struct ThreeVThreeBattle {
             if globalTime > battleTimeLimit { timedOut = true; break }
         }
 
+        if globalTime > battleTimeLimit { timedOut = true }
         let result = Self.tally(
             teamA: teamA, teamB: teamB,
             faintedA: faintedA, faintedB: faintedB,
@@ -733,6 +756,7 @@ public nonisolated struct ThreeVThreeBattle {
         side: Int, team: [BattlePokemon], fainted: Set<Int>, active: Int,
         opponent: BattlePokemon, teamShields: Int, opponentShields: Int,
         time: Int, opponentLocked: Bool, mandatory: Bool,
+        timing: SwitchTiming? = nil,
         heuristic: () -> Int?
     ) -> Int? {
         guard let hook = switchDecisionHook,
@@ -745,6 +769,7 @@ public nonisolated struct ThreeVThreeBattle {
             opponentShields: opponentShields, time: time,
             opponentLocked: opponentLocked, mandatory: mandatory)
         ctx.suggestion = .some(suggested)
+        ctx.timing = timing
         switch hook(ctx) {
         case .heuristic:
             return suggested

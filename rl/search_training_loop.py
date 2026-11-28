@@ -40,7 +40,7 @@ def episode_rows(case, episode, iteration):
     names = episode['featureNames']
     rows = []
     for label in episode['labels']:
-        public = {'own', 'active', 'ownShields', 'opponentShields', 'opponent', 'history', 'opponentOthers', 'mandatory', 'locked', 'clock'}
+        public = {'own', 'active', 'ownShields', 'opponentShields', 'opponent', 'history', 'opponentOthers', 'mandatory', 'locked', 'clock', 'timing'}
         if set(label['observation']) != public:
             raise ValueError('unexpected fields crossed the public observation boundary')
         if len(label['x']) != len(names) or label['c'] not in label['legal'] or label['chosen'] not in label['legal']:
@@ -114,7 +114,7 @@ def main():
             'Root-sampled rollout search, not full POMCP or minimax.',
             'Sampled worlds use ranked move/stat priors, coarse HP and broad energy hypotheses; they are not a calibrated posterior.',
             'Confirmed observed faints are excluded; unobserved status and stale last-seen counts remain approximate.',
-            'Snapshot rollouts restart their clock, omit pending fast moves and approximate switch timers.',
+            'Timing assumes exact public animation/counter tracking; counter-swap phases and hidden ability state remain approximate.',
             'Simulator switch seams may use hidden state to decide when policies are called.',
             'Analytic parity is a training preflight, not evidence of battle skill.'])
 

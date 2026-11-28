@@ -31,6 +31,7 @@ struct SwitchLabObservation: Codable, Equatable {
     let mandatory: Bool
     let locked: Bool
     let clock: Int
+    let timing: SwitchTiming
 
     var backups: [Int] { own.indices.filter { own[$0].alive && $0 != active } }
     var legal: [Int] { (mandatory ? [] : [0]) + backups.indices.map { $0 + 1 } }
@@ -39,6 +40,7 @@ struct SwitchLabObservation: Codable, Equatable {
     func validate() {
         precondition((1...3).contains(own.count) && own.indices.contains(active))
         precondition(history.count <= 3 && (0...2).contains(opponentOthers))
+        precondition(mandatory || timing.ownCooldown == 0)
         precondition(!legal.isEmpty && opponent.charged.count <= 2 && history.allSatisfy { $0.charged.count <= 2 })
         precondition(own.allSatisfy { $0.charged.count <= 2 && !$0.charged.isEmpty && (0...100).contains($0.energy) && $0.maxHP > 0 })
     }
@@ -55,12 +57,17 @@ final class SwitchLabLedger {
             seen[lastActive] = .init(species: old.species, hpBar: 0, charged: old.charged, knownFainted: true)
         }
         let bar = (10 * Double(p.hp) / Double(max(p.stats.hp, 1))).rounded() / 10
-        seen[p.speciesId] = .init(species: p.speciesId, hpBar: bar, charged: view.opponentSeenMoves, knownFainted: false)
+        // A resumed engine ledger starts empty. Its first view must not erase moves
+        // already revealed before the rollout snapshot.
+        let charged = (seen[p.speciesId]?.charged ?? []) + view.opponentSeenMoves
+        let unique = charged.reduce(into: [String]()) { ids, id in if !ids.contains(id) { ids.append(id) } }
+        seen[p.speciesId] = .init(species: p.speciesId, hpBar: bar, charged: Array(unique.prefix(2)), knownFainted: false)
         others = view.opponentOthersAlive
         lastActive = p.speciesId
     }
 
     func snapshot(_ context: SwitchContext) -> SwitchLabObservation {
+        guard let timing = context.timing else { preconditionFailure("switch timing is required by the belief lab") }
         let p = context.opponent
         let hp = p.startHp > 0 ? p.startHp : p.stats.hp
         let visible = SwitchLabObservation.Seen(species: p.speciesId,
@@ -76,7 +83,8 @@ final class SwitchLabLedger {
         return SwitchLabObservation(own: own, active: context.active, ownShields: context.teamShields,
             opponentShields: context.opponentShields, opponent: visible,
             history: seen.values.sorted { $0.species < $1.species }, opponentOthers: others,
-            mandatory: context.mandatory, locked: context.opponentLocked, clock: context.time)
+            mandatory: context.mandatory, locked: timing.opponentCooldown > 0,
+            clock: context.time, timing: timing)
     }
 }
 
@@ -87,6 +95,7 @@ final class BeliefSwitchLab {
     let seed: UInt64
     let student: PolicyMLP?
     let threshold = 0.05
+    var searchDecisionMilliseconds: [Double] = []
 
     init(catalog: [PoolEntry], worlds: Int, seed: UInt64, weights: String?) throws {
         self.catalog = catalog
@@ -109,7 +118,9 @@ final class BeliefSwitchLab {
         (0..<3).flatMap { i in ["species", "hp_bar", "charge0_id", "charge1_id", "known_fainted"].map { "seen_\(i)_\($0)" } } +
         ["opponent_species", "opponent_hp_bar", "opponent_attack_prior", "opponent_defense_prior", "opponent_hp_prior",
          "opponent_fast_prior", "opponent_charge0_prior", "opponent_charge1_prior", "own_shields", "opponent_shields",
-         "opponent_others", "mandatory", "locked", "clock", "active_slot", "base_stay", "base_backup1", "base_backup2"]
+         "opponent_others", "mandatory", "locked", "clock", "active_slot", "base_stay", "base_backup1", "base_backup2",
+         "own_switch_cooldown", "opponent_switch_cooldown", "own_fast_pending", "own_fast_elapsed", "own_fast_cooldown",
+         "opponent_fast_pending", "opponent_fast_elapsed", "opponent_fast_cooldown", "after_charged_move"]
 
     func prior(_ visible: SwitchLabObservation.Seen) -> BattlePokemon {
         guard let entry = catalog.first(where: { $0.id == visible.species }) else {
@@ -187,6 +198,12 @@ final class BeliefSwitchLab {
               Double(observation.ownShields) / 2, Double(observation.opponentShields) / 2, Double(observation.opponentOthers) / 2,
               observation.mandatory ? 1 : 0, observation.locked ? 1 : 0, Double(observation.clock) / 240_000, Double(observation.active) / 3,
               base == 0 ? 1 : 0, base == 1 ? 1 : 0, base == 2 ? 1 : 0]
+        let timing = observation.timing
+        x += [Double(timing.ownCooldown) / 30_000, Double(timing.opponentCooldown) / 30_000,
+              timing.ownFast == nil ? 0 : 1, Double(timing.ownFast?.elapsedTurns ?? 0) / 5,
+              Double(timing.ownFast?.cooldown ?? 0) / 2500,
+              timing.opponentFast == nil ? 0 : 1, Double(timing.opponentFast?.elapsedTurns ?? 0) / 5,
+              Double(timing.opponentFast?.cooldown ?? 0) / 2500, timing.afterChargedMove ? 1 : 0]
         precondition(x.count == Self.names.count)
         return x
     }
@@ -202,6 +219,8 @@ final class BeliefSwitchLab {
     /// All inputs to sampling come from the serialized observation and frozen public catalog.
     /// This is root-sampling rollout search, not a complete POMCP implementation.
     func values(_ observation: SwitchLabObservation) -> [Double] {
+        let started = ProcessInfo.processInfo.systemUptime
+        defer { searchDecisionMilliseconds.append((ProcessInfo.processInfo.systemUptime - started) * 1000) }
         observation.validate()
         var result = [Double](repeating: 0, count: 3)
         var rng = SplitMix64(state: seed)
@@ -227,7 +246,10 @@ final class BeliefSwitchLab {
             // Common sampled worlds for every root action; never optimize actions separately per hidden truth.
             for choice in observation.legal {
                 let target = observation.target(choice)
-                guard let lead = ownIndices.firstIndex(of: target) else { continue }
+                guard let targetIndex = ownIndices.firstIndex(of: target) else { continue }
+                guard let lead = observation.mandatory ? targetIndex : ownIndices.firstIndex(of: observation.active) else {
+                    preconditionFailure("voluntary switch requires a living active member")
+                }
                 var battle = ThreeVThreeBattle(teamA: own, teamB: opponent, leadA: lead,
                     shieldsA: observation.ownShields, shieldsB: observation.opponentShields,
                     switchPolicy: .teamOrder, optimalShields: false, voluntarySwitching: true)
@@ -240,10 +262,16 @@ final class BeliefSwitchLab {
                     battle.startingHpFractionB[i] = Double(member.startHp) / Double(max(member.stats.hp, 1))
                     battle.startingEnergyB[i] = member.startEnergy
                 }
-                battle.startingSwitchCooldownA = choice > 0 && !observation.mandatory ? 30_000 : 0
-                battle.startingSwitchCooldownB = observation.locked ? 30_000 : 0
-                battle.teamASwappingIn = choice > 0 && !observation.mandatory
-                installPolicies(&battle, learner: true, suppressOpening: true)
+                battle.startingTime = observation.clock
+                battle.startingSwitchCooldownA = observation.timing.ownCooldown
+                battle.startingSwitchCooldownB = observation.timing.opponentCooldown
+                battle.startingPendingFastA = observation.timing.ownFast
+                battle.startingPendingFastB = observation.timing.opponentFast
+                battle.startingAfterChargedMove = observation.timing.afterChargedMove
+                // Let the orchestrator execute the root swap: its outgoing fast attack and
+                // charged-end timing must follow the same rules as the actual episode.
+                let opening: SwitchDecision? = observation.mandatory ? nil : choice == 0 ? .stay : .switchTo(targetIndex)
+                installPolicies(&battle, learner: true, opening: opening, history: observation)
                 let outcome = battle.run()
                 result[choice] += outcome.winner == .teamA ? 1 : outcome.winner == .tie ? 0.5 : 0
             }
@@ -261,25 +289,40 @@ final class BeliefSwitchLab {
         let y: Int
     }
 
-    func installPolicies(_ battle: inout ThreeVThreeBattle, learner: Bool, suppressOpening: Bool = false,
-                         collect: ((Label) -> Void)? = nil, search: Bool = false) {
+    func installPolicies(_ battle: inout ThreeVThreeBattle, learner: Bool, opening: SwitchDecision? = nil,
+                         history: SwitchLabObservation? = nil, collect: ((Label) -> Void)? = nil,
+                         search: Bool = false, opponentStyle: String = "balanced") {
         let ledgers = [SwitchLabLedger(), SwitchLabLedger()]
+        if let history {
+            ledgers[0].seen = Dictionary(uniqueKeysWithValues: history.history.map { ($0.species, $0) })
+            ledgers[0].others = history.opponentOthers
+            ledgers[0].lastActive = history.opponent.species
+        }
+        var opening = opening
         let spam: (Int) -> BlindPlayer = { side in
             { b, i, view in
                 ledgers[side].observe(view)
                 let me = b.pokemon[i]
                 let ready = me.chargedMoves.indices.filter { me.chargedMoves[$0].energy <= me.energy }
+                if side == 1 && opponentStyle == "patient" {
+                    let strongest = me.chargedMoves.indices.max { me.chargedMoves[$0].power < me.chargedMoves[$1].power }
+                    return chargedAction(b, i, strongest.flatMap { ready.contains($0) ? $0 : nil })
+                }
                 return chargedAction(b, i, ready.min { me.chargedMoves[$0].energy < me.chargedMoves[$1].energy })
             }
         }
         battle.blindPlayers = [spam(0), spam(1)]
         battle.blindMoveGuess = { truth, seen in self.prior(.init(species: truth.speciesId, hpBar: 1, charged: seen, knownFainted: false)).chargedMoves }
         // Own HP, own energy and visible shield count only; no incoming move identity/damage.
-        battle.shieldDecisionHook = { _, x, _ in x[0] < 0.6 || x[3] > 0.5 }
+        battle.shieldDecisionHook = { side, x, _ in
+            if side == 1 && opponentStyle == "pressure" { return true }
+            if side == 1 && opponentStyle == "patient" { return x[0] < 0.45 }
+            return x[0] < 0.6 || x[3] > 0.5
+        }
         battle.switchDecisionHook = { context in
             let observation = ledgers[context.side].snapshot(context)
             let base = self.baseline(observation)
-            if suppressOpening && context.time == 0 && context.side == 0 { return .stay }
+            if context.side == 0, let decision = opening { opening = nil; return decision }
             guard context.side == 0 else { return SwitchObservation.decision(for: base, context) }
             var chosen = learner ? self.action(observation) : base
             if observation.legal.count > 1 && (collect != nil || search) {
@@ -317,15 +360,20 @@ final class BeliefSwitchLab {
                                        optimalShields: false, voluntarySwitching: true)
         var labels: [Label] = []
         let collect = CommandLine.arguments.contains("--collect")
+        let opponentStyle = stringFlag("--belief-opponent") ?? "balanced"
+        guard ["balanced", "pressure", "patient"].contains(opponentStyle) else { fatalError("unknown observable opponent") }
         lab.installPolicies(&battle, learner: lab.student != nil,
-            collect: collect ? { labels.append($0) } : nil, search: CommandLine.arguments.contains("--belief-search-player"))
+            collect: collect ? { labels.append($0) } : nil, search: CommandLine.arguments.contains("--belief-search-player"),
+            opponentStyle: opponentStyle)
         let result = battle.run()
         struct Episode: Encodable {
             let featureNames: [String]; let score: Double; let labels: [Label]
+            let searchDecisionMilliseconds: [Double]
             let information = "public observation + ranked priors; restricted simulator research task"
         }
         let score: Double = result.winner == .teamA ? 1 : result.winner == .tie ? 0.5 : 0
-        try encoder.encode(Episode(featureNames: names, score: score, labels: labels))
+        try encoder.encode(Episode(featureNames: names, score: score, labels: labels,
+                                   searchDecisionMilliseconds: lab.searchDecisionMilliseconds))
             .write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
     }
 }

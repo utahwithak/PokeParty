@@ -31,6 +31,58 @@ private func team(_ prefix: String, atk: Double, def: Double, hp: Int) -> [Battl
 
 @Suite struct ThreeVThreeBattleTests {
 
+    @Test func resumedBattleUsesRemainingSharedClock() {
+        let a = team("A", atk: 100, def: 200, hp: 1000)
+        let b = team("B", atk: 100, def: 200, hp: 1000)
+        var battle = ThreeVThreeBattle(teamA: a, teamB: b, optimalShields: false)
+        battle.startingTime = 239_000
+        battle.blindPlayers = [{ _, _, _ in nil }, { _, _, _ in nil }]
+        let log = battle.runRecorded()
+        #expect(log.result.timedOut)
+        #expect(log.result.survivorsA == 3 && log.result.survivorsB == 3)
+        #expect(log.segments.first?.log.frames.first?.timeMs == 239_000)
+        #expect((log.segments.last?.log.frames.last?.timeMs ?? 0) <= 240_500)
+    }
+
+    @Test func forcedReplacementPreservesRemainingSwitchTimers() {
+        let a = team("A", atk: 100, def: 100, hp: 200)
+        let b = team("B", atk: 200, def: 100, hp: 200)
+        var battle = ThreeVThreeBattle(teamA: a, teamB: b, optimalShields: false, voluntarySwitching: true)
+        battle.startingTime = 200_000
+        battle.startingHpFractionA = [0: 1.0 / 200]
+        battle.startingSwitchCooldownA = 5_000
+        battle.startingSwitchCooldownB = 17_000
+        battle.blindPlayers = [{ _, _, _ in nil }, { _, _, _ in nil }]
+        var replacement: SwitchContext?
+        battle.switchDecisionHook = { context in
+            if context.side == 0 && context.mandatory && replacement == nil { replacement = context }
+            return context.mandatory ? .switchTo(SwitchObservation.backups(context)[0]) : .stay
+        }
+        _ = battle.run()
+        #expect(replacement != nil)
+        if let context = replacement {
+            let elapsed = context.time - 200_000
+            #expect(context.timing?.ownCooldown == max(0, 5_000 - elapsed))
+            #expect(context.timing?.opponentCooldown == max(0, 17_000 - elapsed))
+            #expect(context.timing?.ownFast == nil)
+        }
+    }
+
+    @Test func resumedPendingAttackStillLandsBeforeTimeout() {
+        var a = makePoke("A", type: "normal", atk: 100, def: 100, hp: 1000)
+        a.fastMove = BattleMove(from: Move(moveId: "slow", name: "Slow", type: "normal", power: 20,
+            energy: 0, energyGain: 0, cooldown: 2500, turns: 5, buffs: nil, buffTarget: nil, buffApplyChance: nil))
+        let b = makePoke("B", type: "normal", atk: 100, def: 100, hp: 1000)
+        func remainingHP(carried: Bool) -> Double {
+            var battle = ThreeVThreeBattle(teamA: [a], teamB: [b], optimalShields: false)
+            battle.startingTime = 239_000
+            battle.blindPlayers = [{ _, _, _ in nil }, { _, _, _ in nil }]
+            if carried { battle.startingPendingFastA = .init(elapsedTurns: 4, cooldown: 500) }
+            return battle.run().hpRemainingB
+        }
+        #expect(remainingHP(carried: true) < remainingHP(carried: false))
+    }
+
     @Test func strongerTeamWins() {
         let a = team("A", atk: 150, def: 115, hp: 160)
         let b = team("B", atk: 128, def: 100, hp: 135)

@@ -1113,3 +1113,95 @@ two sampled worlds and two fresh four-team fields (24 paired games). Both
 boundary assertions and automatic per-field reporting passed. This small wiring
 check is not a quality benchmark: search varied from −4.17 to +16.67 percentage
 points between its fields, and the student regressed on both.
+
+## Search fidelity and direct evaluation checkpoint (2026-11-28)
+
+The next stage tests search itself before spending another round on student
+training. `ThreeVThreeBattle` now supports resuming at an elapsed shared battle
+time with pending fast attacks and charged-end timing. Switch contexts carry
+remaining switch cooldowns and pending-attack timing. The lab serializes those
+fields, includes them in its student input schema (now 114 features), and uses
+them to resume sampled worlds. Old 105-feature students fail the existing exact
+feature-name check rather than silently run with incompatible inputs.
+
+Voluntary root choices now go through the actual orchestrator switch path,
+preserving the outgoing attack, quick-swap cost and free charged-end swap rules.
+Forced replacements retain their existing switch cooldown. Rollouts also seed
+the observer's last-seen history, and later views merge revealed charged moves
+instead of erasing earlier knowledge when the resumed engine ledger is empty.
+This improves continuation fidelity; it is not a full engine-state checkpoint.
+Counter-swap phases, opponent prior moves/stats, unobserved abilities/status and
+some stale last-seen state remain approximate. Exact animation/counter tracking
+is assumed in this experiment and has not been implemented from live video.
+
+`rl/evaluate_belief_search.py` freezes the engine, inputs and relevant sources,
+excludes prior consumed rosters, and compares baseline versus online search on
+identical roster pairings and both team assignments. The learner's throw/shield
+rules remain constant. Opponents vary across three simple styles: balanced uses
+the safe baseline, pressure shields every available charged attack, and patient
+waits for its highest-power charged move and shields only below 45% HP. All use
+the safe switch heuristic. Search always assumes balanced opponent behavior in
+its rollouts; it receives no true opponent-style label.
+
+The predeclared descriptive checkpoint requires at least two percentage points
+of pooled score improvement, positive differences on at least three quarters of
+the roster fields, a positive pooled difference against every opponent style,
+and search p95 at most 100 ms. These are engineering criteria, not a statistical
+confidence bound or incumbent promotion. Rosters and pairings are correlated.
+Timing uses the monotonic in-process clock around sampled-world search, excludes
+process startup/I/O and is measured with two concurrent CLI workers. Device
+latency and complete live decision latency still require separate measurement.
+
+The first integration check (`belief-search-fidelity-smoke-001`) completed 72
+paired comparisons using two fresh four-team fields and two sampled worlds.
+It passed wiring checks but failed field/style replication. The initial larger
+run (`belief-search-fidelity-001`) was deliberately interrupted after the
+revealed-move-history bug was found. Its consumed rosters remain excluded and
+its incomplete results are not used as the corrected version's quality result.
+
+```sh
+rl/venv/bin/python rl/evaluate_belief_search.py \
+    rl/runs/belief-loop-001 \
+    --output rl/runs/belief-search-fidelity-002 \
+    --exclude-teams rl/runs/belief-search-fidelity-001/all_seen_teams.json \
+    --fields 4 --teams 16 --worlds 16 --workers 2 --seed 1800001
+```
+
+This corrected experiment schedules 2,880 paired comparisons (5,760 actual
+battles) across four fresh 16-team fields, both assignments and three styles.
+The frozen-engine public-boundary audit passes: contradictory hidden extras
+leave query bytes unchanged, while known own energy changes features. No
+student is trained in this stage, and no incumbent or live weight is promoted.
+
+Validation includes 89 Python tests, 23 orchestrator Swift tests (including
+remaining-clock, forced-replacement cooldown and pending-attack timeout cases),
+two observable-switch privacy tests, a rebuilt release CLI and a successful
+Xcode app build. The concurrency boundary check also passes.
+
+`belief-search-fidelity-002` completed all 2,880 paired comparisons and passed
+every predeclared descriptive criterion. Baseline score was 49.64%; online search
+scored 60.42%, a **10.78-percentage-point gain** (ties count as half a win).
+
+| Fresh field seed | Paired comparisons | Search minus baseline |
+| --- | --- | --- |
+| 1800001 | 720 | +12.01 percentage points |
+| 1800002 | 720 | +12.08 percentage points |
+| 1800003 | 720 | +9.79 percentage points |
+| 1800004 | 720 | +9.24 percentage points |
+
+| Opponent style | Paired comparisons | Search minus baseline |
+| --- | --- | --- |
+| Balanced | 960 | +13.44 percentage points |
+| Pressure | 960 | +12.50 percentage points |
+| Patient | 960 | +6.41 percentage points |
+
+Across 20,896 search decisions, CLI search latency was 14.94 ms median,
+47.66 ms p95 and 73.30 ms maximum. The per-field/style replication and measured
+cost justify continuing the search path. They do not establish a champion or
+live-play improvement, and differences from earlier experiments cannot isolate
+the effect of any one fidelity fix because fields, styles and sample count also
+changed. The student-transfer problem remains unresolved. The next gate is a
+fair comparison against the incumbent with an explicit observation contract,
+followed by selective learned corrections only after validating that reference.
+Preserve this run's `all_seen_teams.json` for subsequent untouched evaluation.
+The 1,730-variant bank, archived champion and deployed weights are preserved.

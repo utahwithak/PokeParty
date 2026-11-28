@@ -26,6 +26,36 @@ public nonisolated enum SwitchDecision: Sendable {
     case heuristic
 }
 
+/// Timing of a visible fast attack already underway at a segment boundary.
+/// Research callers assume animation timing is tracked exactly; no move or damage is included.
+public nonisolated struct PendingFastTiming: Codable, Equatable, Sendable {
+    public let elapsedTurns: Int
+    public let cooldown: Int
+
+    public init(elapsedTurns: Int, cooldown: Int) {
+        self.elapsedTurns = elapsedTurns
+        self.cooldown = cooldown
+    }
+}
+
+/// Clock/counter information needed to resume a switch decision without a fresh battle.
+public nonisolated struct SwitchTiming: Codable, Equatable, Sendable {
+    public let ownCooldown: Int
+    public let opponentCooldown: Int
+    public let ownFast: PendingFastTiming?
+    public let opponentFast: PendingFastTiming?
+    public let afterChargedMove: Bool
+
+    public init(ownCooldown: Int, opponentCooldown: Int, ownFast: PendingFastTiming?,
+                opponentFast: PendingFastTiming?, afterChargedMove: Bool) {
+        self.ownCooldown = ownCooldown
+        self.opponentCooldown = opponentCooldown
+        self.ownFast = ownFast
+        self.opponentFast = opponentFast
+        self.afterChargedMove = afterChargedMove
+    }
+}
+
 /// Everything a switch decision may legitimately look at.
 public nonisolated struct SwitchContext: Sendable {
     public let side: Int                  // 0 = team A, 1 = team B
@@ -41,6 +71,7 @@ public nonisolated struct SwitchContext: Sendable {
     /// The built-in heuristic's choice (team index; nil = stay), when it was worked out — the net learns when
     /// to overrule it rather than rediscovering it from features too thin to rank the matchups.
     public var suggestion: Int?? = nil
+    public var timing: SwitchTiming? = nil
 
     public init(
         side: Int,
