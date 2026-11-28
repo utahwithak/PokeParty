@@ -24,6 +24,8 @@ def main():
     parser.add_argument('--eval-teams', type=int, default=40)
     parser.add_argument('--confirm-teams', type=int, default=60)
     parser.add_argument('--workers', type=int, default=4)
+    parser.add_argument('--objective', choices=['centered', 'base-advantage'], default='base-advantage')
+    parser.add_argument('--mask-team-context', action='store_true', help='same-width own-bench input ablation')
     args = parser.parse_args()
     if min(args.eval_teams, args.confirm_teams) < 4 or args.workers < 1 or min(args.eval_seeds) < 0:
         parser.error('invalid evaluation parameters')
@@ -72,9 +74,10 @@ def main():
     manifest = {'schemaVersion': 1, 'status': 'running', 'deployment': 'unchanged', 'sourceRun': str(source),
                 'sourceManifestSHA256': digest(source / 'manifest.json'), 'datasetSHA256': digest(output / 'throw_dataset.jsonl'),
                 'originalCandidateSHA256': digest(original), 'generatorSHA256': digest(generator),
+                'experiment': {'objective': args.objective, 'maskTeamContext': args.mask_team_context},
                 'trainerSHA256': {p.name: digest(p) for p in trainer.iterdir()}, 'extraExclusionsSHA256': extra_hashes,
                 'pythonVersion': sys.version, 'numpyVersion': numpy.__version__, 'conditions': [],
-                'limitations': ['Same archived labels and architecture; only the training objective and abstention fallback change.',
+                'limitations': ['Same archived labels and architecture; selected objective and optional context masking are recorded.',
                                 'Local override metrics are rollout-label diagnostics, not live or independent outcome evidence.',
                                 'The fresh screening comparison is one training seed; acceptance still requires separate confirmation.']}
 
@@ -115,8 +118,11 @@ def main():
 
     try:
         save()
-        execute([sys.executable, trainer / 'train_throw.py', output / 'throw_dataset.jsonl', refined,
-                 '--selection-margin', config['margin'], '--objective', 'base-advantage'], 'train.log')
+        train_command = [sys.executable, trainer / 'train_throw.py', output / 'throw_dataset.jsonl', refined,
+                         '--selection-margin', config['margin'], '--objective', args.objective]
+        if args.mask_team_context:
+            train_command.append('--mask-team-context')
+        execute(train_command, 'train.log')
         manifest['refinedCandidateSHA256'] = digest(refined)
         manifest['localOverrideValidation'] = json.loads(refined.read_text())['overrideValidation']
         reports, controls, screen_rosters = [], [], []

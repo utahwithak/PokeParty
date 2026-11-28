@@ -121,6 +121,7 @@ def main():
     parser.add_argument("--curriculum", type=Path,
                         help="completed label_battler directory; mix train-only repair labels with fresh self-play")
     parser.add_argument("--opponent-population", type=Path, help="frozen policy_population.json archive manifest")
+    parser.add_argument("--team-context", action="store_true", help="experimental 54-feature own-bench throw learner")
     args = parser.parse_args()
     if min(args.train_teams, args.eval_teams) < 4 or args.pool_size < 4:
         parser.error("use at least four teams and a pool of at least four species")
@@ -272,6 +273,8 @@ def main():
                     "--sample", args.sample, "--base-throw", base_chain, "--base-margin", args.margin,
                     "--bias-center", 10, "--offmeta", 0 if supplied else 30,
                     "--out", dataset, "--team-manifest", train_teams]
+        if args.team_context:
+            generate.append("--team-context")
         if supplied:
             generate.extend(["--teams", supplied])
         if curriculum_teams and not supplied:

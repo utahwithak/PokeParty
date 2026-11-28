@@ -287,7 +287,7 @@ public nonisolated struct ThreeVThreeBattle {
 
     /// Wires the blind players into a segment's battle: both see each charged move thrown (the ledger), and each
     /// blind side decides against its belief of the opponent.
-    private func installBlindPlayers(_ battle: Battle, active: [Int], ledger: BlindLedger, othersAlive: [Int]) {
+    private func installBlindPlayers(_ battle: Battle, active: [Int], ledger: BlindLedger, othersAlive: [Int], ownBenches: [[BattlePokemon]]) {
         battle.moveObserver = { [unowned ledger] side, move in
             guard move.energy > 0 else { return }
             ledger.saw(move.moveId, side: side, member: active[side])
@@ -296,6 +296,7 @@ public nonisolated struct ThreeVThreeBattle {
         for side in 0..<2 {
             guard let player = blindPlayers[side] else { continue }
             let other = 1 - side
+            let bench = ownBenches[side]
             battle.actionChooser[side] = { [unowned ledger] b, i in
                 // Nothing affordable: a fast move is the only action (a charged one would be refused).
                 guard b.pokemon[i].chargedMoves.contains(where: { $0.energy <= b.pokemon[i].energy }) else { return nil }
@@ -312,7 +313,7 @@ public nonisolated struct ThreeVThreeBattle {
                 belief.refreshMoves(opponent: b.pokemon[i])
                 return player(b, i, BlindView(opponent: belief, opponentSeenMoves: seen,
                                               opponentsRevealed: ledger.revealed(side: other, current: active[other]),
-                                              myOthersAlive: othersAlive[side], opponentOthersAlive: othersAlive[other]))
+                                              myOthersAlive: othersAlive[side], opponentOthersAlive: othersAlive[other], ownBench: bench))
             }
         }
     }
@@ -622,8 +623,20 @@ public nonisolated struct ThreeVThreeBattle {
                 }
             }
             if blindPlayers.contains(where: { $0 != nil }) {
+                // Benched teammates do not act during a segment. Snapshot only this side's surviving
+                // bench, using the HP/energy carried across previous segments, never the opposing bench.
+                func ownBench(_ team: [BattlePokemon], _ fainted: Set<Int>, _ active: Int) -> [BattlePokemon] {
+                    team.indices.filter { $0 != active && !fainted.contains($0) }.map { index in
+                        var member = team[index]
+                        member.hp = member.startHp > 0 ? min(member.startHp, member.stats.hp) : member.stats.hp
+                        member.energy = member.startEnergy
+                        member.statBuffs = member.startStatBuffs
+                        return member
+                    }
+                }
                 installBlindPlayers(battle, active: [activeA, activeB], ledger: ledger,
-                                    othersAlive: [teamA.count - faintedA.count - 1, teamB.count - faintedB.count - 1])
+                                    othersAlive: [teamA.count - faintedA.count - 1, teamB.count - faintedB.count - 1],
+                                    ownBenches: [ownBench(teamA, faintedA, activeA), ownBench(teamB, faintedB, activeB)])
             }
             battle.simulate()
             globalTime = battle.time
@@ -1194,19 +1207,24 @@ public nonisolated struct BlindView: Sendable {
     /// Pokémon left besides the one on the field, each side (the header's balls).
     public var myOthersAlive: Int
     public var opponentOthersAlive: Int
+    /// Own surviving bench in team-slot order. Nil means unavailable; [] means known to be empty.
+    /// This carries no unrevealed opponent state. Legacy callers may omit it.
+    public var ownBench: [BattlePokemon]?
 
     public init(
         opponent: BattlePokemon,
         opponentSeenMoves: [String],
         opponentsRevealed: Int,
         myOthersAlive: Int,
-        opponentOthersAlive: Int
+        opponentOthersAlive: Int,
+        ownBench: [BattlePokemon]? = nil
     ) {
         self.opponent = opponent
         self.opponentSeenMoves = opponentSeenMoves
         self.opponentsRevealed = opponentsRevealed
         self.myOthersAlive = myOthersAlive
         self.opponentOthersAlive = opponentOthersAlive
+        self.ownBench = ownBench
     }
 }
 

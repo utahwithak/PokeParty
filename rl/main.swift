@@ -1059,12 +1059,36 @@ func rulesBlindPlayer(_ rules: ThrowRules.Rules = .all) -> BlindPlayer {
 /// The throw net's pick, or — with a `base` — the base's pick unless the net predicts another action beats it by
 /// more than `margin` rating (conservative improvement: the net's values are "this, then the base plays on", so
 /// small differences are mostly error, and acting on them every turn compounds).
-func throwNetPlayer(_ net: ThrowPolicyNet, base: BlindPlayer? = nil, margin: Double = 0, keepLethal: Bool = false) -> BlindPlayer {
+/// Experiment-only schema selection. Shipped ThrowPolicyNet continues to require the original 39 features.
+struct ExperimentThrowNet {
+    let mlp: PolicyMLP
+    let teamContext: Bool
+    static let teamFeatureNames = ThrowObservation.featureNames + BlindTeamContext.featureNames
+
+    init(contentsOf url: URL) throws {
+        struct Header: Decodable { let featureNames: [String] }
+        let names = try JSONDecoder().decode(Header.self, from: Data(contentsOf: url)).featureNames
+        teamContext = names == Self.teamFeatureNames
+        mlp = try PolicyMLP(contentsOf: url, expectedFeatures: teamContext ? Self.teamFeatureNames : ThrowObservation.featureNames)
+    }
+
+    func values(me: BattlePokemon, view: BlindView) -> [Double] {
+        mlp.forward(ThrowObservation.capture(me: me, view: view) + (teamContext ? BlindTeamContext.capture(view) : []))
+    }
+}
+
+func trainingThrowFeatures(me: BattlePokemon, view: BlindView) -> [Double] {
+    ThrowObservation.capture(me: me, view: view) +
+        (CommandLine.arguments.contains("--team-context") ? BlindTeamContext.capture(view) : [])
+}
+
+func throwNetPlayer(_ net: ExperimentThrowNet, base: BlindPlayer? = nil, margin: Double = 0, keepLethal: Bool = false) -> BlindPlayer {
     { b, i, v in
         let me = b.pokemon[i]
         let legal = ThrowObservation.legal(me)
         guard legal.count > 1 else { return base?(b, i, v) }
-        let q = net.values(ThrowObservation.capture(me: me, view: v))
+        guard !net.teamContext || v.ownBench != nil else { return base?(b, i, v) }
+        let q = net.values(me: me, view: v)
         let best = legal.max { q[$0.rawValue] < q[$1.rawValue] } ?? .hold
         guard let base else { return chargedAction(b, i, ThrowObservation.moveIndex(best, me)) }
         let baseChoice = base(b, i, v)
@@ -1083,7 +1107,7 @@ func throwNetPlayer(_ net: ThrowPolicyNet, base: BlindPlayer? = nil, margin: Dou
 func throwChain(_ paths: String, margin: Double, keepLethal: Bool = false) throws -> BlindPlayer {
     var player = rulesBlindPlayer()
     for path in paths.split(separator: ",") {
-        player = throwNetPlayer(try ThrowPolicyNet(contentsOf: URL(fileURLWithPath: String(path))), base: player,
+        player = throwNetPlayer(try ExperimentThrowNet(contentsOf: URL(fileURLWithPath: String(path))), base: player,
                                 margin: margin, keepLethal: keepLethal)
     }
     return player
@@ -1117,7 +1141,7 @@ func blindPlayerRegistry() -> [(name: String, play: BlindPlayer?)] {
     let margin = Double(flagValue("--margin", default: 10))
     for (name, path) in [("throw-net", stringFlag("--throw-weights") ?? "\(outDir)/throw_policy.json"),
                          ("throw-cand", stringFlag("--throw-candidate"))] {
-        guard let path, let net = try? ThrowPolicyNet(contentsOf: URL(fileURLWithPath: path)) else { continue }
+        guard let path, let net = try? ExperimentThrowNet(contentsOf: URL(fileURLWithPath: path)) else { continue }
         players.append((name, throwNetPlayer(net)))
         players.append((name + "+", throwNetPlayer(net, base: rulesBlindPlayer(), margin: margin)))
     }
@@ -1339,7 +1363,7 @@ if CommandLine.arguments.contains("--throw-gen") {
                 if let record {
                     let index = chosen?.type == .charged ? chosen?.value : nil
                     let action = legal.first { ThrowObservation.moveIndex($0, me) == index } ?? .hold
-                    record(call, ThrowObservation.capture(me: me, view: v), legal, action)
+                    record(call, trainingThrowFeatures(me: me, view: v), legal, action)
                 }
                 return chosen
             }
@@ -1394,7 +1418,7 @@ if CommandLine.arguments.contains("--throw-gen") {
         print("error: training labels are empty or failed deterministic replay checks"); exit(1)
     }
     let featurePath = "\(outDir)/throw_meta.json"
-    try JSONSerialization.data(withJSONObject: ["featureNames": ThrowObservation.featureNames]).write(to: URL(fileURLWithPath: featurePath))
+    try JSONSerialization.data(withJSONObject: ["featureNames": CommandLine.arguments.contains("--team-context") ? ExperimentThrowNet.teamFeatureNames : ThrowObservation.featureNames]).write(to: URL(fileURLWithPath: featurePath))
     exit(0)
 }
 

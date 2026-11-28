@@ -27,6 +27,7 @@ parser.add_argument("--selection-margin", type=float,
                     help="select checkpoints using conservative overrides at this rating margin")
 parser.add_argument("--objective", choices=["centered", "base-advantage"], default="centered",
                     help="experimental base-relative objective; centered preserves the existing trainer")
+parser.add_argument("--mask-team-context", action="store_true", help="54-feature control: train with own-bench features disabled")
 args = parser.parse_args()
 if args.selection_margin is not None and (args.selection_margin < 0 or not np.isfinite(args.selection_margin)):
     parser.error("selection margin must be finite and nonnegative")
@@ -63,6 +64,11 @@ M = np.asarray(masks, dtype=np.float32)
 V = np.asarray(vals, dtype=np.float32)
 C = np.asarray(chosen, dtype=np.int64)
 assert X.shape[1] == len(names), "feature count mismatch with throw_meta.json"
+context_start = names.index("own_bench_known") if "own_bench_known" in names else None
+if args.mask_team_context:
+    if context_start is None:
+        parser.error("mask-team-context requires the own-bench feature schema")
+    X[:, context_start:] = 0
 mean = (V * M).sum(1, keepdims=True) / M.sum(1, keepdims=True)
 T = (V - mean) * M / 100.0          # centred, in units of 100 rating
 
@@ -91,6 +97,8 @@ def init_layer(fan_in, fan_out):
 W1, b1 = init_layer(X.shape[1], HIDDEN)
 W2, b2 = init_layer(HIDDEN, HIDDEN)
 W3, b3 = init_layer(HIDDEN, ACTIONS)
+if args.mask_team_context:
+    W1[context_start:, :] = 0  # Remains zero under zero-input gradients, including at inference.
 params = [W1, b1, W2, b2, W3, b3]
 
 def forward(x):
@@ -153,7 +161,7 @@ W1, b1, W2, b2, W3, b3 = best_params
 print(f"\nbest checkpoint: val regret {val_regret():.2f} rating per decision")
 OUT.write_text(json.dumps({
     "featureNames": names, "hidden": HIDDEN, "valRegret": round(best, 3),
-    "selectionMargin": args.selection_margin, "objective": args.objective,
+    "selectionMargin": args.selection_margin, "objective": args.objective, "maskedTeamContext": args.mask_team_context,
     "overrideValidation": override_metrics(forward(Xva)[2], Mva, Cva, Vva, args.selection_margin)
         if args.selection_margin is not None else None,
     "greedyValRegret": round(regret_of(legal_pick(forward(Xva)[2])), 3),

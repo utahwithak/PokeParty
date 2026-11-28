@@ -562,3 +562,76 @@ and 902 neutral under the archived rollout labels. The confirmed champion,
 798-variant roster bank, and live weights remain unchanged. The experiment's
 consumed rosters were also exported after completion, with a separate provenance
 sidecar so the original completed manifest was preserved.
+
+## Observable own-bench context experiment
+
+The experimental throw learner now has 54 features: the original 39 plus an
+availability flag and seven fields for each surviving bench slot (presence, HP,
+stored energy, fast damage, charged damage, incoming fast damage, charge readiness).
+Damage is relative to the opponent currently on screen, using the same opponent
+belief as the active player. No opposing bench or unrevealed roster is supplied.
+
+The core `BlindView.ownBench` is optional for existing callers. Nil means unavailable;
+[] means known empty. The 3v3 orchestrator supplies only each player's own surviving
+bench, in slot order, with HP/energy/stat stages carried from earlier segments.
+Bench snapshots stay fixed while a segment runs and refresh at its next boundary.
+`BlindTeamContext` extracts the additional values. Swift tests cover missing/empty
+state, HP/energy/readiness, and the actual blind callback's own-side snapshot.
+
+`train_battler.py --team-context` requests expanded rollout samples. The experiment
+engine can stack a 54-feature stage over existing 39-feature stages, selecting the
+exact feature schema from each weight file. Unknown schemas fail loading, and a
+context stage with unavailable bench data falls back to its base. The shipped
+`ThrowPolicyNet`, bundled weights and live policy remain unchanged and require the
+original schema. Existing population archives also retain their uniform feature
+schema; this experiment is not automatically promoted into that controller.
+
+```sh
+RL_WORKERS=4 rl/venv/bin/python rl/train_battler.py \
+    --run-dir rl/runs/team-context-001 --team-context \
+    --opponent-population rl/runs/population-001/population.json \
+    --exclude-teams rl/runs/team-context-prior-teams.json \
+    --teams rl/runs/team-player-loop-001/iteration-002/training_teams.json \
+    --train-teams 214 --eval-teams 40 --train-seed 810102 \
+    --eval-seeds 1110001,1110002 --sample 25 \
+    --base-chain \
+    rl/runs/team-player-loop-001/iteration-002/training/inputs/throw_base_0.json \
+    rl/runs/team-player-loop-001/iteration-002/training/inputs/throw_base_1.json \
+    rl/runs/team-player-loop-001/iteration-002/training/inputs/throw_base_2.json
+```
+
+This reuses the previous cycle's exact 14 searched/anchor plus 200 broad teams and
+label-generation seed, adding context while preserving the training curriculum.
+Its screening seeds are fresh, with all previous consumed rosters excluded. The
+12-team `team-context-smoke-001` completed label generation, training and six
+screening conditions. All 521 samples had 54 features and available context; the
+small model regressed and was not promoted. The larger experiment is the quality
+test. Replaying an archived legacy regression with the rebuilt engine reproduced
+both policies' scores and ratings exactly.
+
+A matched input ablation is available after training:
+
+```sh
+rl/venv/bin/python rl/refine_throw_policy.py rl/runs/team-context-001 \
+    --output rl/runs/team-context-ablation-001 \
+    --objective centered --mask-team-context \
+    --exclude-teams rl/runs/team-context-prior-teams.json \
+    --eval-seeds 1120001,1120002 --eval-teams 40
+```
+
+`--mask-team-context` keeps the 54-feature architecture and initialization sequence
+but zeros the context inputs and their first-layer weight rows. Zero inputs give
+those rows zero gradients; the saved rows stay zero so the control also ignores
+context at inference. A Python test trains this control and verifies that changing
+bench inputs cannot change its first-layer activations. The refinement tool then
+compares masked and unmasked players on identical fresh matchups. Its reported
+`refined minus original` is **masked minus full-context** in this experiment.
+This can distinguish the effect of bench information from simply enlarging the
+network. Separate fresh confirmation is still required before accepting a player.
+
+For `team-context-001`, all 175,138 regenerated labels and their original 39-feature
+prefixes matched the earlier cycle dataset exactly; only the 15 bench inputs were
+added. The check is saved as `paired-label-check.json`. The small masked-input
+integration run also completed all paired conditions, with both small policies
+failing normal quality gates. It verifies that masking/evaluation works; it does
+not establish a benefit from bench context.
