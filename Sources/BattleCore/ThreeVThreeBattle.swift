@@ -158,6 +158,8 @@ public nonisolated struct ThreeVThreeBattle {
     /// replacement) before the built-in heuristics. Return `.heuristic` to
     /// fall through; invalid targets also fall through.
     public var switchDecisionHook: ((SwitchContext) -> SwitchDecision)?
+    /// Visible field identities and charge timing/banners for public trackers.
+    public var publicObservationHook: ((PublicBattleObservation) -> Void)?
     /// Allow reactive, revealed-info-only voluntary switching at segment boundaries
     /// (turn-0 safe-swap, counter-switch when the opponent reveals a new mon, a
     /// counterswap punishing an opponent locked by its own voluntary switch, catch
@@ -547,6 +549,7 @@ public nonisolated struct ThreeVThreeBattle {
             if let side = voluntarySwitchSide { switchLostTurns = max(0, startCooldown[side] / 500 - 1) }
 
             let battle = Battle(teamA[activeA], teamB[activeB], startTime: globalTime, record: record)
+            battle.publicObservationHook = publicObservationHook
             battle.carriedFastMove = carriedFast
             battle.startCooldown = startCooldown
             // Mid-segment escape (M8.3b): a side that enters this segment stuck in a

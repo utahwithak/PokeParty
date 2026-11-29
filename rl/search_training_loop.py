@@ -93,12 +93,16 @@ def main():
     bundle = args.generator.parent / 'PokePartyCore_BattleCore.bundle'
     if bundle.is_dir():
         shutil.copytree(bundle, engine / bundle.name)
-    for name in ['main.swift', 'BeliefSwitchLab.swift', 'PublicChampionPilot.swift']:
+    for name in ['main.swift', 'BeliefSwitchLab.swift', 'PublicChampionPilot.swift', 'PublicTrackerAudit.swift']:
         shutil.copy2(ROOT / 'rl' / name, engine / name)
     scripts = output / 'source'
     scripts.mkdir()
     for name in ['search_training_loop.py', 'train_search_switch.py', 'train_observable_switch.py', 'throw_training_metrics.py']:
         shutil.copy2(ROOT / 'rl' / name, scripts / name)
+    for path in ['Sources/BattleCore/PublicBattleObservation.swift', 'PokeParty/Engine/OpponentTracker.swift',
+                 'PokeParty/Engine/OpponentCatalog.swift', 'PokeParty/Engine/FormPrintGallery.swift',
+                 'PokeParty/Services/OpponentNameMatcher.swift', 'PokeParty/Services/OpponentTypeReader.swift']:
+        shutil.copy2(ROOT / path, scripts / Path(path).name)
     config = artifacts['manifest']['configuration']
     if {args.seed + 10000, args.seed + 10001} & {config['train_seed'], *[r['seed'] for r in reports]}:
         parser.error('fresh evaluation seeds required')

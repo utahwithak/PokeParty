@@ -98,8 +98,12 @@ def main():
     shutil.copytree(args.generator.parent / 'PokePartyCore_BattleCore.bundle', engine / 'PokePartyCore_BattleCore.bundle')
     snapshot = output / 'source'
     snapshot.mkdir()
-    for name in ['sweep_belief_search.py','BeliefSwitchLab.swift','PublicChampionPilot.swift','main.swift']:
+    for name in ['sweep_belief_search.py','BeliefSwitchLab.swift','PublicChampionPilot.swift', 'PublicTrackerAudit.swift','main.swift']:
         shutil.copy2(ROOT / 'rl' / name, snapshot / name)
+    for path in ['Sources/BattleCore/PublicBattleObservation.swift', 'PokeParty/Engine/OpponentTracker.swift',
+                 'PokeParty/Engine/OpponentCatalog.swift', 'PokeParty/Engine/FormPrintGallery.swift',
+                 'PokeParty/Services/OpponentNameMatcher.swift', 'PokeParty/Services/OpponentTypeReader.swift']:
+        shutil.copy2(ROOT / path, snapshot / Path(path).name)
     commands = [json.loads(line) for line in (source / 'commands.jsonl').read_text().splitlines()]
     pool_size = next(c['argv'][2] for c in commands if '--belief-lab' in c['argv'])
     common = [generator, output / 'inputs', pool_size, output / 'inputs']

@@ -88,6 +88,8 @@ public nonisolated final class Battle {
     public var actionChooser: [((Battle, Int) -> TimelineAction?)?] = [nil, nil]
     /// Called with (attacker index, move) each time a move is used — what both players see on screen.
     public var moveObserver: ((Int, BattleMove) -> Void)?
+    /// Public timing/banner stream, separate from the privileged move callback.
+    public var publicObservationHook: ((PublicBattleObservation) -> Void)?
 
     public init(_ a: BattlePokemon, _ b: BattlePokemon, startTime: Int = 0, record: Bool = false) {
         var a = a
@@ -136,6 +138,7 @@ public nonisolated final class Battle {
         }
         shieldOpportunities = [0, 0]
         frames = []
+        publicObservationHook?(.field(clock: time, species: pokemon.map(\.speciesId)))
         recordFrame(nil)   // initial full-state frame
     }
 
@@ -166,6 +169,7 @@ public nonisolated final class Battle {
     // MARK: - Turn step
 
     private func step() {
+        publicObservationHook?(.running(clock: time))
         roundChargedMoveUsed = 0
         roundShieldUsed = false
 
@@ -327,6 +331,7 @@ public nonisolated final class Battle {
         moveObserver?(ai, move)
 
         if move.energy > 0 {
+            publicObservationHook?(.chargeStarted(clock: time, actor: ai))
             pokemon[ai].energy -= move.energy
             if usePriority && roundChargedMoveUsed > 0 && !roundShieldUsed { time += chargedMinigameTime }
 
@@ -441,6 +446,9 @@ public nonisolated final class Battle {
         }
 
         applyBuffs(move, ai: ai, di: di, shielded: defenderUsedShield, chargedIdx: chargedIdx)
+        if move.energy > 0 {
+            publicObservationHook?(.chargeResolved(clock: time, actor: ai, move: move.moveId))
+        }
 
         if record {
             recordFrame(BattleEvent(

@@ -95,7 +95,7 @@ nonisolated struct OpponentCatalog: Sendable {
         let k = Self.key(name)
         if let e = entries[k] { return e }
         let close = entries.keys.filter { PokemonNameMatching.matches($0, k) }
-        if let best = close.min(by: { (ranked.contains($0) ? 0 : 1, FaintedMessage.editDistance($0, k)) < (ranked.contains($1) ? 0 : 1, FaintedMessage.editDistance($1, k)) }) {
+        if let best = close.min(by: { (ranked.contains($0) ? 0 : 1, ObservationTextMatching.editDistance($0, k)) < (ranked.contains($1) ? 0 : 1, ObservationTextMatching.editDistance($1, k)) }) {
             return entries[best]
         }
         return entry(prefix: k)

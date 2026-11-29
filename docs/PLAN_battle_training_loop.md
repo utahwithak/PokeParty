@@ -1399,3 +1399,55 @@ For the next implementation, preserve these constraints:
 No new prior or selectivity variant was promoted. Unrestricted ranked-prior search
 remains the research reference; the original archived champion, 1,730-variant
 roster bank and deployed weights remain preserved.
+
+### Public tracker observation bridge and passive replay audit
+
+Added `PublicBattleObservation`, a typed Core stream containing visible field
+identities, running-clock ticks, charge starts without move identity, and charge
+banners after the shield decision and effects. `ThreeVThreeBattle` forwards it
+across replacement/switch segments. It never carries opponent energy, IVs,
+fast-move identity or unrevealed moves. The existing privileged `moveObserver`
+retains its behavior for other consumers. Hooks default to nil.
+
+`PublicTrackerAudit.swift` connects that stream to the app's real
+`OpponentTracker`/`OpponentCatalog`, using screen names and the frozen public
+game master/rankings. `--belief-tracker-log PATH` enables passive instrumentation
+for the learner's actual seat. No estimate changes either player's decisions.
+`OpponentTracker.hypotheses(for:at:)` exports paired fast-move probabilities and
+energy bounds, including stored bench energy. The CLI now compiles the shared
+name/type readers; catalog edit-distance calls directly use the same packaged
+function as the former UI wrapper, with identical semantics.
+
+```sh
+rl/venv/bin/python rl/audit_public_tracker.py \
+    rl/runs/public-champion-probes-001 \
+    --output rl/runs/public-tracker-audit-002
+```
+
+All 12 consumed diagnostic cases, covering both actual simulator seats,
+reproduce archived scores and complete public decision labels exactly with the
+passive observer enabled. Across 422 logged observations, 89 opponent charges
+settled into known banners; all hypotheses normalized and stayed within
+0...100 energy; 509 comparisons verified that continuously benched opponents
+did not accrue energy or evidence. These selected cases validate integration,
+not tracker calibration or policy quality. Timing is ideal simulator timing;
+OCR misses/delays and HP-drop evidence are not modeled by this audit.
+
+The initial `public-tracker-audit-001` runner failed before executing a native
+episode because probe directories are numbered from one. Its manifest records
+that failure; the corrected run is `002`. Frozen engines, inputs, source hashes,
+commands, traces and archived decision comparisons are retained.
+
+Validation: 27 orchestrator tests pass, including charge/shield/banner ordering,
+observer-on/off timeline equality and replacement segment coverage. All 99
+Python tests pass, including malformed tracker-history checks; concurrency
+checks pass. The release CLI compiles. App builds passed with the new stream;
+the final catalog dependency adjustment is also checked with Xcode.
+
+Next: serialize and restore the tracker's public tempo memory at midgame
+rollout boundaries, preserving running phase and coupled candidate resources.
+Test continuation equivalence across charges and bench returns before using
+those hypotheses in sampled worlds. Then compare a learner-only tracked-search
+variant against the unchanged research reference on consumed cases, keeping
+opponent policies fixed. Only a promising development result warrants fresh
+confirmation. This passive bridge is not a trained improvement or a promotion.

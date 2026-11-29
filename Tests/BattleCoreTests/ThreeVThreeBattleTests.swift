@@ -31,6 +31,62 @@ private func team(_ prefix: String, atk: Double, def: Double, hp: Int) -> [Battl
 
 @Suite struct ThreeVThreeBattleTests {
 
+    @Test func publicChargeBannerFollowsShieldDecisionAndPreservesPhysics() {
+        var own = makePoke("own", type: "normal", atk: 100, def: 100, hp: 150)
+        own.startingShields = 2
+        var enemy = makePoke("enemy", type: "normal", atk: 120, def: 100, hp: 150)
+        enemy.startEnergy = 100
+        func run(observing: Bool) -> (BattleLog, [String]) {
+            let battle = Battle(own, enemy, record: true)
+            var events: [String] = []
+            if observing {
+                battle.publicObservationHook = { event in
+                    switch event {
+                    case .chargeStarted(_, let actor): events.append("start\(actor)")
+                    case .chargeResolved(_, let actor, let move): events.append("banner\(actor):\(move)")
+                    case .field(_, let species): #expect(species == ["own", "enemy"])
+                    case .running: break
+                    }
+                }
+            }
+            battle.shieldPolicy = { side, _, _ in
+                if observing {
+                    let actor = 1 - side
+                    #expect(events.last == "start\(actor)")
+                    events.append("shield\(side)")
+                }
+                return true
+            }
+            battle.simulate()
+            return (battle.makeLog(), events)
+        }
+        let (observed, events) = run(observing: true)
+        let (control, _) = run(observing: false)
+        #expect(events.prefix(3) == ["start1", "shield0", "banner1:cm_enemy"])
+        #expect(observed.frames == control.frames)
+        #expect(observed.ratingA == control.ratingA)
+        #expect(observed.ratingB == control.ratingB)
+    }
+
+    @Test func publicFieldEventsIncludeReplacementSegments() {
+        let a = team("a", atk: 100, def: 100, hp: 50)
+        let b = team("b", atk: 110, def: 100, hp: 50)
+        var battle = ThreeVThreeBattle(teamA: a, teamB: b, optimalShields: false)
+        var fields: [[String]] = []
+        var clocks: [Int] = []
+        battle.publicObservationHook = { event in
+            switch event {
+            case .field(let clock, let species): fields.append(species); clocks.append(clock)
+            case .running(let clock), .chargeStarted(let clock, _), .chargeResolved(let clock, _, _): clocks.append(clock)
+            }
+        }
+        _ = battle.run()
+        #expect(fields.first == ["a0", "b0"])
+        #expect(fields.count > 1)
+        #expect(fields.contains { $0 != ["a0", "b0"] })
+        #expect(clocks == clocks.sorted())
+    }
+
     @Test func knownOwnStateExcludesOpponentDependentMoveCaches() {
         var pokemon = makePoke("own", type: "normal", atk: 100, def: 100, hp: 150)
         let before = KnownCombatantState(pokemon)

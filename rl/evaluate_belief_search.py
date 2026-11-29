@@ -104,7 +104,9 @@ def main():
     shutil.copytree(bundle, engine / bundle.name)
     scripts = output / 'source'
     scripts.mkdir()
-    paths = ['rl/evaluate_belief_search.py', 'rl/BeliefSwitchLab.swift', 'rl/PublicChampionPilot.swift', 'rl/main.swift',
+    paths = ['rl/evaluate_belief_search.py', 'rl/BeliefSwitchLab.swift', 'rl/PublicChampionPilot.swift', 'rl/PublicTrackerAudit.swift', 'Sources/BattleCore/PublicBattleObservation.swift',
+             'PokeParty/Engine/OpponentTracker.swift', 'PokeParty/Engine/OpponentCatalog.swift',
+             'PokeParty/Engine/FormPrintGallery.swift', 'PokeParty/Services/OpponentNameMatcher.swift', 'PokeParty/Services/OpponentTypeReader.swift', 'rl/main.swift',
              'Sources/BattleCore/ThreeVThreeBattle.swift', 'Sources/BattleCore/SwitchObservation.swift',
              'Sources/BattleCore/ShieldObservation.swift', 'Sources/BattleCore/Battle.swift']
     for path in paths:

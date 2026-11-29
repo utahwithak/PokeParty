@@ -122,6 +122,15 @@ nonisolated struct OpponentTracker: Sendable {
         }
     }
 
+    /// Coupled fast-move and energy hypotheses, derived solely from public
+    /// observations. Keep these paired when sampling a possible opponent.
+    struct Hypothesis: Codable, Equatable, Sendable {
+        let fastMove: String
+        let probability: Double
+        let lowEnergy: Double
+        let highEnergy: Double
+    }
+
     /// A hide of the buttons shorter than this doesn't stop the fast moves.
     static let shortHide: TimeInterval = 1.5
     /// How long after a throw a banner naming the move still counts for it.
@@ -391,6 +400,19 @@ nonisolated struct OpponentTracker: Sendable {
     /// Every revealed opponent's estimate, in revealed order.
     func estimates(at t: TimeInterval) -> [Estimate] {
         pokemon.indices.map { estimate(for: $0, at: t) }
+    }
+
+    /// Includes benched opponents without adding energy while they are absent.
+    func hypotheses(for index: Int, at t: TimeInterval) -> [Hypothesis] {
+        let p = pokemon[index]
+        let top = p.candidates.map(\.logWeight).max() ?? 0
+        let weights = p.candidates.map { exp($0.logWeight - top) }
+        let total = weights.reduce(0, +)
+        return zip(p.candidates, weights).map { candidate, weight in
+            let bounds = index == active ? energy(candidate, at: t) : (high: candidate.highBase, low: candidate.lowBase)
+            return Hypothesis(fastMove: candidate.move.name, probability: total > 0 ? weight / total : 0,
+                lowEnergy: bounds.low, highEnergy: bounds.high)
+        }
     }
 
     func estimate(for index: Int, at t: TimeInterval) -> Estimate {

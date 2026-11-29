@@ -500,7 +500,12 @@ final class BeliefSwitchLab {
         lab.installPolicies(&battle, learner: lab.student != nil,
             collect: collect ? { labels.append($0) } : nil, search: CommandLine.arguments.contains("--belief-search-player"),
             opponentStyle: opponentStyle, learnerSide: learnerSide, forced: forced, maximumChanges: maximumChanges)
+        let trackerAudit = try stringFlag("--belief-tracker-log").map { _ in try PublicTrackerAudit(side: learnerSide) }
+        if let trackerAudit { battle.publicObservationHook = { trackerAudit.observe($0) } }
         let result = battle.run()
+        if let trackerAudit, let trackerPath = stringFlag("--belief-tracker-log") {
+            try encoder.encode(trackerAudit.samples).write(to: URL(fileURLWithPath: trackerPath), options: .withoutOverwriting)
+        }
         guard lab.appliedForcedSwitches == Set(forced.keys) else { fatalError("forced switch decision was not reached") }
         struct Episode: Encodable {
             let featureNames: [String]; let score: Double; let labels: [Label]
