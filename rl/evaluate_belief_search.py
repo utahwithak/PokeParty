@@ -74,6 +74,7 @@ def main():
     parser.add_argument('--max-changes', type=int, default=10000)
     parser.add_argument('--margin-bps', type=int, default=500)
     parser.add_argument('--reference-search', action='store_true', help='compare against unrestricted search and retain original champion as anchor')
+    parser.add_argument('--prior', choices=['ranked','bench','moves','both'], default='ranked')
     args = parser.parse_args()
     if not 0 <= args.max_changes <= 10000 or not 0 <= args.margin_bps <= 10000:
         parser.error('invalid search intervention budget or margin')
@@ -166,7 +167,7 @@ def main():
             if name == 'search' or (name == 'baseline' and args.reference_search):
                 argv.append('--belief-search-player')
             if name == 'search':
-                argv.extend(['--belief-max-changes', args.max_changes, '--belief-margin-bps', args.margin_bps])
+                argv.extend(['--belief-max-changes', args.max_changes, '--belief-margin-bps', args.margin_bps, '--belief-prior', args.prior])
             if args.champion:
                 argv.append('--belief-champion')
             execute(argv, path.with_suffix('.log'))
@@ -177,6 +178,8 @@ def main():
             if name == 'search':
                 if episode['searchOverrides'] > args.max_changes:
                     raise ValueError('candidate exceeded intervention budget')
+                if episode['beliefPrior'] != args.prior:
+                    raise ValueError('candidate used a different belief prior')
                 measurements = episode['searchDecisionMilliseconds']
                 if not all(np.isfinite(t) and t >= 0 for t in measurements):
                     raise ValueError('invalid monotonic search timings')

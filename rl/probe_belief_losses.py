@@ -83,6 +83,7 @@ def main():
         argv = [*common, '--belief-lab', '--teams', directory / 'teams.json', '--seat', case['seat'],
                 '--belief-actor', case['actor'], '--belief-opponent', case['style'], '--worlds', config['worlds'],
                 '--belief-seed', 7001, '--collect', '--out', path]
+        argv.extend(['--belief-prior', config.get('prior','ranked')])
         if config.get('champion'):
             argv.append('--belief-champion')
         if search:

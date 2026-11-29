@@ -85,9 +85,14 @@ final class BeliefSwitchLab {
     let student: PolicyMLP?
     let champion: PublicChampionPilot?
     let threshold: Double
+    let priorMode: String
+    let recordWorlds = CommandLine.arguments.contains("--belief-query")
     var searchDecisionMilliseconds: [Double] = []
     var appliedForcedSwitches: Set<Int> = []
     var searchOverrides = 0
+    var sampledRosters: [[String]] = []
+    var benchEnergyDraws = 0
+    var sampledMoveChanges = 0
 
     init(catalog: [PoolEntry], worlds: Int, seed: UInt64, weights: String?) throws {
         self.catalog = catalog
@@ -99,6 +104,12 @@ final class BeliefSwitchLab {
                 userInfo: [NSLocalizedDescriptionKey: "invalid search margin or incompatible student margin"])
         }
         self.threshold = Double(margin) / 10000
+        let priorMode = stringFlag("--belief-prior") ?? "ranked"
+        guard ["ranked", "bench", "moves", "both"].contains(priorMode), weights == nil || priorMode == "ranked" else {
+            throw NSError(domain: "BeliefSwitchLab", code: 4,
+                userInfo: [NSLocalizedDescriptionKey: "unsupported belief prior or incompatible student targets"])
+        }
+        self.priorMode = priorMode
         if CommandLine.arguments.contains("--belief-champion") {
             guard weights == nil else {
                 throw NSError(domain: "BeliefSwitchLab", code: 2,
@@ -129,11 +140,11 @@ final class BeliefSwitchLab {
          "own_switch_cooldown", "opponent_switch_cooldown", "own_fast_pending", "own_fast_elapsed", "own_fast_cooldown",
          "opponent_fast_pending", "opponent_fast_elapsed", "opponent_fast_cooldown", "after_charged_move"]
 
-    func prior(_ visible: SwitchLabObservation.Seen) -> BattlePokemon {
+    func prior(_ visible: SwitchLabObservation.Seen, chargedOverride: [String]? = nil) -> BattlePokemon {
         guard let entry = catalog.first(where: { $0.id == visible.species }) else {
             fatalError("visible species outside frozen public prior catalog: \(visible.species)")
         }
-        let charged = Array((visible.charged + entry.combatant.chargedMoveIds).reduce(into: [String]()) { ids, id in
+        let charged = chargedOverride ?? Array((visible.charged + entry.combatant.chargedMoveIds).reduce(into: [String]()) { ids, id in
             if !ids.contains(id) { ids.append(id) }
         }.prefix(2))
         let combatant = MatchupSimulator.Combatant(species: entry.combatant.species, shadow: entry.combatant.shadow,
@@ -143,6 +154,36 @@ final class BeliefSwitchLab {
         }
         p.startHp = max(1, Int(visible.hpBar * Double(p.stats.hp)))
         return p
+    }
+
+    /// Sample only public legal moves. This approximate task prior allows at most
+    /// one off-meta replacement and never replaces a move already revealed.
+    func sampledPrior(_ visible: SwitchLabObservation.Seen, rng: inout SplitMix64) -> BattlePokemon {
+        let original = prior(visible)
+        guard priorMode == "moves" || priorMode == "both", visible.charged.count < 2,
+              let entry = catalog.first(where: { $0.id == visible.species }) else { return original }
+        let ranked = entry.combatant.chargedMoveIds
+        var ids = original.chargedMoves.map(\.moveId)
+        let nonRankedSeen = visible.charged.filter { !ranked.contains($0) }
+        if !nonRankedSeen.isEmpty {
+            // The one replacement is already revealed; sample which ranked move survived.
+            ids = visible.charged
+            let remaining = ranked.filter { !ids.contains($0) }
+            if ids.count < ranked.count && !remaining.isEmpty { ids.append(remaining[rng.next(below: remaining.count)]) }
+        } else {
+            let unknown = ids.indices.filter { !visible.charged.contains(ids[$0]) }
+            let alternatives = entry.combatant.species.chargedMoves.filter { !ranked.contains($0) && movesById[$0] != nil }
+            // A compatible prior under the field generator's 30% replacement rate.
+            // This omits the opponent action-selection likelihood; it is not a calibrated posterior.
+            let mass = 0.3 * Double(unknown.count) / Double(max(ranked.count, 1))
+            let probability = mass / (0.7 + mass)
+            if !unknown.isEmpty && !alternatives.isEmpty && rng.next(below: 10000) < Int(probability * 10000) {
+                ids[unknown[rng.next(below: unknown.count)]] = alternatives[rng.next(below: alternatives.count)]
+            }
+        }
+        precondition(Set(visible.charged).isSubset(of: Set(ids)) && ids.count <= 2 && Set(ids).count == ids.count)
+        if ids != original.chargedMoves.map(\.moveId) { sampledMoveChanges += 1 }
+        return prior(visible, chargedOverride: ids)
     }
 
     func ownPokemon(_ member: SwitchLabObservation.Own) -> BattlePokemon {
@@ -235,25 +276,36 @@ final class BeliefSwitchLab {
         observation.validate()
         var result = [Double](repeating: 0, count: 3)
         var rng = SplitMix64(state: seed)
+        // Separate streams preserve the exact sampled roster worlds across prior ablations.
+        var energyRng = SplitMix64(state: seed ^ 0xE9E271)
+        var moveRng = SplitMix64(state: seed ^ 0xC4A69E)
         let ownIndices = observation.own.indices.filter { observation.own[$0].alive }
         let own = ownIndices.map { ownPokemon(observation.own[$0]) }
         for _ in 0..<worlds {
-            var opponent = [prior(observation.opponent)]
+            var opponent = [sampledPrior(observation.opponent, rng: &moveRng)]
             opponent[0].startEnergy = Int(rng.next(below: 5)) * 20
             var used = Set([observation.opponent.species.replacingOccurrences(of: "_shadow", with: "")])
             let known = observation.history.filter { $0.species != observation.opponent.species && !$0.knownFainted }
             used.formUnion(observation.history.filter(\.knownFainted).map { $0.species.replacingOccurrences(of: "_shadow", with: "") })
             for member in known.prefix(max(0, observation.opponentOthers)) {
-                if used.insert(member.species.replacingOccurrences(of: "_shadow", with: "")).inserted { opponent.append(prior(member)) }
+                if used.insert(member.species.replacingOccurrences(of: "_shadow", with: "")).inserted {
+                    var known = sampledPrior(member, rng: &moveRng)
+                    if priorMode == "bench" || priorMode == "both" {
+                        known.startEnergy = Int(energyRng.next(below: 6)) * 20
+                        benchEnergyDraws += 1
+                    }
+                    opponent.append(known)
+                }
             }
             var attempts = 0
             while opponent.count < min(3, observation.opponentOthers + 1) && attempts < 1000 {
                 attempts += 1
                 let candidate = catalog[rng.next(below: catalog.count)]
                 if used.insert(candidate.id.replacingOccurrences(of: "_shadow", with: "")).inserted {
-                    opponent.append(prior(.init(species: candidate.id, hpBar: 1, charged: [], knownFainted: false)))
+                    opponent.append(sampledPrior(.init(species: candidate.id, hpBar: 1, charged: [], knownFainted: false), rng: &moveRng))
                 }
             }
+            if recordWorlds { sampledRosters.append(opponent.map(\.speciesId)) }
             // Common sampled worlds for every root action; never optimize actions separately per hidden truth.
             for choice in observation.legal {
                 let target = observation.target(choice)
@@ -403,6 +455,8 @@ final class BeliefSwitchLab {
             struct Query: Encodable {
                 let featureNames: [String]; let x: [Double]; let legal: [Int]; let c: Int; let v: [Double]
                 let championThrow: Int?; let championShieldLogit: Double?
+                let beliefPrior: String; let sampledRosters: [[String]]
+                let sampledMoveChanges: Int; let benchEnergyDraws: Int
             }
             let active = observation.own[observation.active]
             let thrown = active.alive ? lab.champion?.throwAction(active, opponent: observation.opponent,
@@ -415,7 +469,9 @@ final class BeliefSwitchLab {
                 clock: observation.clock, opportunity: 0, lab: lab) : nil
             let result = Query(featureNames: names, x: lab.features(observation), legal: observation.legal,
                                c: lab.baseline(observation), v: lab.values(observation),
-                               championThrow: thrown, championShieldLogit: shielded)
+                               championThrow: thrown, championShieldLogit: shielded,
+                               beliefPrior: lab.priorMode, sampledRosters: lab.sampledRosters,
+                               sampledMoveChanges: lab.sampledMoveChanges, benchEnergyDraws: lab.benchEnergyDraws)
             try encoder.encode(result).write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
             return
         }
@@ -452,13 +508,15 @@ final class BeliefSwitchLab {
             let actorSide: Int
             let forcedApplied: [Int]
             let searchOverrides: Int
+            let beliefPrior: String
             let information = "public observation + ranked priors; restricted simulator research task"
         }
         let ownWinner: TeamBattleResult.Winner = learnerSide == 0 ? .teamA : .teamB
         let score: Double = result.winner == ownWinner ? 1 : result.winner == .tie ? 0.5 : 0
         try encoder.encode(Episode(featureNames: names, score: score, labels: labels,
                                    searchDecisionMilliseconds: lab.searchDecisionMilliseconds, actorSide: learnerSide,
-                                   forcedApplied: lab.appliedForcedSwitches.sorted(), searchOverrides: lab.searchOverrides))
+                                   forcedApplied: lab.appliedForcedSwitches.sorted(), searchOverrides: lab.searchOverrides,
+                                   beliefPrior: lab.priorMode))
             .write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
     }
 }

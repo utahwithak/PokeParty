@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Develop intervention budgets/margins on consumed fields; never call this confirmation."""
+"""Develop intervention budgets, margins and belief priors on consumed fields; never confirmation."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -65,12 +65,18 @@ def main():
         parser.error('invalid development bounds')
     variants = []
     for specification in args.variants.split(','):
-        name, maximum, margin = specification.split(':')
+        parts = specification.split(':')
+        if len(parts) not in [3,4]:
+            parser.error('variants require name:budget:margin[:prior]')
+        name, maximum, margin = parts[:3]
+        prior = parts[3] if len(parts)==4 else 'ranked'
+        if prior not in ['ranked','bench','moves','both']:
+            parser.error('invalid prior variant')
         if not name.replace('-', '').replace('_', '').isalnum() or name in ['anchor','reference']:
             parser.error('invalid variant name')
         if not 0 <= int(maximum) <= 10000 or not 0 <= int(margin) <= 10000:
             parser.error('invalid intervention budget/margin')
-        variants.append(dict(name=name, maximum=int(maximum), margin=int(margin)))
+        variants.append(dict(name=name, maximum=int(maximum), margin=int(margin), prior=prior))
     if not 1 <= len(variants) <= 6 or len({v['name'] for v in variants}) != len(variants):
         parser.error('one to six distinct variants required')
     source = args.source.resolve()
@@ -112,11 +118,11 @@ def main():
         temporary.write_text(json.dumps(manifest,indent=2)+'\n')
         temporary.replace(output/'sweep.json')
 
-    def episode(case, directory, name, search=False, maximum=10000, margin=500, collect=False):
+    def episode(case, directory, name, search=False, maximum=10000, margin=500, collect=False, prior='ranked'):
         path = directory/f'{name}.json'
         argv = [*common,'--belief-lab','--belief-champion','--teams',directory/'teams.json','--seat',case['seat'],
                 '--belief-actor',case['actor'],'--belief-opponent',case['style'],'--worlds',config['worlds'],
-                '--belief-seed',7001,'--belief-max-changes',maximum,'--belief-margin-bps',margin,'--out',path]
+                '--belief-seed',7001,'--belief-max-changes',maximum,'--belief-margin-bps',margin,'--belief-prior',prior,'--out',path]
         if search: argv.append('--belief-search-player')
         if collect: argv.append('--collect')
         argv = list(map(str,argv))
@@ -126,7 +132,7 @@ def main():
             subprocess.run(argv,cwd=ROOT,stdout=stream,stderr=subprocess.STDOUT,check=True,
                 env=dict(os.environ,RL_WORKERS='1',VECLIB_MAXIMUM_THREADS='1',OPENBLAS_NUM_THREADS='1'))
         result=json.loads(path.read_text())
-        if result['searchOverrides'] > maximum:
+        if result['searchOverrides'] > maximum or result['beliefPrior'] != prior:
             raise ValueError('intervention budget exceeded')
         return result
 
@@ -142,7 +148,7 @@ def main():
             raise ValueError('archived reference outcomes did not reproduce')
         row=dict(case,anchor=anchor['score'],reference=reference['score'],timings={})
         for variant in variants:
-            run=episode(case,directory,variant['name'],search=True,maximum=variant['maximum'],margin=variant['margin'])
+            run=episode(case,directory,variant['name'],search=True,maximum=variant['maximum'],margin=variant['margin'],prior=variant['prior'])
             row[variant['name']]=run['score']
             row['timings'][variant['name']]=run['searchDecisionMilliseconds']
         return row

@@ -1337,3 +1337,65 @@ moves also miss the field generator's off-meta moves. First test these prior
 changes separately and jointly, with separate random streams preserving the
 same sampled roster worlds. A live-compatible public event tracker remains a
 further direction; broader sampling alone is not a calibrated posterior.
+
+`belief-prior-development-001` tested three prior variants on the identical 256
+development cases used above: seen-bench energy sampled from 0...100, uncertainty
+over unrevealed charged moves, and both together. Move sampling respects already
+revealed moves and allows at most one off-meta replacement under an approximate
+30% task prior. It conditions compatible choices on revealed moves but omits the
+opponent's action-selection likelihood, so it is not a calibrated posterior.
+Unknown, never-observed benches retain the previous zero-energy assumption.
+
+```sh
+rl/venv/bin/python rl/sweep_belief_search.py \
+    rl/runs/public-champion-search-001 \
+    --output rl/runs/belief-prior-development-001 \
+    --blocks 4 --workers 2 --seed 1850001 \
+    --variants bench:10000:500:bench,moves:10000:500:moves,both:10000:500:both
+```
+
+| Prior variant | Difference versus unrestricted ranked-prior search |
+| --- | --- |
+| Seen-bench energy uncertainty | −3.52 percentage points |
+| Unrevealed move uncertainty | −1.17 percentage points |
+| Both | −4.69 percentage points |
+
+All three were rejected on development data; no fresh confirmation follows.
+Separate random streams preserve exactly the same sampled roster worlds across
+the variants. The native `prior-audit/audit.json` verifies identical roster
+samples, public features and reference choices; contradictory hidden extras have
+no effect; fully revealed moves are never replaced. The default ranked-prior
+query also reproduces the original captured engine's features, legal actions and
+sampled values exactly. All archived reference/control outcomes and zero-budget
+trajectory controls passed. Python validation remains 94 tests, and the release
+CLI compiled successfully. App/Core code did not change in this prior ablation.
+
+The next direction is **public observation tracking**, not wider guesses. An
+existing Foundation-only `PokeParty/Engine/OpponentTracker.swift` already keeps
+per-opponent energy ranges and fast-move hypotheses from visible timing, charged
+prompts/banners and HP drops, retaining energy while benched. Prefer reusing it
+and `OpponentCatalog.swift` over inventing a second inference model. Its public
+inputs include `opponentIn`, `setRunning`, `opponentThrew`, `moveBanner`, `tick`
+and `ourDrop`; outputs include `estimate`, `estimates` and fast-move phase when
+the observed drops support it. A read-only export of per-fast-move energy bounds
+may help preserve the coupling between fast-move and energy hypotheses.
+
+For the next implementation, preserve these constraints:
+
+- Emit charged-move identity only after the shield decision, not through the
+  existing pre-resolution `Battle.moveObserver` callback.
+- Feed visible tempo/identity/banners or frame observations to the tracker;
+  never substitute simulator energy, IVs or true fast-move identity. The existing
+  tracker infers fast moves rather than reading their identifiers from the screen.
+- Preserve tracked opponent bench resources and public observer memory when
+  resuming sampled worlds. A midgame rollout must not reset its observer to a
+  falsely known zero-energy state.
+- Keep opponents' reference policies fixed when testing richer learner beliefs,
+  and validate gains in both actual simulator seats on fresh fields.
+- The evaluator still generates ranked-leading teams (`buildTrios` sorts by pool
+  index). Later stress tests should randomize leads or use retained roster-bank
+  teams rather than reward an assumption that all real opponents lead that way.
+
+No new prior or selectivity variant was promoted. Unrestricted ranked-prior search
+remains the research reference; the original archived champion, 1,730-variant
+roster bank and deployed weights remain preserved.
