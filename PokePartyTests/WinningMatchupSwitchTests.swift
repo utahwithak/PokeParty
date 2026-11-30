@@ -10,6 +10,11 @@ import Testing
     }
 
     private func advisor() throws -> BattleAdvisor {
+        try advisor([("ursaluna", "SCRATCH", ["ICE_PUNCH", "HIGH_HORSEPOWER"]),
+                     ("melmetal", "THUNDER_SHOCK", ["DOUBLE_IRON_BASH", "DYNAMIC_PUNCH"])])
+    }
+
+    private func advisor(_ members: [(id: String, fast: String, charged: [String])]) throws -> BattleAdvisor {
         let resources = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("PokeParty/Resources")
         let data = try Data(contentsOf: resources.appendingPathComponent("seed_gamemaster.json"))
@@ -25,10 +30,8 @@ import Testing
             let battler = try #require(MatchupSimulator.makeBattlePokemon(combatant, stats: stats, movesById: moves, shields: 2))
             return (battler, species.speciesName)
         }
-        return BattleAdvisor(team: [
-            try member("ursaluna", fast: "SCRATCH", charged: ["ICE_PUNCH", "HIGH_HORSEPOWER"]),
-            try member("melmetal", fast: "THUNDER_SHOCK", charged: ["DOUBLE_IRON_BASH", "DYNAMIC_PUNCH"])
-        ], pokemon: master.pokemon, rankings: rankings, moves: master.moves, cpCap: 10000, nets: (nil, nil, nil))
+        return BattleAdvisor(team: try members.map { try member($0.id, fast: $0.fast, charged: $0.charged) },
+                             pokemon: master.pokemon, rankings: rankings, moves: master.moves, cpCap: 10000, nets: (nil, nil, nil))
     }
 
     private func situation() -> BattleSituation {
@@ -56,5 +59,39 @@ import Testing
         situation.opponentEnergy = 100
         let advice = try #require(await advisor().switchAdvice(situation))
         #expect(advice.switchTo == "Melmetal")
+    }
+
+    /// Live 2026-11-29: Xerneas led into Ho-Oh and swapped to Metagross before Ho-Oh's fast move was seen.
+    private func xerneasIntoHoOh(hp: Double) throws -> (BattleAdvisor, BattleSituation) {
+        let advisor = try advisor([("xerneas", "GEOMANCY", ["CLOSE_COMBAT", "MOONBLAST"]),
+                                   ("palkia_origin", "DRAGON_BREATH", ["AQUA_TAIL", "SPACIAL_REND"]),
+                                   ("metagross", "SHADOW_CLAW", ["METEOR_MASH", "EARTHQUAKE"])])
+        var situation = BattleSituation(
+            opponent: "Ho-Oh", opponentEnergy: 0, myEnergy: 0,
+            opponentFastMove: "Steel Wing", opponentSeenMoves: [],
+            myName: "Xerneas", myMoves: ["Close Combat", "Moonblast"],
+            myShields: 2, opponentShields: 2, myHP: hp, opponentHP: 1)
+        situation.myRoster = ["Xerneas", "Palkia", "Metagross"]
+        situation.myAlive = 3
+        situation.opponentAlive = 3
+        situation.opponentFastMoveSeen = false
+        situation.opponentFastCandidates = ["Steel Wing", "Incinerate", "Extrasensory"]
+        return (advisor, situation)
+    }
+
+    @Test func `A guessed fast move doesn't start a switch`() async throws {
+        let (advisor, situation) = try xerneasIntoHoOh(hp: 0.3)
+        let advice = try #require(await advisor.switchAdvice(situation))
+        #expect(advice.switchTo == nil)
+        // Seen, the same Steel Wing shreds Xerneas and Metagross comes in.
+        var seen = situation
+        seen.opponentFastMoveSeen = true
+        #expect(try #require(await advisor.switchAdvice(seen)).switchTo == "Metagross")
+    }
+
+    @Test func `A matchup lost to every fast move still switches before one is seen`() async throws {
+        let (advisor, situation) = try xerneasIntoHoOh(hp: 0.1)
+        let advice = try #require(await advisor.switchAdvice(situation))
+        #expect(advice.switchTo != nil)
     }
 }

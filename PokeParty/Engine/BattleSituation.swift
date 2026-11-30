@@ -34,6 +34,12 @@ nonisolated struct BattleSituation: Codable, Sendable {
     /// Their believed fast move, and the charged moves seen from them this battle.
     var opponentFastMove: String?
     var opponentSeenMoves: [String]
+    /// Whether their fast move is known rather than guessed: a hit of it matched on our HP bar, or the tracker
+    /// all but sure (one picked by hand). Nil: not tracked (taken as known). False holds voluntary switches
+    /// (`BattleAdvisor.switchAdvice`).
+    var opponentFastMoveSeen: Bool?
+    /// The fast moves they may still have, most likely first (the guess behind `opponentFastMove`).
+    var opponentFastCandidates: [String]?
     /// Our Pokémon, by name and by the charged moves on its buttons (nicknames hide the species).
     var myName: String?
     var myMoves: [String]

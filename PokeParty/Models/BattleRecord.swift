@@ -28,6 +28,8 @@ nonisolated struct BattleLogEvent: Codable, Hashable, Identifiable, Sendable {
         case effective
         /// What the coach would do from here, in plain words (`note`).
         case coach
+        /// What the battle bot tapped (a throw, shield answer, switch or pick) and why (`note`).
+        case bot
     }
 
     var id = UUID()
@@ -83,7 +85,7 @@ nonisolated struct BattleLogEvent: Codable, Hashable, Identifiable, Sendable {
             return (value ?? 0) > 0
                 ? "\(owner) \(me) was hit super effectively"
                 : "\(owner) \(me) resisted a hit"
-        case .coach:
+        case .coach, .bot:
             return note ?? ""
         }
     }

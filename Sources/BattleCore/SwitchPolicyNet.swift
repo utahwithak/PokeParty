@@ -42,12 +42,15 @@ public nonisolated struct SwitchPolicyNet: Sendable {
             return legal.first.map { SwitchObservation.decision(for: $0, ctx) } ?? .heuristic
         }
         let z = logits(SwitchObservation.capture(ctx))
-        var best = legal[0]
-        for a in legal where z[a] > z[best] { best = a }
+        // The net only scores stay + two backups; a larger team (e.g. a tracker that saw 4 opposing
+        // species) would otherwise index past the logits. Unscorable backups are left out.
+        let scorable = legal.filter { $0 < z.count }
+        guard var best = scorable.first else { return .heuristic }
+        for a in scorable where z[a] > z[best] { best = a }
         // Keep the heuristic's choice unless the net clearly prefers another.
         if overrideMargin > 0, let choice = ctx.suggestion {
             let suggested = choice.map { t in SwitchObservation.backups(ctx).firstIndex(of: t).map { $0 + 1 } } ?? 0
-            if let suggested, legal.contains(suggested), z[best] - z[suggested] < overrideMargin { best = suggested }
+            if let suggested, scorable.contains(suggested), z[best] - z[suggested] < overrideMargin { best = suggested }
         }
         return SwitchObservation.decision(for: best, ctx)
     }

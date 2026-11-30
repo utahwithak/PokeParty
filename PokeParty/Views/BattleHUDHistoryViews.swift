@@ -357,6 +357,7 @@ struct BattleLogPanel: View {
         case .bigHit: return ("bolt.fill", .yellow)
         case .effective: return ((event.value ?? 0) > 0 ? "arrow.up.circle" : "arrow.down.circle", .secondary)
         case .coach: return ("megaphone.fill", .green)
+        case .bot: return ("cpu", .secondary)
         }
     }
 

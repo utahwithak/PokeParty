@@ -1194,6 +1194,11 @@ func playBlindResult(_ setup: BlindSetup, _ ti: Int, _ tj: Int, _ a: BlindPlayer
     return battle.run()
 }
 
+if CommandLine.arguments.contains("--battle-agent") {
+    try PublicBattleAgent.run()
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--belief-lab") {
     try BeliefSwitchLab.run()
     exit(0)

@@ -74,6 +74,8 @@ final class BattleDriver {
     /// Each charge-up stroke's steering log (`BubbleTracker.drainLog`), for the recording.
     var onStrokeLog: (([String]) -> Void)?
     var onDecisionInput: ((BattleDecisionFrame) -> Void)?
+    /// Each tap other than a fast move, described with the shadow's reason for it, for the battle log.
+    var onAction: ((String) -> Void)?
 
     private let scanner: ScreenScanner
     private var busy = false
@@ -303,11 +305,23 @@ final class BattleDriver {
         guard let point = reader.windowPoint(screenX: action.target.x, y: action.target.y) else { return }
         lastDone = (action, t)
         let decision = shadow.decisionFrame(at: t, source: .inputAttempt, action: action)
+        // Why, from the shadow's advice as it stood when deciding (before the tap below updates it).
+        var actionNote: String?
+        if action != .fastMove {
+            var note = Self.describe(action)
+            if case .switchTo(let card, _) = action { note += " (card \(card + 1))" }
+            if let reason = shadow.reason(for: action), !reason.isEmpty { note += " — \(reason)" }
+            actionNote = note
+        }
         onDecisionInput?(decision)
         // The shadow battler hears about the tap now, as if the human had made it — except a shield answer: that's
         // only known to have taken when the prompt goes (and the count drops), so the offer keeps asking until then.
         if case .shield = action {} else { shadow.click(x: action.target.x, y: action.target.y, at: t) }
-        if action != .fastMove { lastAction = Self.describe(action); onChange?() }
+        if action != .fastMove {
+            lastAction = Self.describe(action)
+            onChange?()
+            if let actionNote { onAction?(actionNote) }
+        }
         busy = true
         let scanner = scanner, activeSlot = shadow.switches.active, faintedCount = shadow.switches.fainted.count
         let onDecisionInput = onDecisionInput, submittedAt = ProcessInfo.processInfo.systemUptime

@@ -294,6 +294,11 @@ final class BattleCoachModel {
         if inputs.myEnergy != energy { inputs.myEnergy = energy }
     }
 
+    /// The battle bot's action and reason, into this game's log (`ScreenCoachSource.onBotAction`).
+    func logBotAction(_ note: String, team: [TeamMember], opponents: [TeamMember]) {
+        history.observeBot(note, inputs.observation, team: team, opponents: opponents)
+    }
+
     /// What the screen trackers see (Battle HUD → Read Screen): HP bars for both actives and our bench, and
     /// which of ours is out by the charged moves on its buttons (nicknames can't fool that). HP in steps of
     /// 0.05 so each fast move doesn't re-run the coach.

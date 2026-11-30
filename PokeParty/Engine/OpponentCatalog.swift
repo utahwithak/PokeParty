@@ -107,7 +107,7 @@ nonisolated struct OpponentCatalog: Sendable {
     }
 
     /// What the screen shows besides the name that tells forms apart.
-    struct FormClues: Sendable, Equatable {
+    struct FormClues: Codable, Sendable, Equatable {
         /// The CP in the header (nil: not read).
         var cp: Int?
         /// The type icons' fill colours (`OpponentTypeReader`).

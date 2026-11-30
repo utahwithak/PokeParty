@@ -190,6 +190,13 @@ public struct SwitchTracker: Sendable {
 
     // MARK: - Battle lifecycle
 
+    /// The battle's over (the host says so — "Next game"): the next "GO" or full header starts a new one.
+    public mutating func endBattle() {
+        guard inBattle else { return }
+        inBattle = false
+        note("battle over (next game)")
+    }
+
     private mutating func startBattle(at t: TimeInterval) {
         battleNumber += 1
         inBattle = true

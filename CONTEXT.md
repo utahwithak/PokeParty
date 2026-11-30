@@ -93,10 +93,100 @@ Recently reworked. Notable structure:
 - `rl/battle_training_loop.py` runs a bounded sequence of larger curricula,
   requires fresh confirmation before retaining an offline champion, and records
   its progress in `loop.json`. It never replaces the app's policy weights.
+- `rl/autonomous_battle_training.py` is a separate outcome-only joint PPO league.
+  `PublicBattleAgent.swift` learns throw/hold, shield and switch actions together
+  from legal actions and terminal results, without planner labels or `base_*`
+  action hints. `public_battle_ppo.py` implements masked PPO, a value baseline,
+  entropy exploration, gradient/KL limits and exact optimizer/RNG checkpoints.
+  Training losses automatically rebalance a mixture of fixed, self-play and
+  historical opponents; held-out outcomes only select a research champion.
+  Rejected checkpoints keep training. Each round adds fresh training rosters and
+  independently screens/confirms checkpoints on new excluded fields. Native
+  engine, inputs, policies, commands and source versions are captured; `--resume`
+  continues committed rounds or retries a partial round. `league.json` records
+  progress, sampler scores and acceptance. This never writes live app resources.
+  `autonomous-battle-learning-001` completed 40 rounds / 20,480 games /
+  356,285 decisions and 4,233 optimizer updates before the background continuation.
+  Round 1 passes fresh confirmation versus the untrained network; rounds 2–40 keep
+  learning but fail to replace it. The retained research champion is round
+  1 (only 20% versus projected champion on its confirmation fields). Training is
+  stochastic, current selection is greedy; changing training rewards are not
+  a controlled skill estimate. The round-9–24 continuation adds 8,192 games /
+  138,492 decisions; best screening gain is +1.04 points, below the gate.
+  All 384 training rosters are disjoint from 204 held-out rosters; optimizer
+  continuity and frozen artifact hashes verify. All 135 Python tests and 12
+  native audits pass on the unchanged training code.
+- `rl/background_battle_training.py` runs the frozen learner detached from this
+  chat, one checkpointed round at a time. The requested budget is interpreted as
+  2,000 additional rounds from round 40 (target 2040, 1,024,000 training games),
+  including a one-round detached pilot. Consult the league's `background/job.json`
+  for actual progress and its log path. Two workers, reduced process priority,
+  macOS idle-sleep inhibition and a 20 GiB disk reserve bound the local job.
+  `status`, `stop` (finish current round), and `resume` preserve optimizer state.
+  No automatic restart after reboot. The only captured trainer change raises the
+  round cap from 100 to 10000; `trainerMigrations` preserves the original source
+  and manifest. All 143 Python tests pass. The consumed round-24 sampled-action
+  diagnostic scores 39.97% versus 32.62% for the retained champion (+7.36 points);
+  this is diagnostic evidence, not fresh confirmation or app promotion.
+- Storage recovery (2026-11-30): round 957 is committed (489,984 training games,
+  7,961,981 decisions); newer research champions passed at rounds 271, 338, 643,
+  717, 802 and 951. A termination signal interrupted round 958. The background
+  runner records recovery of the stale running manifest, then retries cached
+  commands from that round. Resumed job `ff129951a93d4a9386c67d684574f4de` targets
+  round 2040. `battle_storage.py` losslessly archives completed round artifact
+  directories, verifies every member against SHA-256 before removing originals,
+  and leaves policies, optimizers and top-level training summaries accessible.
+  Archives and file-hash indexes live in each completed round; restore with
+  `tar -xzf battle-artifacts.tar.gz` from that round directory before raw replay
+  audits. Automatic compression now follows each newly committed round.
+  Historical rounds through 957 are compressed by a separate detached worker;
+  its progress is `background/storage-maintenance/status.json`.
+  Time Machine local snapshots were retaining removed blocks; authorized
+  `tmutil thinlocalsnapshots / 60000000000 2` completed, raising available space
+  from about 18 to 61 GiB. Current files and external backups are preserved.
+  All 145 Python tests pass, including exact archive roundtrip and refusal to
+  remove modified artifacts during cleanup retry.
 - `rl/review_battler.py` exports paired regression matchups and verifies their
   replay outcomes against captured data/models. The practice replay CLI's
   `--decision-trace` option reconstructs observations from older recordings,
   excluding end-of-recording opponent knowledge and preserving unknowns.
+- `OpponentTracker.snapshot()` / `restore(_:)` preserve versioned public
+  inference memory for offline rollout continuation, including bench energy,
+  running phase and pending evidence. Restore keeps the destination's catalog
+  and damage/effect callbacks; continue the original clock origin. The passive
+  `rl/audit_public_tracker.py --restore-check` verifies restored observers
+  against uninterrupted archived replays. Research-only `--belief-prior tracked`
+  samples coupled fast/energy hypotheses for the learner, with restored rollout
+  memory and fixed opponent/reference policies; `tracked-energy` conditions on
+  the reference fast move. Public identities are synchronized at switch hooks
+  before capturing memory, since the next simulator field event can arrive later.
+  `--belief-continuation mixture` uses a public style prior, never the actual
+  opponent style. The corrected five-candidate development comparison improved
+  mean scores but all candidates failed style gates; the research reference and
+  deployed policies remain unchanged. `rl/probe_search_comparison.py` isolates
+  first differing actions against the captured reference search for diagnostics.
+- `rl/PublicOpponentStyle.swift` records public charge timing, revealed move
+  choices and visible shield/field changes. It never receives a simulator style
+  label. `rl/learn_opponent_style.py` collects separate train/validation rosters;
+  `rl/train_opponent_style.py` fits a temperature-scaled four-class model with
+  episode-weighted validation. Relative move cost/power uses frozen public ranked
+  moves, including a just-revealed move, never the true unrevealed moveset.
+  `--belief-continuation adaptive --belief-style-model PATH` samples opponent
+  continuations from these learned probabilities. No behavior evidence means
+  the original uniform style mixture. This is research CLI code, not live HUD
+  integration or a change to app policy resources.
+  Fresh randomized-lead confirmation (`adaptive-style-confirmation-001`, 1,792
+  comparisons) improves mean score by 2.90 points but fails the unchanged gate
+  against champion-like opponents (−3.57 points). No promotion. The matched
+  development ablation attributes only +0.78 points to learned probabilities
+  beyond identical uniform resampling; see the training plan for all results.
+  Follow-up champion regression probes find seven of eight first differences
+  before behavior evidence. `adaptive-evidence` (reference until evidence)
+  trails unchanged adaptive in development; `adaptive-guarded` (reference-value
+  veto on identical public worlds) scores −0.39 points versus reference and
+  fails development. Neither consumes fresh confirmation teams or is promoted.
+  Expanded native audits pass all 12 cases; 126 Python tests pass. Next research
+  question: decision-value learning across styles with matched continuations.
 - `CoachingTasks` owns one task per advice kind. Stop, restart, and battle transitions
   invalidate pending work; publication checks both session and request identity.
   `SwitchTracker.battleNumber` detects explicit and inferred rematches. `ShadowBattler`

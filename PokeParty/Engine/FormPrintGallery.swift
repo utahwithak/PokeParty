@@ -135,7 +135,7 @@ nonisolated struct FormPrintGallery: Sendable {
 }
 
 /// One opponent's sprite votes (`FormPrintGallery.vote`), by form.
-nonisolated struct FormVotes: Sendable, Equatable {
+nonisolated struct FormVotes: Codable, Sendable, Equatable {
     /// Votes the leader needs, with twice the runner-up's. On the recordings (species pairs standing in for
     /// forms, leave one session out) this called 953 sessions right and 3 wrong; 55% got no call (too few
     /// clean frames, or too close) and fall back to the rankings.

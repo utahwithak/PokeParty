@@ -428,6 +428,14 @@ nonisolated struct BattleAdvisor: Sendable {
             revealed.append(p)
         }
         if revealed.isEmpty { revealed = [them]; theirActive = 0 }
+        // A team is 3: more means stale entries (e.g. a missed battle start). Keep the active and the latest seen.
+        while revealed.count > 3 {
+            let drop = theirActive == 0 ? 1 : 0
+            revealed.remove(at: drop)
+            theirHP = Dictionary(uniqueKeysWithValues: theirHP.compactMap { $0 == drop ? nil : ($0 > drop ? $0 - 1 : $0, $1) })
+            theirEnergy = Dictionary(uniqueKeysWithValues: theirEnergy.compactMap { $0 == drop ? nil : ($0 > drop ? $0 - 1 : $0, $1) })
+            if theirActive > drop { theirActive -= 1 }
+        }
         let theirSize = max(revealed.count, min(3, c.opponentAlive ?? 3))
         return RolloutState(mine: mine, myHP: myHP, myEnergy: myEnergy, myActive: myActive, them: them, revealed: revealed,
                             theirHP: theirHP, theirEnergy: theirEnergy, theirActive: theirActive, theirSize: theirSize)
@@ -456,6 +464,13 @@ nonisolated struct BattleAdvisor: Sendable {
         guard c.mySwitchIn <= 0 else { return nil }
         // Preserve a winning alignment before considering emergency rules or speculative back-line rollouts.
         if let winning = winningMatchup(c) { return winning }
+        // Their fast move still a guess (none of its hits read yet): a switch on it is a switch on the guess —
+        // live 2026-11-29 Xerneas swapped to Metagross into Ho-Oh, on Ho-Oh's 0.4 s-old fast move, and Incinerate
+        // burned it down. Hold unless staying loses badly whichever fast move it turns out to be.
+        if !fastMoveKnown(c), !losesBadlyWhateverFastMove(c) {
+            return .init(switchTo: nil, reason: String(localized: "stay: their fast move isn't seen yet",
+                                                       comment: "Battle advice: no voluntary switch before the opponent's fast move has been observed."))
+        }
         if let shredded = shreddedSwap(c) { return shredded }
         if let doomed = doomedSwap(c) { return doomed }
         guard let s = rolloutState(c), s.mine.count > 1,
@@ -486,6 +501,13 @@ nonisolated struct BattleAdvisor: Sendable {
 
     /// Keep a matchup we can win from the tracked state, regardless of sampled back-line advantages.
     private func winningMatchup(_ c: BattleSituation) -> BattleSwitchAdvice? {
+        guard let battle = stayingIn(c), battle.pokemon[0].hp > 0, battle.pokemon[1].hp <= 0 else { return nil }
+        return .init(switchTo: nil, reason: String(localized: "stay: winning the current matchup", comment: "Battle advice: keep the active Pokémon because it wins against the current opponent."))
+    }
+
+    /// The current 1v1 played out from the tracked state, ours staying in. Nil without a bench to switch to,
+    /// or when either side can't be set up.
+    private func stayingIn(_ c: BattleSituation) -> Battle? {
         guard let active = ourIndex(c), aliveMembers(c, active: active).count > 1,
               var me = ourPokemon(c), var them = theirPokemon(c) else { return nil }
         me.startHp = Self.hp(c.myHP, of: me)
@@ -497,8 +519,27 @@ nonisolated struct BattleAdvisor: Sendable {
         let battle = Battle(me, them)
         battle.startCooldown[1] = c.opponentCooldown.map { Int(($0 / 0.5).rounded()) * 500 } ?? 0
         battle.simulate()
-        guard battle.pokemon[0].hp > 0, battle.pokemon[1].hp <= 0 else { return nil }
-        return .init(switchTo: nil, reason: String(localized: "stay: winning the current matchup", comment: "Battle advice: keep the active Pokémon because it wins against the current opponent."))
+        return battle
+    }
+
+    /// Their fast move is known rather than the tracker's guess: seen (`BattleSituation.opponentFastMoveSeen`),
+    /// or confirmed by hand in the HUD.
+    private func fastMoveKnown(_ c: BattleSituation) -> Bool {
+        if c.opponentFastMoveSeen ?? true { return true }
+        let key = PokemonNameMatching.speciesKey(c.opponent)
+        return c.knownOpponents.contains { $0.fastConfirmed && ($0.screenKey == key || PokemonNameMatching.matches($0.screenKey, key)) }
+    }
+
+    /// Staying in loses the 1v1 badly (below `shreddedStay`) with each fast move they may have: then a switch
+    /// is worth weighing before the fast move shows.
+    private func losesBadlyWhateverFastMove(_ c: BattleSituation) -> Bool {
+        let candidates = c.opponentFastCandidates.flatMap { $0.isEmpty ? nil : $0 } ?? c.opponentFastMove.map { [$0] } ?? []
+        guard !candidates.isEmpty else { return false }
+        return candidates.allSatisfy { move in
+            var s = c
+            s.opponentFastMove = move
+            return stayingIn(s).map { $0.battleRating(forIndex: 0) < Self.shreddedStay } ?? false
+        }
     }
 
     /// Being shredded: their fast move hits ours super effectively, the 1v1 from here is lost badly, and someone on

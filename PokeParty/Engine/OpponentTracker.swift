@@ -41,9 +41,9 @@ import BattleTracking
 import BattleCore
 import Foundation
 
-nonisolated struct OpponentTracker: Sendable {
+nonisolated struct OpponentTracker: Sendable, Codable {
     /// A fast move an opponent species may have.
-    struct FastMove: Equatable, Sendable {
+    struct FastMove: Codable, Equatable, Sendable {
         var name: String
         /// Seconds per move (cooldown).
         var duration: TimeInterval
@@ -53,7 +53,7 @@ nonisolated struct OpponentTracker: Sendable {
     }
 
     /// What the caller knows about a species, from the game master and rankings.
-    struct Species: Sendable {
+    struct Species: Codable, Equatable, Sendable {
         var name: String
         var fastMoves: [FastMove]
         /// Charged-move costs by `EnergyTracker.key(name)`.
@@ -61,7 +61,7 @@ nonisolated struct OpponentTracker: Sendable {
     }
 
     /// One candidate fast move of one opponent Pokémon, and its energy.
-    struct Candidate: Sendable {
+    struct Candidate: Codable, Equatable, Sendable {
         var move: FastMove
         /// Energy banked before the current running stretch: whole moves only / with the move in flight.
         fileprivate var lowBase: Double = 0
@@ -70,7 +70,7 @@ nonisolated struct OpponentTracker: Sendable {
     }
 
     /// A charged move the opponent threw at us.
-    struct Throw: Equatable, Sendable {
+    struct Throw: Codable, Equatable, Sendable {
         var t: TimeInterval
         var pokemon: String
         /// The move, once a banner named it.
@@ -84,7 +84,7 @@ nonisolated struct OpponentTracker: Sendable {
         var settled = false
     }
 
-    struct Pokemon: Sendable {
+    struct Pokemon: Codable, Equatable, Sendable {
         var name: String
         var species: Species?
         var candidates: [Candidate]
@@ -153,7 +153,7 @@ nonisolated struct OpponentTracker: Sendable {
     static let maxEnergy = 100.0
 
     /// Looks up a species by the name read off the screen.
-    var catalog: @Sendable (String, OpponentCatalog.FormClues) -> Species?
+    var catalog: @Sendable (String, OpponentCatalog.FormClues) -> Species? = { _, _ in nil }
     /// Share of our current Pokémon's HP bar one hit of `fastMove` by `opponent` takes; nil when unknown.
     var hitShare: @Sendable (_ opponent: String, _ fastMove: String) -> Double? = { _, _ in nil }
     /// Type effectiveness of `opponent`'s `fastMove` on our current Pokémon; nil when unknown.
@@ -164,10 +164,10 @@ nonisolated struct OpponentTracker: Sendable {
     /// An effectiveness label: true = super effective, false = not very effective; nil = no label.
     typealias Label = Bool?
     /// Labels read (each once, when it appears), for the drops around them.
-    private var labels: [(t: TimeInterval, superEffective: Bool)] = []
+    private var labels: [TimedLabel] = []
     /// Drops waiting for the labels around them: when, whose, the label each candidate's hit would show, and
     /// the label ours would (a label that could be ours says nothing).
-    private var pendingLabelChecks: [(t: TimeInterval, pokemon: Int, expected: [Label?], ours: Label?)] = []
+    private var pendingLabelChecks: [PendingLabelCheck] = []
     /// A label shows this long around the drop it belongs to (it pops up as the bar moves; reads lag both).
     static let labelWindow = (before: 0.5, after: 0.8)
     /// Of hits that put up a label, the share whose label was read (Vision misses some of the floating text).
@@ -175,7 +175,7 @@ nonisolated struct OpponentTracker: Sendable {
     /// Each drop's label check counts this much (like `dropWeight`: not independent).
     static let labelWeight = 0.5
     /// Per drop, the label read for it vs expected by each candidate (reports: expected / seen).
-    private(set) var labelChecks: [(t: TimeInterval, pokemon: String, expected: [String], seen: String)] = []
+    private(set) var labelChecks: [LabelCheck] = []
 
     /// Fast moves known for certain (picked by hand in the HUD), by `OpponentCatalog.key` of the species
     /// name as the screen shows it: that candidate takes all the weight, so its energy count is the estimate.
@@ -188,10 +188,10 @@ nonisolated struct OpponentTracker: Sendable {
     private(set) var active: Int?
     private(set) var throwsAtUs: [Throw] = []
     /// Our HP-bar drops used as evidence: whose, how much, and each candidate's expected share (for reports).
-    private(set) var dropsUsed: [(t: TimeInterval, pokemon: String, mine: String?, amount: Double, shares: [Double?])] = []
+    private(set) var dropsUsed: [Drop] = []
     /// For measuring the fast-move phase: each drop's time since the fast moves resumed, with the believed
     /// fast move's duration then (reports only).
-    private(set) var dropPhases: [(sinceResume: TimeInterval, duration: TimeInterval, pokemon: String)] = []
+    private(set) var dropPhases: [DropPhase] = []
     /// Our Pokémon's name, for the drop log.
     var mine: String?
     private(set) var notes: [String] = []
@@ -205,16 +205,120 @@ nonisolated struct OpponentTracker: Sendable {
     /// Drops on our bar in the current stretch (for the phase lock).
     private var stretchDrops: [TimeInterval] = []
 
+    // Closures are environment dependencies, not observation memory. Restoring
+    // into an existing tracker keeps its catalog and damage/effect callbacks.
+    private enum CodingKeys: String, CodingKey {
+        case labels, pendingLabelChecks, labelChecks, knownFastMoves
+        case pokemon, active, throwsAtUs, dropsUsed, dropPhases, mine, notes
+        case runningSince, hiddenAt, resumedAt, stretchDrops, pickedForms
+    }
+
+    struct Snapshot: Codable, Equatable, Sendable {
+        fileprivate let version: Int
+        fileprivate let state: OpponentTracker
+
+        /// Equality covers observation memory; environment callbacks are not
+        /// serialized and are deliberately excluded.
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            let a = lhs.state, b = rhs.state
+            return lhs.version == rhs.version && a.labels == b.labels &&
+                a.pendingLabelChecks == b.pendingLabelChecks && a.labelChecks == b.labelChecks &&
+                a.knownFastMoves == b.knownFastMoves && a.pokemon == b.pokemon && a.active == b.active &&
+                a.throwsAtUs == b.throwsAtUs && a.dropsUsed == b.dropsUsed && a.dropPhases == b.dropPhases &&
+                a.mine == b.mine && a.notes == b.notes && a.runningSince == b.runningSince &&
+                a.hiddenAt == b.hiddenAt && a.resumedAt == b.resumedAt && a.stretchDrops == b.stretchDrops &&
+                a.pickedForms == b.pickedForms
+        }
+    }
+
+    enum SnapshotError: Error {
+        case unsupportedVersion
+    }
+
+    /// Times retain the original steady-clock origin. Rollouts must continue
+    /// that clock rather than restarting elapsed time at zero. Do not bank the
+    /// active stretch here: doing so counts the move in flight a second time.
+    func snapshot() -> Snapshot { Snapshot(version: 1, state: self) }
+
+    mutating func restore(_ snapshot: Snapshot) throws {
+        guard snapshot.version == 1 else { throw SnapshotError.unsupportedVersion }
+        let catalog = self.catalog
+        let hitShare = self.hitShare
+        let hitEffect = self.hitEffect
+        let ourEffect = self.ourEffect
+        self = snapshot.state
+        self.catalog = catalog
+        self.hitShare = hitShare
+        self.hitEffect = hitEffect
+        self.ourEffect = ourEffect
+    }
+
+    struct TimedLabel: Codable, Equatable, Sendable {
+        let t: TimeInterval
+        let superEffective: Bool
+    }
+
+    private struct PendingLabelCheck: Codable, Equatable, Sendable {
+        let t: TimeInterval
+        let pokemon: Int
+        // Nested optionals distinguish unknown effectiveness from a known
+        // neutral hit. Encode that distinction explicitly; Codable's optional
+        // decoding otherwise collapses both states to nil.
+        private let expectedCodes: [Int]
+        private let oursCode: Int
+        var expected: [Label?] { expectedCodes.map(Self.label) }
+        var ours: Label? { Self.label(oursCode) }
+
+        init(t: TimeInterval, pokemon: Int, expected: [Label?], ours: Label?) {
+            self.t = t
+            self.pokemon = pokemon
+            expectedCodes = expected.map(Self.code)
+            oursCode = Self.code(ours)
+        }
+
+        private static func code(_ label: Label?) -> Int {
+            guard let label else { return -1 }
+            guard let label else { return 0 }
+            return label ? 2 : 1
+        }
+
+        private static func label(_ code: Int) -> Label? {
+            code == -1 ? nil : .some(code == 0 ? nil : code == 2)
+        }
+    }
+
+    struct LabelCheck: Codable, Equatable, Sendable {
+        let t: TimeInterval
+        let pokemon: String
+        let expected: [String]
+        let seen: String
+    }
+
+    struct Drop: Codable, Equatable, Sendable {
+        let t: TimeInterval
+        let pokemon: String
+        let mine: String?
+        let amount: Double
+        let shares: [Double?]
+    }
+
+    struct DropPhase: Codable, Equatable, Sendable {
+        let sinceResume: TimeInterval
+        let duration: TimeInterval
+        let pokemon: String
+    }
+
     init(catalog: @escaping @Sendable (String, OpponentCatalog.FormClues) -> Species? = { _, _ in nil }) {
         self.catalog = catalog
     }
 
     // MARK: - Input
 
-    /// A new battle: nobody has any energy.
-    mutating func reset() {
+    /// A new battle: nobody has any energy. `keepingLead` is for a reset on "GO": the lead's name is often read
+    /// just before it. A start inferred later (the "GO" frame was missed) has last battle's active, so nothing stays.
+    mutating func reset(keepingLead: Bool = true) {
         // The lead's name is often read before "GO"; it stays, with nothing banked.
-        let lead = active.map { pokemon[$0] }
+        let lead = keepingLead ? active.map { pokemon[$0] } : nil
         // A form picked by hand was for last battle's opponent (the lead's may have been picked already).
         pickedForms = pickedForms.filter { key, _ in lead.map { OpponentCatalog.key($0.name) == key } ?? false }
         pokemon = []
@@ -328,9 +432,11 @@ nonisolated struct OpponentTracker: Sendable {
               amount >= Self.minDrop else { return }
         let name = pokemon[a].name, form = pokemon[a].speciesName
         let shares = pokemon[a].candidates.map { hitShare(form, $0.move.name) }
-        dropsUsed.append((t, name, mine, amount, shares))
+        dropsUsed.append(Drop(t: t, pokemon: name, mine: mine, amount: amount, shares: shares))
         stretchDrops.append(t)
-        if let since = runningSince, let move = pokemon[a].ranked.first?.move { dropPhases.append((t - since, move.duration, name)) }
+        if let since = runningSince, let move = pokemon[a].ranked.first?.move {
+            dropPhases.append(DropPhase(sinceResume: t - since, duration: move.duration, pokemon: name))
+        }
         for (c, share) in shares.enumerated() {
             guard let share, share > 0 else { continue }
             pokemon[a].candidates[c].logWeight += Self.dropWeight * Self.dropLikelihood(amount, share: share)
@@ -338,13 +444,14 @@ nonisolated struct OpponentTracker: Sendable {
         let expected = pokemon[a].candidates.map { c in hitEffect(form, c.move.name).map(Self.label(for:)) }
         // Only worth checking when the candidates disagree on the label.
         if Set(expected.compactMap { $0.map { $0.map { $0 ? 1 : 0 } ?? 2 } }).count > 1 {
-            pendingLabelChecks.append((t, a, expected, ourEffect(form).map(Self.label(for:)) ?? nil))
+            pendingLabelChecks.append(PendingLabelCheck(t: t, pokemon: a, expected: expected,
+                ours: ourEffect(form).map(Self.label(for:)) ?? nil))
         }
     }
 
     /// An effectiveness label read on the screen at `t` (a new one, not the same label on the next frame).
     mutating func effectivenessLabel(superEffective: Bool, at t: TimeInterval) {
-        labels.append((t, superEffective))
+        labels.append(TimedLabel(t: t, superEffective: superEffective))
     }
 
     private static func label(for multiplier: Double) -> Label {
@@ -360,7 +467,8 @@ nonisolated struct OpponentTracker: Sendable {
             // Both kinds read (theirs and ours at once): the one ours couldn't make is theirs.
             let seen: Label = (near.first { $0.superEffective != check.ours } ?? near.first)?.superEffective
             func text(_ l: Label?) -> String { l.map { $0.map { $0 ? "SE" : "NVE" } ?? "—" } ?? "?" }
-            labelChecks.append((check.t, pokemon[check.pokemon].name, check.expected.map(text), text(seen)))
+            labelChecks.append(LabelCheck(t: check.t, pokemon: pokemon[check.pokemon].name,
+                expected: check.expected.map(text), seen: text(seen)))
             // A label ours could have made, with no other read: it may be ours — no evidence either way.
             if let seen, seen == check.ours { continue }
             for (c, expected) in check.expected.enumerated() where c < pokemon[check.pokemon].candidates.count {

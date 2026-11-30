@@ -44,6 +44,8 @@ def main():
     parser.add_argument('source', type=Path)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--generator', type=Path, default=ROOT / 'rl/generate')
+    parser.add_argument('--restore-check', action='store_true',
+                        help='verify serialized tracker continuation after every public event')
     args = parser.parse_args()
     source = args.source.resolve()
     original = json.loads((source / 'probes.json').read_text())
@@ -96,6 +98,8 @@ def main():
             argv[argv.index('--teams') + 1] = str(directory / 'teams.json')
             argv[argv.index('--out') + 1] = str(directory / 'episode.json')
             argv += ['--belief-tracker-log', str(directory / 'tracker.json')]
+            if args.restore_check:
+                argv += ['--belief-tracker-restore-check']
             with (output / 'commands.jsonl').open('a') as log:
                 log.write(json.dumps(dict(argv=argv)) + '\n')
             with (directory / 'native.log').open('w') as log:
@@ -105,7 +109,12 @@ def main():
             if episode['score'] != archived['score'] or episode['labels'] != archived['labels']:
                 raise ValueError('passive tracker changed archived outcome or public decision trajectory')
             samples = json.loads((directory / 'tracker.json').read_text())
-            manifest['cases'].append(dict(case=probe['case'], replayVerified=True, **check_samples(samples)))
+            checks = {}
+            if args.restore_check:
+                checks = json.loads((directory / 'tracker.json.continuation.json').read_text())
+                if checks['continuationChecks'] < len(samples):
+                    raise ValueError('missing public tracker continuation checks')
+            manifest['cases'].append(dict(case=probe['case'], replayVerified=True, **check_samples(samples), **checks))
             save()
             print(f'Public tracker replay {index + 1}/{len(original["probes"])} passed', flush=True)
         manifest['status'] = 'complete'

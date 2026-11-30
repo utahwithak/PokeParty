@@ -13,7 +13,7 @@ import threading
 
 import numpy as np
 
-from train_battler import ROOT, digest
+from train_battler import ROOT, digest, roster_key
 
 
 def pick_cases(rows, blocks, seed):
@@ -60,23 +60,27 @@ def main():
     parser.add_argument('--workers', type=int, default=2)
     parser.add_argument('--seed', type=int, default=1850001)
     parser.add_argument('--variants', default='single:1:500,double:2:500,strict:10000:2000')
+    parser.add_argument('--style-model', type=Path)
     args = parser.parse_args()
     if not 1 <= args.blocks <= 16 or not 1 <= args.workers <= 4:
         parser.error('invalid development bounds')
     variants = []
     for specification in args.variants.split(','):
         parts = specification.split(':')
-        if len(parts) not in [3,4]:
-            parser.error('variants require name:budget:margin[:prior]')
+        if len(parts) not in [3,4,5]:
+            parser.error('variants require name:budget:margin[:prior[:continuation]]')
         name, maximum, margin = parts[:3]
-        prior = parts[3] if len(parts)==4 else 'ranked'
-        if prior not in ['ranked','bench','moves','both']:
+        prior = parts[3] if len(parts)>=4 else 'ranked'
+        continuation = parts[4] if len(parts)==5 else 'reference'
+        if continuation not in ['reference', 'mixture', 'adaptive', 'adaptive-uniform', 'adaptive-evidence', 'adaptive-guarded']:
+            parser.error('invalid rollout continuation')
+        if prior not in ['ranked','bench','moves','both','tracked','tracked-energy']:
             parser.error('invalid prior variant')
         if not name.replace('-', '').replace('_', '').isalnum() or name in ['anchor','reference']:
             parser.error('invalid variant name')
         if not 0 <= int(maximum) <= 10000 or not 0 <= int(margin) <= 10000:
             parser.error('invalid intervention budget/margin')
-        variants.append(dict(name=name, maximum=int(maximum), margin=int(margin), prior=prior))
+        variants.append(dict(name=name, maximum=int(maximum), margin=int(margin), prior=prior, continuation=continuation))
     if not 1 <= len(variants) <= 6 or len({v['name'] for v in variants}) != len(variants):
         parser.error('one to six distinct variants required')
     source = args.source.resolve()
@@ -86,10 +90,22 @@ def main():
         raise ValueError('completed unrestricted public-champion search experiment required')
     if any(digest(source / 'inputs' / n) != sha for n, sha in original['inputSHA256'].items()):
         raise ValueError('source inputs changed')
+    if any(v['continuation'] in ['adaptive', 'adaptive-evidence', 'adaptive-guarded'] for v in variants):
+        if args.style_model is None:
+            parser.error('adaptive continuations require --style-model')
+        model = json.loads(args.style_model.read_text())
+        if not model.get('classificationGatePassed'):
+            raise ValueError('style classifier must pass its separate roster-disjoint validation gate')
+        learned = set(model['trainingRosterKeys']) | set(model['validationRosterKeys'])
+        consumed = {'+'.join(roster_key(t)) for t in json.loads((source / 'all_seen_teams.json').read_text())}
+        if not learned or learned & consumed:
+            raise ValueError('style classifier rosters overlap development experiment')
     cases = pick_cases(json.loads((source / 'paired-outcomes.json').read_text()), args.blocks, args.seed)
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     shutil.copytree(source / 'inputs', output / 'inputs')
+    if args.style_model:
+        shutil.copy2(args.style_model, output / 'style_model.json')
     shutil.copy2(source / 'all_seen_teams.json', output / 'all_seen_teams.json')
     engine = output / 'engine'
     engine.mkdir()
@@ -98,7 +114,7 @@ def main():
     shutil.copytree(args.generator.parent / 'PokePartyCore_BattleCore.bundle', engine / 'PokePartyCore_BattleCore.bundle')
     snapshot = output / 'source'
     snapshot.mkdir()
-    for name in ['sweep_belief_search.py','BeliefSwitchLab.swift','PublicChampionPilot.swift', 'PublicTrackerAudit.swift','main.swift']:
+    for name in ['sweep_belief_search.py','BeliefSwitchLab.swift','PublicChampionPilot.swift', 'PublicTrackerAudit.swift','PublicOpponentStyle.swift','main.swift']:
         shutil.copy2(ROOT / 'rl' / name, snapshot / name)
     for path in ['Sources/BattleCore/PublicBattleObservation.swift', 'PokeParty/Engine/OpponentTracker.swift',
                  'PokeParty/Engine/OpponentCatalog.swift', 'PokeParty/Engine/FormPrintGallery.swift',
@@ -112,6 +128,7 @@ def main():
         inputSHA256={p.name:digest(p) for p in (output/'inputs').iterdir()},
         sourceSHA256={p.name:digest(p) for p in snapshot.iterdir()},
         selection=dict(blocks=args.blocks, cases=len(cases), seed=args.seed), variants=variants, completedCases=0,
+        styleModelSHA256=digest(output/'style_model.json') if args.style_model else None,
         interpretation='Variant selection on consumed data; any selected variant needs untouched confirmation.')
     results = []
     lock = threading.Lock()
@@ -122,12 +139,14 @@ def main():
         temporary.write_text(json.dumps(manifest,indent=2)+'\n')
         temporary.replace(output/'sweep.json')
 
-    def episode(case, directory, name, search=False, maximum=10000, margin=500, collect=False, prior='ranked'):
+    def episode(case, directory, name, search=False, maximum=10000, margin=500, collect=False, prior='ranked', continuation='reference'):
         path = directory/f'{name}.json'
         argv = [*common,'--belief-lab','--belief-champion','--teams',directory/'teams.json','--seat',case['seat'],
                 '--belief-actor',case['actor'],'--belief-opponent',case['style'],'--worlds',config['worlds'],
-                '--belief-seed',7001,'--belief-max-changes',maximum,'--belief-margin-bps',margin,'--belief-prior',prior,'--out',path]
+                '--belief-seed',7001,'--belief-max-changes',maximum,'--belief-margin-bps',margin,'--belief-prior',prior,
+                '--belief-continuation',continuation,'--out',path]
         if search: argv.append('--belief-search-player')
+        if continuation in ['adaptive', 'adaptive-evidence', 'adaptive-guarded']: argv.extend(['--belief-style-model', output/'style_model.json'])
         if collect: argv.append('--collect')
         argv = list(map(str,argv))
         with lock, (output/'commands.jsonl').open('a') as stream:
@@ -138,6 +157,8 @@ def main():
         result=json.loads(path.read_text())
         if result['searchOverrides'] > maximum or result['beliefPrior'] != prior:
             raise ValueError('intervention budget exceeded')
+        if result['beliefContinuation'] != continuation:
+            raise ValueError('incorrect rollout continuation')
         return result
 
     def evaluate(item):
@@ -152,7 +173,8 @@ def main():
             raise ValueError('archived reference outcomes did not reproduce')
         row=dict(case,anchor=anchor['score'],reference=reference['score'],timings={})
         for variant in variants:
-            run=episode(case,directory,variant['name'],search=True,maximum=variant['maximum'],margin=variant['margin'],prior=variant['prior'])
+            run=episode(case,directory,variant['name'],search=True,maximum=variant['maximum'],margin=variant['margin'],
+                        prior=variant['prior'],continuation=variant['continuation'])
             row[variant['name']]=run['score']
             row['timings'][variant['name']]=run['searchDecisionMilliseconds']
         return row
@@ -183,6 +205,8 @@ def main():
             selected=max(eligible,key=lambda r:r['referenceDifference'])['name'] if eligible else None)
         if digest(generator)!=manifest['generatorSHA256'] or any(digest(output/'inputs'/n)!=s for n,s in manifest['inputSHA256'].items()):
             raise ValueError('frozen development context changed')
+        if args.style_model and digest(output/'style_model.json') != manifest['styleModelSHA256']:
+            raise ValueError('frozen style model changed')
     except BaseException as error:
         manifest.update(status='interrupted' if isinstance(error,KeyboardInterrupt) else 'failed',error=str(error))
         raise

@@ -62,6 +62,8 @@ final class ScreenCoachSource {
     @ObservationIgnored var onEnergy: (([(moves: [String], energy: Double)]) -> Void)?
     /// HP and who's out, as the trackers see them, for the HUD coach's inputs.
     @ObservationIgnored var onTracked: ((ShadowBattler.Tracked) -> Void)?
+    /// Each action the bot taps (not fast moves) with its reason, for the battle log.
+    @ObservationIgnored var onBotAction: ((String) -> Void)?
     /// Every revealed opponent's estimated energy (`OpponentTracker`), by the name read off the screen.
     @ObservationIgnored var onOpponentEnergy: (([OpponentTracker.Estimate]) -> Void)?
 
@@ -125,6 +127,10 @@ final class ScreenCoachSource {
             } else {
                 try? text.write(to: url, atomically: true, encoding: .utf8)
             }
+        }
+        driver.onAction = { [weak self] note in
+            guard let self, adviceTasks.sessionID == sessionID else { return }
+            onBotAction?(note)
         }
         driver.onDecisionInput = { [weak self] frame in
             guard let self, adviceTasks.sessionID == sessionID, writer != nil else { return }
@@ -287,6 +293,13 @@ final class ScreenCoachSource {
     func formPicked(_ speciesId: String, store: RankingsStore) {
         guard let name = store.pokemonById[speciesId]?.speciesName else { return }
         shadow?.formPicked(speciesId, screenName: OpponentCatalog.screenName(name))
+    }
+
+    /// "Next game": drops the bot's opponents and advice (in flight too) so nothing carries into the next battle.
+    func newGame() {
+        adviceTasks.cancelAll()
+        shadow?.startNextGame()
+        publish()
     }
 
     /// Stay-or-switch advice while a switch is possible (`BattleAdvisor.switchAdvice`), in the background.

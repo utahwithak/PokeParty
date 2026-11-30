@@ -21,6 +21,10 @@ struct SwitchLabObservation: Codable, Equatable {
     let locked: Bool
     let clock: Int
     let timing: SwitchTiming
+    /// Present only in tracked learner observations; reference policies and
+    /// opponents retain their original observation contract.
+    let trackerMemory: OpponentTracker.Snapshot?
+    let styleMemory: PublicOpponentStyleState?
 
     var backups: [Int] { own.indices.filter { own[$0].alive && $0 != active } }
     var legal: [Int] { (mandatory ? [] : [0]) + backups.indices.map { $0 + 1 } }
@@ -55,7 +59,8 @@ final class SwitchLabLedger {
         lastActive = p.speciesId
     }
 
-    func snapshot(_ context: SwitchContext) -> SwitchLabObservation {
+    func snapshot(_ context: SwitchContext, trackerMemory: OpponentTracker.Snapshot? = nil,
+                  styleMemory: PublicOpponentStyleState? = nil) -> SwitchLabObservation {
         guard let timing = context.timing else { preconditionFailure("switch timing is required by the belief lab") }
         let p = context.opponent
         let hp = p.startHp > 0 ? p.startHp : p.stats.hp
@@ -73,7 +78,7 @@ final class SwitchLabLedger {
             opponentShields: context.opponentShields, opponent: visible,
             history: seen.values.sorted { $0.species < $1.species }, opponentOthers: others,
             mandatory: context.mandatory, locked: timing.opponentCooldown > 0,
-            clock: context.time, timing: timing)
+            clock: context.time, timing: timing, trackerMemory: trackerMemory, styleMemory: styleMemory)
     }
 }
 
@@ -86,6 +91,12 @@ final class BeliefSwitchLab {
     let champion: PublicChampionPilot?
     let threshold: Double
     let priorMode: String
+    let continuationMode: String
+    var usesAdaptiveStyles: Bool { ["adaptive", "adaptive-uniform", "adaptive-evidence", "adaptive-guarded"].contains(continuationMode) }
+    let styleModel: PublicOpponentStyleModel?
+    let stylePublicMoves: [String: [Move]]
+    var usesTracker: Bool { priorMode == "tracked" || priorMode == "tracked-energy" }
+    let trackerCatalog: OpponentCatalog
     let recordWorlds = CommandLine.arguments.contains("--belief-query")
     var searchDecisionMilliseconds: [Double] = []
     var appliedForcedSwitches: Set<Int> = []
@@ -93,11 +104,19 @@ final class BeliefSwitchLab {
     var sampledRosters: [[String]] = []
     var benchEnergyDraws = 0
     var sampledMoveChanges = 0
+    var trackedSamples = 0
+    var trackedFallbacks = 0
+    var restoredRollouts = 0
 
     init(catalog: [PoolEntry], worlds: Int, seed: UInt64, weights: String?) throws {
         self.catalog = catalog
+        self.stylePublicMoves = Dictionary(catalog.map { entry in
+            (entry.id, entry.combatant.chargedMoveIds.compactMap { movesById[$0] })
+        }, uniquingKeysWith: { a, _ in a })
         self.worlds = worlds
         self.seed = seed
+        let ranks = try JSONDecoder().decode([RankingEntry].self, from: rankData)
+        self.trackerCatalog = OpponentCatalog(pokemon: gm.pokemon, moves: gm.moves, rankings: ranks, cpCap: 1500)
         let margin = flagValue("--belief-margin-bps", default: 500)
         guard (0...10000).contains(margin), weights == nil || margin == 500 else {
             throw NSError(domain: "BeliefSwitchLab", code: 3,
@@ -105,11 +124,26 @@ final class BeliefSwitchLab {
         }
         self.threshold = Double(margin) / 10000
         let priorMode = stringFlag("--belief-prior") ?? "ranked"
-        guard ["ranked", "bench", "moves", "both"].contains(priorMode), weights == nil || priorMode == "ranked" else {
+        guard ["ranked", "bench", "moves", "both", "tracked", "tracked-energy"].contains(priorMode), weights == nil || priorMode == "ranked" else {
             throw NSError(domain: "BeliefSwitchLab", code: 4,
                 userInfo: [NSLocalizedDescriptionKey: "unsupported belief prior or incompatible student targets"])
         }
         self.priorMode = priorMode
+        let continuationMode = stringFlag("--belief-continuation") ?? "reference"
+        guard ["reference", "mixture", "adaptive", "adaptive-uniform", "adaptive-evidence", "adaptive-guarded"].contains(continuationMode), weights == nil || continuationMode == "reference" else {
+            throw NSError(domain: "BeliefSwitchLab", code: 5,
+                userInfo: [NSLocalizedDescriptionKey: "unsupported rollout continuation or incompatible student targets"])
+        }
+        self.continuationMode = continuationMode
+        self.styleModel = try stringFlag("--belief-style-model").map { try PublicOpponentStyleModel(path: $0) }
+        guard !["adaptive", "adaptive-evidence", "adaptive-guarded"].contains(continuationMode) || (styleModel != nil && CommandLine.arguments.contains("--belief-champion")) else {
+            throw NSError(domain: "BeliefSwitchLab", code: 6,
+                          userInfo: [NSLocalizedDescriptionKey: "adaptive continuations require a public style model and champion adapter"])
+        }
+        guard continuationMode != "adaptive-uniform" || CommandLine.arguments.contains("--belief-champion") else {
+            throw NSError(domain: "BeliefSwitchLab", code: 7,
+                          userInfo: [NSLocalizedDescriptionKey: "matched uniform control requires the champion adapter"])
+        }
         if CommandLine.arguments.contains("--belief-champion") {
             guard weights == nil else {
                 throw NSError(domain: "BeliefSwitchLab", code: 2,
@@ -140,7 +174,7 @@ final class BeliefSwitchLab {
          "own_switch_cooldown", "opponent_switch_cooldown", "own_fast_pending", "own_fast_elapsed", "own_fast_cooldown",
          "opponent_fast_pending", "opponent_fast_elapsed", "opponent_fast_cooldown", "after_charged_move"]
 
-    func prior(_ visible: SwitchLabObservation.Seen, chargedOverride: [String]? = nil) -> BattlePokemon {
+    func prior(_ visible: SwitchLabObservation.Seen, chargedOverride: [String]? = nil, fastOverride: String? = nil) -> BattlePokemon {
         guard let entry = catalog.first(where: { $0.id == visible.species }) else {
             fatalError("visible species outside frozen public prior catalog: \(visible.species)")
         }
@@ -148,7 +182,7 @@ final class BeliefSwitchLab {
             if !ids.contains(id) { ids.append(id) }
         }.prefix(2))
         let combatant = MatchupSimulator.Combatant(species: entry.combatant.species, shadow: entry.combatant.shadow,
-            fastMoveId: entry.combatant.fastMoveId, chargedMoveIds: charged)
+            fastMoveId: fastOverride ?? entry.combatant.fastMoveId, chargedMoveIds: charged)
         guard var p = MatchupSimulator.makeBattlePokemon(combatant, stats: entry.stats, movesById: movesById, shields: 0) else {
             fatalError("invalid public prior")
         }
@@ -198,6 +232,125 @@ final class BeliefSwitchLab {
         return p
     }
 
+    func tracker(memory: OpponentTracker.Snapshot? = nil) -> OpponentTracker {
+        let catalog = trackerCatalog
+        var tracker = OpponentTracker(catalog: { catalog.species($0, clues: $1) })
+        if let memory {
+            do { try tracker.restore(memory) }
+            catch { preconditionFailure("invalid public tracker snapshot: \(error)") }
+        }
+        return tracker
+    }
+
+    struct TrackedDraw: Codable, Equatable {
+        let species: String
+        let fast: String
+        let energy: Int
+        let lowEnergy: Double
+        let highEnergy: Double
+        let probability: Double
+    }
+    var trackedDraws: [TrackedDraw] = []
+    var sampledContinuations: [String] = []
+    struct StyleSample: Codable {
+        let clock: Int
+        let evidence: Int
+        let x: [Double]
+    }
+    var styleSamples: [StyleSample] = []
+
+    func styleProbabilities(_ memory: PublicOpponentStyleState?) -> [Double] {
+        continuationMode == "adaptive-uniform" ? Array(repeating: 0.25, count: 4) :
+            styleModel?.probabilities(memory) ?? Array(repeating: 0.25, count: 4)
+    }
+
+    /// The task's public opponent-style prior, independent of the actual
+    /// opponent's style. Balance each block of worlds and use a separate stream
+    /// so continuation ablations preserve all sampled rosters and resources.
+    func continuationStyles(_ observation: SwitchLabObservation) -> [String] {
+        // Keep the existing reference search until visible behavior supports
+        // adaptation. A uniform classifier posterior alone is not evidence.
+        if continuationMode == "adaptive-evidence", (observation.styleMemory?.evidence ?? 0) == 0 {
+            return Array(repeating: "champion", count: worlds)
+        }
+        guard continuationMode != "reference" else {
+            return Array(repeating: champion == nil ? "balanced" : "champion", count: worlds)
+        }
+        var rng = SplitMix64(state: seed ^ 0xC0171A)
+        let styles = ["balanced", "pressure", "patient"] + (champion == nil ? [] : ["champion"])
+        if usesAdaptiveStyles, let memory = observation.styleMemory, memory.evidence > 0 {
+            precondition(champion != nil, "the four-style model requires the public champion adapter")
+            let probabilities = styleProbabilities(memory)
+            let offset = Double(rng.next() >> 11) / 9007199254740992 / Double(worlds)
+            var selected: [String] = []
+            for world in 0..<worlds {
+                let draw = offset + Double(world) / Double(worlds)
+                var cumulative = 0.0
+                var index = probabilities.count - 1
+                for i in probabilities.indices {
+                    cumulative += probabilities[i]
+                    if draw < cumulative { index = i; break }
+                }
+                selected.append(PublicOpponentStyleModel.classes[index])
+            }
+            for i in stride(from: selected.count - 1, through: 1, by: -1) {
+                selected.swapAt(i, rng.next(below: i + 1))
+            }
+            return selected
+        }
+        var result: [String] = []
+        while result.count < worlds {
+            var block = styles
+            for i in stride(from: block.count - 1, through: 1, by: -1) {
+                block.swapAt(i, rng.next(below: i + 1))
+            }
+            result += block
+        }
+        return Array(result.prefix(worlds))
+    }
+
+    /// Draw a fast move and its energy range together. A screen name may leave
+    /// a form ambiguous; condition on moves legal for this sampled public form.
+    /// Never replace a hypothesis's energy with the simulator's true resource.
+    func trackedPrior(_ visible: SwitchLabObservation.Seen, tracker: OpponentTracker,
+                      clock: Int, rng: inout SplitMix64) -> BattlePokemon? {
+        guard let entry = catalog.first(where: { $0.id == visible.species }),
+              let index = tracker.pokemon.firstIndex(where: {
+                  OpponentCatalog.key($0.name) == OpponentCatalog.key(OpponentCatalog.screenName(entry.combatant.species.speciesName))
+              }) else { trackedFallbacks += 1; return nil }
+        // Resource-only ablation: condition on the reference's ranked fast move
+        // while retaining that candidate's own tracked energy bounds.
+        let legal = priorMode == "tracked-energy" ? Set([entry.combatant.fastMoveId]) :
+            Set(entry.combatant.species.fastMoves + [entry.combatant.fastMoveId])
+        let hypotheses = tracker.hypotheses(for: index, at: Double(clock) / 1000).compactMap { hypothesis -> (OpponentTracker.Hypothesis, String)? in
+            guard let move = gm.moves.first(where: {
+                legal.contains($0.moveId) && OpponentCatalog.key($0.name) == OpponentCatalog.key(hypothesis.fastMove)
+            }), hypothesis.probability.isFinite, hypothesis.probability > 0,
+                  0 <= hypothesis.lowEnergy, hypothesis.lowEnergy <= hypothesis.highEnergy,
+                  hypothesis.highEnergy <= 100 else { return nil }
+            return (hypothesis, move.moveId)
+        }
+        let total = hypotheses.reduce(0.0) { $0 + $1.0.probability }
+        guard total > 0 else { trackedFallbacks += 1; return nil }
+        var draw = Double(rng.next() >> 11) / 9007199254740992 * total
+        var selected = hypotheses[hypotheses.count - 1]
+        for hypothesis in hypotheses {
+            draw -= hypothesis.0.probability
+            if draw < 0 { selected = hypothesis; break }
+        }
+        let low = Int(selected.0.lowEnergy.rounded(.up))
+        let high = max(low, Int(selected.0.highEnergy.rounded(.down)))
+        let energy = low + rng.next(below: high - low + 1)
+        var member = prior(visible, fastOverride: selected.1)
+        member.startEnergy = energy
+        trackedSamples += 1
+        if recordWorlds {
+            trackedDraws.append(TrackedDraw(species: visible.species, fast: selected.1, energy: energy,
+                lowEnergy: selected.0.lowEnergy, highEnergy: selected.0.highEnergy, probability: selected.0.probability / total))
+        }
+        return member
+    }
+
     func baseline(_ observation: SwitchLabObservation) -> Int {
         champion?.switchAction(observation, lab: self) ?? safeBaseline(observation)
     }
@@ -215,7 +368,7 @@ final class BeliefSwitchLab {
         return best
     }
 
-    func features(_ observation: SwitchLabObservation) -> [Double] {
+    func features(_ observation: SwitchLabObservation, includeBaseline: Bool = true) -> [Double] {
         observation.validate()
         let opponent = prior(observation.opponent)
         func speciesCode(_ id: String) -> Double { Double((gm.pokemon.firstIndex { $0.speciesId == id } ?? -1) + 1) / 5000 }
@@ -243,7 +396,7 @@ final class BeliefSwitchLab {
             let seen = observation.history[i]
             x += [speciesCode(seen.species), seen.hpBar, moveCode(seen.charged.first), moveCode(seen.charged.count > 1 ? seen.charged[1] : nil), seen.knownFainted ? 1 : 0]
         }
-        let base = baseline(observation)
+        let base = includeBaseline ? baseline(observation) : -1
         x += [speciesCode(observation.opponent.species), observation.opponent.hpBar, opponent.stats.atk / 250,
               opponent.stats.def / 250, Double(opponent.stats.hp) / 300, moveCode(opponent.fastMove.moveId),
               moveCode(opponent.chargedMoves.first?.moveId), moveCode(opponent.chargedMoves.count > 1 ? opponent.chargedMoves[1].moveId : nil),
@@ -274,16 +427,42 @@ final class BeliefSwitchLab {
         let started = ProcessInfo.processInfo.systemUptime
         defer { searchDecisionMilliseconds.append((ProcessInfo.processInfo.systemUptime - started) * 1000) }
         observation.validate()
+        let adaptive = rolloutValues(observation, continuations: continuationStyles(observation))
+        guard continuationMode == "adaptive-guarded" else { return adaptive }
+        // Reuse identical public roster/resource worlds under reference behavior.
+        // Veto only a reference-predicted loss greater than the existing margin;
+        // neither the actual opponent label nor a simulator outcome enters here.
+        let reference = rolloutValues(observation, continuations: Array(repeating: "champion", count: worlds))
+        let base = baseline(observation)
+        func proposed(_ values: [Double]) -> Int {
+            let best = observation.legal.max { values[$0] < values[$1] } ?? base
+            return values[best] - values[base] > threshold ? best : base
+        }
+        let adaptiveAction = proposed(adaptive)
+        let referenceAction = proposed(reference)
+        return reference[referenceAction] - reference[adaptiveAction] > threshold ? reference : adaptive
+    }
+
+    private func rolloutValues(_ observation: SwitchLabObservation, continuations: [String]) -> [Double] {
         var result = [Double](repeating: 0, count: 3)
+        precondition(!usesTracker || observation.trackerMemory != nil,
+                     "tracked search requires serialized public observation memory")
         var rng = SplitMix64(state: seed)
         // Separate streams preserve the exact sampled roster worlds across prior ablations.
         var energyRng = SplitMix64(state: seed ^ 0xE9E271)
         var moveRng = SplitMix64(state: seed ^ 0xC4A69E)
+        var trackedRng = SplitMix64(state: seed ^ 0x7A4C4ED)
+        let memory = usesTracker ? observation.trackerMemory.map { tracker(memory: $0) } : nil
         let ownIndices = observation.own.indices.filter { observation.own[$0].alive }
         let own = ownIndices.map { ownPokemon(observation.own[$0]) }
-        for _ in 0..<worlds {
+        if recordWorlds { sampledContinuations += continuations }
+        for world in 0..<worlds {
             var opponent = [sampledPrior(observation.opponent, rng: &moveRng)]
             opponent[0].startEnergy = Int(rng.next(below: 5)) * 20
+            // Keep the original roster RNG consumption exactly unchanged.
+            if let memory, let tracked = trackedPrior(observation.opponent, tracker: memory, clock: observation.clock, rng: &trackedRng) {
+                opponent[0] = tracked
+            }
             var used = Set([observation.opponent.species.replacingOccurrences(of: "_shadow", with: "")])
             let known = observation.history.filter { $0.species != observation.opponent.species && !$0.knownFainted }
             used.formUnion(observation.history.filter(\.knownFainted).map { $0.species.replacingOccurrences(of: "_shadow", with: "") })
@@ -293,6 +472,9 @@ final class BeliefSwitchLab {
                     if priorMode == "bench" || priorMode == "both" {
                         known.startEnergy = Int(energyRng.next(below: 6)) * 20
                         benchEnergyDraws += 1
+                    }
+                    if let memory, let tracked = trackedPrior(member, tracker: memory, clock: observation.clock, rng: &trackedRng) {
+                        known = tracked
                     }
                     opponent.append(known)
                 }
@@ -330,12 +512,19 @@ final class BeliefSwitchLab {
                 battle.startingSwitchCooldownB = observation.timing.opponentCooldown
                 battle.startingPendingFastA = observation.timing.ownFast
                 battle.startingPendingFastB = observation.timing.opponentFast
+                if memory != nil, let pending = observation.timing.opponentFast {
+                    // Public elapsed animation time is kept, but a sampled fast
+                    // move must carry its own duration, never the true move's.
+                    let duration = opponent[0].fastMove.cooldown
+                    battle.startingPendingFastB = PendingFastTiming(
+                        elapsedTurns: min(pending.elapsedTurns, max(0, duration / 500 - 1)), cooldown: duration)
+                }
                 battle.startingAfterChargedMove = observation.timing.afterChargedMove
                 // Let the orchestrator execute the root swap: its outgoing fast attack and
                 // charged-end timing must follow the same rules as the actual episode.
                 let opening: SwitchDecision? = observation.mandatory ? nil : choice == 0 ? .stay : .switchTo(targetIndex)
                 installPolicies(&battle, learner: true, opening: opening, history: observation,
-                    opponentStyle: champion == nil ? "balanced" : "champion")
+                    opponentStyle: continuations[world])
                 let outcome = battle.run()
                 result[choice] += outcome.winner == .teamA ? 1 : outcome.winner == .tie ? 0.5 : 0
             }
@@ -359,6 +548,20 @@ final class BeliefSwitchLab {
                          search: Bool = false, opponentStyle: String = "balanced", learnerSide: Int = 0,
                          forced: [Int: Int] = [:], maximumChanges: Int = 10000) {
         let ledgers = [SwitchLabLedger(), SwitchLabLedger()]
+        let recordStyle = stringFlag("--belief-style-trace") != nil
+        let styleObserver = usesAdaptiveStyles || recordStyle ?
+            PublicOpponentStyleObserver(side: learnerSide, state: history?.styleMemory, publicMoves: stylePublicMoves) : nil
+        if let styleObserver {
+            let previous = battle.publicObservationHook
+            battle.publicObservationHook = { event in previous?(event); styleObserver.observe(event) }
+        }
+        let publicTracker: PublicTrackerAudit?
+        if usesTracker {
+            publicTracker = PublicTrackerAudit(side: learnerSide, tracker: tracker(memory: history?.trackerMemory))
+            if history?.trackerMemory != nil { restoredRollouts += 1 }
+            let previous = battle.publicObservationHook
+            battle.publicObservationHook = { event in previous?(event); publicTracker?.observe(event) }
+        } else { publicTracker = nil }
         if let history {
             ledgers[learnerSide].seen = Dictionary(uniqueKeysWithValues: history.history.map { ($0.species, $0) })
             ledgers[learnerSide].others = history.opponentOthers
@@ -369,6 +572,11 @@ final class BeliefSwitchLab {
         var changes = 0
         let spam: (Int) -> BlindPlayer = { side in
             { b, i, view in
+                if side == learnerSide {
+                    let hp = (10 * Double(view.opponent.hp) / Double(max(1, view.opponent.stats.hp))).rounded() / 10
+                    styleObserver?.visible(species: view.opponent.speciesId, hp: hp,
+                                           shields: view.opponent.shields, clock: b.time)
+                }
                 ledgers[side].observe(view)
                 if let champion = self.champion, side == learnerSide || opponentStyle == "champion" {
                     guard let observation = ledgers[side].seen[view.opponent.speciesId] else {
@@ -408,7 +616,30 @@ final class BeliefSwitchLab {
             }
         }
         battle.switchDecisionHook = { context in
-            let observation = ledgers[context.side].snapshot(context)
+            if context.side == learnerSide, let styleObserver {
+                let hp = context.opponent.startHp > 0 ? context.opponent.startHp : context.opponent.stats.hp
+                let bar = (10 * Double(hp) / Double(max(1, context.opponent.stats.hp))).rounded() / 10
+                styleObserver.visible(species: context.opponent.speciesId, hp: bar,
+                                      shields: context.opponentShields, clock: context.time)
+                if history == nil && recordStyle {
+                    let state = styleObserver.state
+                    self.styleSamples.append(StyleSample(clock: context.time, evidence: state.evidence, x: state.features))
+                }
+            }
+            if context.side == learnerSide, let publicTracker {
+                // The orchestrator can ask for a counter-swap/replacement
+                // before constructing the next 1v1 segment (which emits the
+                // field event). The context already exposes these identities
+                // publicly. Synchronize them before interpreting active/bench
+                // energy; never copy opponent resources from the context.
+                var species = ["", ""]
+                species[context.side] = context.team[context.active].speciesId
+                species[1 - context.side] = context.opponent.speciesId
+                publicTracker.observe(.field(clock: context.time, species: species))
+            }
+            let observation = ledgers[context.side].snapshot(context,
+                trackerMemory: context.side == learnerSide ? publicTracker?.snapshot() : nil,
+                styleMemory: context.side == learnerSide ? styleObserver?.state : nil)
             let base = self.baseline(observation)
             if context.side == learnerSide, let decision = opening { opening = nil; return decision }
             guard context.side == learnerSide else {
@@ -450,6 +681,11 @@ final class BeliefSwitchLab {
             seed: UInt64(flagValue("--belief-seed", default: 7001)), weights: stringFlag("--belief-student"))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
+        if CommandLine.arguments.contains("--belief-style-self-check") {
+            try encoder.encode(checkPublicStyleObserver(publicMoves: lab.stylePublicMoves))
+                .write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+            return
+        }
         if let query = stringFlag("--belief-query") {
             let observation = try JSONDecoder().decode(SwitchLabObservation.self, from: Data(contentsOf: URL(fileURLWithPath: query)))
             struct Query: Encodable {
@@ -457,6 +693,9 @@ final class BeliefSwitchLab {
                 let championThrow: Int?; let championShieldLogit: Double?
                 let beliefPrior: String; let sampledRosters: [[String]]
                 let sampledMoveChanges: Int; let benchEnergyDraws: Int
+                let trackedDraws: [TrackedDraw]
+                let sampledContinuations: [String]
+                let styleProbabilities: [Double]
             }
             let active = observation.own[observation.active]
             let thrown = active.alive ? lab.champion?.throwAction(active, opponent: observation.opponent,
@@ -471,7 +710,9 @@ final class BeliefSwitchLab {
                                c: lab.baseline(observation), v: lab.values(observation),
                                championThrow: thrown, championShieldLogit: shielded,
                                beliefPrior: lab.priorMode, sampledRosters: lab.sampledRosters,
-                               sampledMoveChanges: lab.sampledMoveChanges, benchEnergyDraws: lab.benchEnergyDraws)
+                               sampledMoveChanges: lab.sampledMoveChanges, benchEnergyDraws: lab.benchEnergyDraws,
+                               trackedDraws: lab.trackedDraws, sampledContinuations: lab.sampledContinuations,
+                               styleProbabilities: lab.styleProbabilities(observation.styleMemory))
             try encoder.encode(result).write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
             return
         }
@@ -501,10 +742,26 @@ final class BeliefSwitchLab {
             collect: collect ? { labels.append($0) } : nil, search: CommandLine.arguments.contains("--belief-search-player"),
             opponentStyle: opponentStyle, learnerSide: learnerSide, forced: forced, maximumChanges: maximumChanges)
         let trackerAudit = try stringFlag("--belief-tracker-log").map { _ in try PublicTrackerAudit(side: learnerSide) }
-        if let trackerAudit { battle.publicObservationHook = { trackerAudit.observe($0) } }
+        if let trackerAudit {
+            let previous = battle.publicObservationHook
+            battle.publicObservationHook = { event in previous?(event); trackerAudit.observe(event) }
+        }
         let result = battle.run()
+        if let trace = stringFlag("--belief-style-trace") {
+            struct StyleTrace: Encodable { let featureNames: [String]; let samples: [StyleSample] }
+            try encoder.encode(StyleTrace(featureNames: PublicOpponentStyleState.featureNames, samples: lab.styleSamples))
+                .write(to: URL(fileURLWithPath: trace), options: .withoutOverwriting)
+        }
+        if let failure = trackerAudit?.continuationFailure {
+            throw NSError(domain: "PublicTrackerAudit", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: failure])
+        }
         if let trackerAudit, let trackerPath = stringFlag("--belief-tracker-log") {
             try encoder.encode(trackerAudit.samples).write(to: URL(fileURLWithPath: trackerPath), options: .withoutOverwriting)
+            if CommandLine.arguments.contains("--belief-tracker-restore-check") {
+                try encoder.encode(["continuationChecks": trackerAudit.continuationChecks])
+                    .write(to: URL(fileURLWithPath: trackerPath + ".continuation.json"), options: .withoutOverwriting)
+            }
         }
         guard lab.appliedForcedSwitches == Set(forced.keys) else { fatalError("forced switch decision was not reached") }
         struct Episode: Encodable {
@@ -514,6 +771,10 @@ final class BeliefSwitchLab {
             let forcedApplied: [Int]
             let searchOverrides: Int
             let beliefPrior: String
+            let trackedSamples: Int
+            let trackedFallbacks: Int
+            let restoredRollouts: Int
+            let beliefContinuation: String
             let information = "public observation + ranked priors; restricted simulator research task"
         }
         let ownWinner: TeamBattleResult.Winner = learnerSide == 0 ? .teamA : .teamB
@@ -521,7 +782,9 @@ final class BeliefSwitchLab {
         try encoder.encode(Episode(featureNames: names, score: score, labels: labels,
                                    searchDecisionMilliseconds: lab.searchDecisionMilliseconds, actorSide: learnerSide,
                                    forcedApplied: lab.appliedForcedSwitches.sorted(), searchOverrides: lab.searchOverrides,
-                                   beliefPrior: lab.priorMode))
+                                   beliefPrior: lab.priorMode, trackedSamples: lab.trackedSamples,
+                                   trackedFallbacks: lab.trackedFallbacks, restoredRollouts: lab.restoredRollouts,
+                                   beliefContinuation: lab.continuationMode))
             .write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
     }
 }

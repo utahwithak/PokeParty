@@ -132,6 +132,8 @@ nonisolated struct ShadowBattler: Sendable {
     /// ("3", "2", "1" aren't read by Vision), so fast moves are tapped from here — taps before "GO" do nothing,
     /// and "GO" itself is read late or missed now and then (live 2026-11-24 the bot sat idle at the start).
     private var sendInAt: TimeInterval?
+    /// Their fast move counts as known (not guessed) at this probability, without a hit of it on our bar.
+    static let fastMoveSureAt = 0.9
     /// Fast moves are tapped this long after an opponent's send-in banner while the battle isn't seen to start.
     static let preStartTaps: TimeInterval = 8
     /// Our HP-bar drops already passed to the opponent model, and whose they were.
@@ -309,15 +311,34 @@ nonisolated struct ShadowBattler: Sendable {
         // A switch the advice wants, when the timer allows.
         // Not again while a card tap waits to be read (it'd only be guarded, and taps stop meanwhile).
         if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo,
-           switches.myAlive != 1,
-           switches.switchReadyIn(at: t) == 0, !switches.cardTapPending(at: t),
-           // By name; with one on the bench (names unknown without a party screen) it's that card.
-           let slot = switches.bench.first(where: { $0.name.map { PokemonNameMatching.samePokemon($0, target) } ?? false })
-               ?? switches.benchSlot(forSpecies: target)
-               ?? (switches.bench.count == 1 ? switches.bench.first : nil) {
+           !switches.cardTapPending(at: t), let slot = liveSwitchSlot(target, at: t) {
             return .switchTo(card: slot.card, name: slot.name ?? target)
         }
         return .fastMove
+    }
+
+    /// Why the bot takes `action`, for the battle log: the advice behind it, and for a switch the fast move
+    /// believed for their active (a switch decided on a guessed fast move reads as such).
+    func reason(for action: Action) -> String? {
+        switch action {
+        case .fastMove:
+            return nil
+        case .charge:
+            return throwAdvice?.reason
+        case .shield:
+            return decideShield().reason
+        case .pick:
+            return switchCall.flatMap { calls[$0].reason }
+        case .switchTo(_, let name):
+            let advice = switchAdvice.flatMap { a in a.advice.switchTo.map { PokemonNameMatching.samePokemon($0, name) } ?? false ? a.advice.reason : nil }
+                ?? endgameCall?.call.text
+            let belief = opponent.active.map { i in
+                let p = opponent.pokemon[i]
+                return p.ranked.first.map { "\(p.name): \($0.move.name) \(Int(($0.probability * 100).rounded()))%" }
+                    ?? "\(p.name): fast move unknown"
+            }
+            return [advice, belief.map { "believed \($0)" }].compactMap { $0 }.joined(separator: " · ")
+        }
     }
 
     /// The driver tapped a charged button but the buttons stayed up: the throw didn't go (not ready after all,
@@ -539,9 +560,23 @@ nonisolated struct ShadowBattler: Sendable {
     /// The latest switch advice, for the matchup it was worked out for.
     private(set) var switchAdvice: (key: String, t: TimeInterval, advice: BattleSwitchAdvice)?
     /// Who the switch advice for the matchup on screen says to bring in; nil: stay, or not advised yet.
+    /// Not while the switch timer runs, nor for one that isn't a live bench card (it fainted, or the advice was
+    /// for a stale team).
     var adviceSwitchTarget: String? {
-        guard let switchAdvice, switchAdvice.key == matchupKey else { return nil }
-        return switchAdvice.advice.switchTo
+        guard let switchAdvice, switchAdvice.key == matchupKey, let target = switchAdvice.advice.switchTo,
+              liveSwitchSlot(target, at: lastUpdate) != nil else { return nil }
+        return target
+    }
+
+    /// The bench card a switch to `target` would tap, if a switch can be made now: in battle, the timer clear,
+    /// and `target` on the bench — by name, by the team's order, or the one card left when its name is unknown
+    /// (no party screen). A named card that isn't `target` means `target` fainted: none.
+    private func liveSwitchSlot(_ target: String, at t: TimeInterval) -> SwitchTracker.BenchSlot? {
+        guard switches.inBattle, switches.myAlive != 1, switches.switchReadyIn(at: t) == 0 else { return nil }
+        let bench = switches.bench
+        return bench.first(where: { $0.name.map { PokemonNameMatching.samePokemon($0, target) } ?? false })
+            ?? switches.benchSlot(forSpecies: target)
+            ?? (bench.count == 1 && bench[0].name == nil ? bench.first : nil)
     }
     /// Ask the host for the win con once their remaining team is known (`takeEndgameRequest` /
     /// `refineEndgame`, `BattleAdvisor.endgame`).
@@ -638,7 +673,8 @@ nonisolated struct ShadowBattler: Sendable {
         guard id == switchRequestsMade else { return }
         switchInFlight = false
         guard let advice, let asked = switchAskedFor, asked.key == matchupKey,
-              switches.myAlive != 1, switches.switchReadyIn(at: t) == 0 else { return }
+              switches.myAlive != 1, switches.switchReadyIn(at: t) == 0,
+              advice.switchTo.map({ liveSwitchSlot($0, at: t) != nil }) ?? true else { return }
         switchAdvice = (asked.key, t, advice)
         if let target = advice.switchTo, voluntaryCall == nil,
            !calls.contains(where: { $0.kind == .switch && $0.human == nil }) {
@@ -823,6 +859,12 @@ nonisolated struct ShadowBattler: Sendable {
             myShields: shields.myShields, opponentShields: shields.opponentShields,
             myHP: hp.mine.level, opponentHP: theirHP(them?.name))
         s.opponentForm = them?.species?.name
+        if let them {
+            let ranked = them.ranked
+            s.opponentFastMoveSeen = opponent.dropsUsed.contains { $0.pokemon == them.name }
+                || (ranked.first?.probability ?? 0) >= Self.fastMoveSureAt
+            s.opponentFastCandidates = ranked.filter { $0.probability >= OpponentTracker.rangeCutoff }.map(\.move.name)
+        }
         s.myRoster = switches.roster
         s.myFainted = switches.fainted
         s.myAlive = switches.myAlive
@@ -889,6 +931,15 @@ nonisolated struct ShadowBattler: Sendable {
         prompt.options.first
     }
 
+    /// "Next game" on the HUD: drop this battle's opponents, advice and trackers now rather than waiting for the
+    /// next "GO" (which can be missed). The next battle start — "GO", or a full header — starts it over.
+    mutating func startNextGame() {
+        invalidatePendingAdvice()
+        resetBattle(startedAt: nil, keepingLead: false)
+        switches.endBattle()
+        intent = nil
+    }
+
     /// A rematch must not inherit in-flight latches or results from the previous battle.
     private mutating func invalidatePendingAdvice() {
         switchRequest = nil
@@ -925,13 +976,14 @@ nonisolated struct ShadowBattler: Sendable {
         }
         let previousBattle = switches.battleNumber
         switches.apply(s, at: t)
-        if switches.battleNumber != previousBattle { invalidatePendingAdvice() }
+        let newBattle = switches.battleNumber != previousBattle
+        if newBattle { invalidatePendingAdvice() }
         shields.apply(s, at: t)
         energy.apply(s, at: t)
         _ = switches.takeNotes()
         _ = shields.takeNotes()
         _ = energy.takeNotes()
-        trackOpponent(s, at: t)
+        trackOpponent(s, newBattle: newBattle, at: t)
         if let alive = s.myAlive { myAlive = alive }
         resolveOutcomes(s, at: t)
         update(at: t)
@@ -953,34 +1005,39 @@ nonisolated struct ShadowBattler: Sendable {
         }
     }
 
+    /// Forgets the battle so far, for one starting at `t` (nil: not yet — "Next game" before the "GO").
+    private mutating func resetBattle(startedAt t: TimeInterval?, keepingLead: Bool) {
+        battleStartedAt = t
+        opponent.reset(keepingLead: keepingLead)
+        tempo = TempoTracker()
+        opponentBefore = nil
+        opponentFainted = []
+        hp = HPTracker()
+        dropsSeen = 0
+        throwsSeen = 0
+        rolledShield = [:]
+        endgameCall = nil
+        endgameLog = []
+        endgameAskedAt = nil
+        endgamePosition = nil
+        endgameDirective = nil
+        endgameInFlight = false
+        endgameRequestsMade += 1
+        opponentLastHP = [:]
+        pendingHit = nil
+        lastHitBanner = nil
+        hpEstimates = []
+        preyHeld = [:]
+        ourHitOnPrey = nil
+        myLastHP = [:]
+    }
+
     /// Feeds the opponent model: when fast moves run (our buttons show), their throws (a shield
     /// prompt for us), move banners, and our HP-bar drops (their fast moves landing).
-    private mutating func trackOpponent(_ s: BattleSnapshot, at t: TimeInterval) {
-        if s.battleStarted == true {
-            battleStartedAt = t
-            opponent.reset()
-            tempo = TempoTracker()
-            opponentBefore = nil
-            opponentFainted = []
-            hp = HPTracker()
-            dropsSeen = 0
-            throwsSeen = 0
-            rolledShield = [:]
-            endgameCall = nil
-            endgameLog = []
-            endgameAskedAt = nil
-            endgamePosition = nil
-            endgameDirective = nil
-            endgameInFlight = false
-            endgameRequestsMade += 1
-            opponentLastHP = [:]
-            pendingHit = nil
-            lastHitBanner = nil
-            hpEstimates = []
-            preyHeld = [:]
-            ourHitOnPrey = nil
-            myLastHP = [:]
-        }
+    /// `newBattle`: the switch tracker started a battle this frame — on "GO", or inferred from a full header
+    /// after losses when back-to-back battles skip the "GO" frame, which would otherwise keep last battle's opponents.
+    private mutating func trackOpponent(_ s: BattleSnapshot, newBattle: Bool, at t: TimeInterval) {
+        if s.battleStarted == true || newBattle { resetBattle(startedAt: t, keepingLead: s.battleStarted == true) }
         opponent.setRunning(!energy.moves.isEmpty, at: t)
         if shields.throwsAtUs.count < throwsSeen { throwsSeen = 0 }
         while throwsSeen < shields.throwsAtUs.count {
@@ -1258,7 +1315,8 @@ nonisolated struct ShadowBattler: Sendable {
             intent = "\(calls[i].intended.prefix(1).uppercased())\(calls[i].intended.dropFirst()) — \(calls[i].reason ?? "")"
         } else if let prompt = switches.prompt, let pick = decidePick(prompt) {
             intent = "Pick \(pick.name)"
-        } else if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo {
+        } else if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo,
+                  liveSwitchSlot(target, at: t) != nil {
             intent = "Switch to \(target) — \(advice.advice.reason)"
         } else {
             intent = nil

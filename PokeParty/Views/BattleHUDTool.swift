@@ -423,6 +423,8 @@ struct BattleHUDDetailView: View {
                         screenSource.onOpponentEnergy = { estimates in coach.setOpponentEnergy(estimates, opponents: opponents, store: store) }
                         // HP bars and who's out from the trackers, so the coach needs no hand input for them.
                         screenSource.onTracked = { tracked in coach.setTracked(tracked, team: model.members, opponents: opponents, store: store) }
+                        // What the bot tapped and why, so a game's log shows the advice behind each action.
+                        screenSource.onBotAction = { note in coach.logBotAction(note, team: model.members, opponents: opponents) }
                         screenSource.start(into: phoneLink, moves: store.movesById.values, catalog: store.opponentCatalog,
                                            advisor: advisor, team: model.members)
                         screenSource.setOpponents(opponents, confirmedFast: confirmedFastMoves, store: store)
@@ -521,6 +523,9 @@ struct BattleHUDDetailView: View {
         selectedBattleId = nil
         activeOpponentId = nil
         coach.newBattle(format: store.format, newSet: newSet)
+        #if os(macOS) && BETA_SCAN
+        screenSource.newGame()
+        #endif
         resetToken = UUID()
     }
 

@@ -191,6 +191,18 @@ nonisolated struct BattleLogRecorder: Sendable {
             myShields: now.myShields, opponentShields: now.opponentShields, note: text, coachLines: lines))
     }
 
+    /// Something the battle bot tapped, with its reason ("Switch to Metagross — shredded: …"), as a log entry:
+    /// the advice behind each action is otherwise only kept in a recording.
+    mutating func observeBot(_ note: String, now: BattleObservation, team: [String], opponents: [String],
+                             at time: Date = Date()) {
+        if start == nil { start = time }
+        events.append(BattleLogEvent(
+            elapsed: time.timeIntervalSince(start ?? time), mine: true, kind: .bot,
+            speciesId: team.indices.contains(now.myActive) ? team[now.myActive] : nil,
+            otherSpeciesId: opponents.indices.contains(now.opponentActive) ? opponents[now.opponentActive] : nil,
+            myShields: now.myShields, opponentShields: now.opponentShields, note: note))
+    }
+
     /// Whose charged move was logged most recently, if one was within `window`
     /// seconds of `time`: true for yours, false for theirs.
     func recentChargedThrower(at time: Date, within window: TimeInterval = 3) -> Bool? {

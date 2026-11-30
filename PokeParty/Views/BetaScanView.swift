@@ -693,18 +693,34 @@ struct BetaScanLiveView: View {
 
     private var controls: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .bottom) {
+            // One switch per row, right-aligned in line with the league
+            // switches below; a single layout keeps the column resizable.
+            HStack {
+                Text("Auto-Advance")
+                    .lineLimit(1)
+                Spacer(minLength: 8)
                 Toggle("Auto-Advance", isOn: Binding(
                     get: { autoAdvance.isEnabled },
                     set: { autoAdvance.setEnabled($0) }
                 ))
+                .labelsHidden()
                 .toggleStyle(.switch)
-                BackgroundInputToggle()
-                    .toggleStyle(.switch)
-                Spacer()
-                Button("Tap Next") { autoAdvance.advanceManually() }
-                    .buttonStyle(.bordered)
+                .controlSize(.small)
             }
+            HStack {
+                Text("Background Input")
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                BackgroundInputToggle()
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.small)
+            }
+            Button { autoAdvance.advanceManually() } label: {
+                Text("Tap Next")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
             if autoAdvance.isEnabled {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Pause on a Pokémon that ranks this well:")

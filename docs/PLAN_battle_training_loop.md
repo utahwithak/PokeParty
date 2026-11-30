@@ -1451,3 +1451,825 @@ those hypotheses in sampled worlds. Then compare a learner-only tracked-search
 variant against the unchanged research reference on consumed cases, keeping
 opponent policies fixed. Only a promising development result warrants fresh
 confirmation. This passive bridge is not a trained improvement or a promotion.
+
+### Public tracker continuation memory
+
+`OpponentTracker.snapshot()` now captures versioned, Codable observation memory.
+Restore it into a tracker configured with the rollout's public catalog and
+damage/effect callbacks using `restore(_:)`. Callbacks are deliberately excluded
+from serialization and the destination's callbacks are preserved. Times retain
+the original steady-clock origin: continue the public clock from the snapshot,
+including through charge animations; do not reset it to zero or bank the active
+stretch again at the boundary.
+
+The snapshot retains running/hidden/resume times, phase-lock drops, pending
+throws and effectiveness evidence, coupled per-fast-move energy bases/weights,
+bench resources, revealed moves, form clues/votes, manual overrides and reports.
+Effectiveness evidence explicitly distinguishes unknown from known-neutral
+hits; ordinary nested-optional decoding would collapse those states. Unsupported
+snapshot versions fail before replacing the destination state.
+
+```sh
+rl/venv/bin/python rl/audit_public_tracker.py \
+    rl/runs/public-champion-probes-001 \
+    --output rl/runs/public-tracker-continuation-001 --restore-check
+```
+
+This completed on all 12 consumed diagnostic cases in both actual seats. A
+second observer is serialized and restored into a fresh tracker after every
+public event. Its next-event serialized state, energy estimates, phase and
+pre-throw energy match the uninterrupted observer across **1,652 events**.
+All archived scores and full public decision labels still match. The same
+422 logged observations, 89 named opponent charges and 509 bench checks pass.
+Per-case `tracker.json.continuation.json` files record the continuation counts.
+The audit freezes the executable, inputs, relevant sources and exact commands.
+
+Focused Swift Testing coverage checks running phase, bench return, own/opponent
+charge pauses, delayed and unnamed banners, short button hides, pending
+neutral/effective evidence, callback reattachment, snapshot independence and
+version rejection. The Xcode app and release RL generator build, all 99 Python
+tests pass, and concurrency boundaries pass.
+
+This validates observer continuation only. The passive stream still lacks
+screen HP-drop evidence and OCR delays, and no tracker hypothesis yet changes
+search decisions. Next: feed the restored, coupled hypotheses into a
+learner-only sampled-world variant, preserving observer memory in those
+rollouts and leaving opponent/reference policies fixed. Compare on consumed
+development cases before scheduling fresh fields; no policy is promoted here.
+
+### Learner-only tracked belief experiments
+
+The belief lab now supports `--belief-prior tracked`. Each learner switch
+observation carries a versioned `trackerMemory` snapshot derived only from the
+public event stream. Search samples a fast-move hypothesis and an integer energy
+within that same hypothesis's bounds, including retained bench resources.
+Ambiguous-form hypotheses are conditioned on moves legal for the public sampled
+species. Unknown opponents retain the reference prior. A separate RNG preserves
+the original roster draws; each root action receives the same sampled world.
+
+Rollouts restore public tracker memory and preserve its original clock origin.
+If a sampled fast move differs, its pending attack uses the sampled move's
+duration and clamps the observed elapsed phase to that duration. This is an
+approximation, not inferred live animation timing. Opponent policies and the
+learner's reference throw/shield/switch projections remain unchanged. The feature
+vector and model input dimensions also remain unchanged. Students cannot use
+these different targets without an explicit future training contract.
+
+`tracked-energy` is a resource-only ablation: condition on the reference ranked
+fast move and use only that candidate's energy bounds. It does not mix energy
+from other fast-move hypotheses into that ranked move.
+
+```sh
+rl/venv/bin/python rl/audit_tracked_search.py \
+    rl/runs/public-champion-probes-001 \
+    --output rl/runs/tracked-search-audit-001
+rl/venv/bin/python rl/sweep_belief_search.py \
+    rl/runs/public-champion-search-001 \
+    --output rl/runs/tracked-search-development-001 \
+    --blocks 4 --workers 2 --seed 1850001 \
+    --variants tracked:10000:500:tracked
+```
+
+The audit reproduces every default reference label and score on 12 consumed
+cases in both actual seats. Zero-budget tracked search preserves executed
+actions, features, legal actions, observations and scores; its new memory and
+counterfactual targets are compared separately. Contradictory hidden extras
+cannot change queries. Ranked and tracked queries preserve identical sampled
+rosters and champion projections. Python independently reconstructs selected
+fast-move energy ranges from serialized memory: 176 draws, including 80 benched
+draws, pass. 944 rollout observers restore pre-existing public memory.
+`tracked-energy-audit-001` passes the same checks for the resource-only ablation.
+
+On the same 256 consumed development cases (four fields, four styles, both
+assignments and actual seats), the completed results are:
+
+| Candidate | Score difference vs unrestricted reference | Patient style difference | Development gate |
+| --- | --- | --- | --- |
+| Coupled tracked fast/energy | +2.73 percentage points | −6.25 points | Failed |
+| Tracked energy, ranked fast | −0.39 percentage points | −6.25 points | Failed |
+
+The coupled variant gains in both seats and against champion/pressure styles,
+but balanced also regresses 4.69 points; patient score is 1.56 points below the
+original projected-champion anchor. Its p95 search time is 69.08 ms. Energy-only
+p95 is 68.55 ms. Both candidates are rejected for advancement, and their frozen
+artifacts remain in `tracked-search-development-001` and
+`tracked-energy-development-001`. These paired, correlated cases are development
+diagnostics, not significance tests or live performance estimates.
+
+Follow-up inspection found a switch-seam integration defect in these first
+runs: the orchestrator can expose a new opponent in a switch callback before
+the next 1v1 segment emits its public field event. Tracker memory still named
+the old active at 37 of 91 audited decisions (including opening callbacks).
+The original measurements above and `continuation-mixture-development-001`
+are retained but **cannot advance a tracked candidate**. They measure the
+earlier, lagging-observer implementation.
+
+The learner now feeds the switch context's already-public field identities into
+the observer before capturing memory. No opponent energy, stats, moves or hidden
+roster are copied. The next segment's duplicate field event is idempotent.
+`audit_tracked_search.py` checks active identity at every collected decision,
+in addition to replay, zero-budget, hidden-extra, common-world and coupling
+checks. Corrected comparisons are recorded separately rather than overwriting
+the original experiments.
+
+### Public continuation-style prior
+
+`--belief-continuation mixture` tests a different model limitation: reference
+rollouts assume every opponent uses the projected champion. The candidate uses
+a fixed, stratified mixture of balanced, pressure, patient and projected-champion
+continuations. It never reads the actual opponent's style. Each block of four
+worlds includes each style once, shuffled with a separate random stream, keeping
+roster/resource draws unchanged and using one continuation per world across all
+root actions. The learner's continuation remains its fixed reference policy.
+
+The development design compares mixture continuation with ranked, coupled
+tracked, and energy-only priors on the same consumed cohort. This is a bounded
+model comparison, not an unrestricted tuning sweep. The original reference and
+actual opponents remain fixed. Only a candidate passing the existing development
+checks may advance to fresh roster-disjoint evaluation.
+
+`aligned-tracked-audit-001` passes the corrected checks across 91 decisions,
+192 coupled draws (96 on benches), and 944 restored rollout observers. The
+energy-only `aligned-energy-audit-001` also passes a positive sensitivity control:
+changing public energy bounds changes the active samples without changing
+roster worlds, continuation styles, features or fixed champion projections.
+Mixed continuation is balanced across eight worlds and contradictory hidden
+style information has no effect.
+
+`aligned-belief-development-001` repeats the five candidates with synchronized
+observer identities on the original 256-case development cohort: tracked,
+energy-only, ranked-mixture, tracked-mixture and energy-mixture. Reference
+controls must reproduce the original archived outcomes. Any selected candidate
+will be evaluated on four fresh eight-team fields, eight worlds per decision,
+all four actual opponent styles, both assignments and both actual seats, using
+two workers. The fresh gate remains the existing one: at least two percentage
+points mean gain versus unrestricted search; improvement on at least three of
+four fields, in each style and in each seat; each style also improving over the
+original champion anchor; and p95 search time at most 100 ms. Failure does not
+trigger automatic deployment or a further tuning sweep on those fresh fields.
+
+The corrected comparison completed, with all archived reference controls and
+zero-budget controls passing:
+
+| Candidate | Mean difference vs reference | Patient style difference | p95 search time | Development gate |
+| --- | --- | --- | --- | --- |
+| Tracked fast/energy | +6.25 points | −12.50 points | 68.07 ms | Failed |
+| Energy only | +1.56 points | −15.63 points | 68.78 ms | Failed |
+| Ranked prior, mixed continuations | +1.56 points | 0.00 points | 40.41 ms | Failed: balanced style |
+| Tracked fast/energy, mixed continuations | +6.64 points | −6.25 points | 64.21 ms | Failed |
+| Energy only, mixed continuations | +7.42 points | −3.13 points | 64.43 ms | Failed |
+
+Every mean gain is positive in both actual seats, and tracked-mixture improves
+on all four fields. Nevertheless, **none passes the existing style gates**.
+The highest-mean candidate, energy-mixture, exceeds the original champion anchor
+by 14.06 points overall and stays above that anchor in every style, but still
+regresses more than the allowed two points versus the stronger unrestricted
+search reference against patient opponents. No candidate is selected, no fresh
+confirmation fields are consumed, and no gate is relaxed. The original research
+reference, archived champion, roster bank and deployed models remain intact.
+
+### Compare the first differing search action
+
+`probe_search_comparison.py` diagnoses a development candidate against the
+captured unrestricted search reference (the older probe tool compares against
+the projected champion). It reuses the exact frozen engine and inputs, checks
+both archived outcomes, finds the first changed switch from identical public
+state, and verifies a forced-reference action reproduces the entire reference
+trajectory. It then changes just that action and follows reference search.
+Forced actions address native decision ordinals and must actually be applied.
+
+```sh
+rl/venv/bin/python rl/probe_search_comparison.py \
+    rl/runs/aligned-belief-development-001 --variant energy-mixture \
+    --output rl/runs/patient-search-comparison-001 \
+    --style patient --cases 8 --seed 1930001
+```
+
+The run found three distinct regressing roster pairings, avoiding mirrored
+actor/assignment duplicates. All reproduce exactly. Every first difference was
+at clock zero: forcing the candidate's first action worsens one outcome and
+leaves two unchanged. The complete candidate loses all three selected cases,
+so later choices/interactions account for the latter two regressions. Each
+`probe-*` folder retains both policies, no-op and single-change replays, exact
+commands and action scripts; `probes.json` includes the public decision state
+and each planner's predicted action difference.
+
+These are outcome-selected cases, not a calibration or population estimate.
+The intervention follows reference search after its first action; root value
+estimates instead assume fixed reference-policy continuations. Do not equate
+the measured intervention outcome with a calibrated error in those estimates.
+
+Validation: release RL generator compilation, the Xcode app build, focused
+Swift snapshot tests, 114 Python tests, and concurrency boundaries pass. Native
+audits validate public identity alignment, coupled energy bounds, bench draws,
+hidden-extra noninterference, positive public-memory sensitivity, preserved
+reference projections/worlds and balanced continuation-style samples.
+
+Next discriminating work is to explain the opening and later patient-style
+regressions under matching continuation assumptions, and to stress lead-order
+assumptions on consumed rosters. The generator still tends to rank-order leads;
+these results do not establish robustness to arbitrary human lead choices.
+Public HP-drop evidence, OCR delays, conditional style/move likelihoods and
+stat/ability uncertainty remain unmodeled. Additional training or relaxed
+promotion thresholds are not substitutes for resolving those model gaps.
+
+### Learn opponent style from public behavior
+
+The fixed mixture has been extended with a supervised, uncertainty-preserving
+style detector. `PublicOpponentStyle.swift` observes running time, charge starts,
+resolved move banners, public HP-bar readings, shield counts and field identity
+changes. Its state is Codable and restored into sampled rollouts. It receives
+neither the simulator's style label nor hidden opponent resources or moves.
+Actual style labels are attached by the Python dataset writer as training
+targets after the native episode finishes.
+
+The 17 input features summarize charge frequency/cost/power, running time between
+opponent charges, shield frequency and HP before observed shields, and visible
+field changes. Three features express revealed charge cost/power relative to the
+species' frozen public ranked moves. A revealed off-meta move may join that
+comparison after its banner appears; unrevealed true moves are never consulted.
+Species identity itself is not a model feature. Before behavior is observed,
+the native model forces a uniform distribution over balanced, pressure, patient
+and projected-champion styles.
+
+`learn_opponent_style.py` collected 576 simulated episodes on 16 training and
+eight validation rosters, excluding the earlier training/evaluation rosters.
+Twenty-four training and 12 validation pairings each play all four styles in
+both assignments and both actual seats. Leads and bench order are shuffled
+independently of style. All 4,504 decision-prefix observations remain captured.
+Games receive equal total training weight despite differing prefix counts.
+The classifier is multinomial logistic regression; checkpoint and temperature
+selection use the validation partition. That validation is model-development
+data, not an untouched final performance estimate.
+
+`public-style-learning-001` used 14 unconditioned behavior features. Validation
+accuracy at each episode's last observed decision was 55.21%, with 37.5% patient
+recall; it failed the preregistered classifier gate. Relative public move-choice
+features were added, then `public-style-learning-002` recollected the exact same
+episodes. Every score and all original 14 feature values/observation times
+reproduce exactly; the new columns are the only data change.
+
+The second model reaches 65.625% last-observation accuracy, with recall of 62.5%
+balanced, 58.33% pressure, 83.33% patient and 58.33% champion. Episode-weighted
+log loss is 0.8999 versus 1.3863 for uniform probabilities. It passes the unchanged
+classifier gate: loss at least 10% below uniform, final accuracy at least 60%,
+and recall at least 40% for every style. Recognition is weaker early: 43.75% at
+the first evidence-bearing decision and 55.21% at the first observed decision
+after an opponent charge. `validation-timing.json` retains those breakdowns.
+
+```sh
+rl/venv/bin/python rl/learn_opponent_style.py rl/runs/belief-loop-001 \
+    --output rl/runs/public-style-learning-002 \
+    --exclude-teams rl/runs/public-champion-search-001/all_seen_teams.json \
+    --reuse-cases rl/runs/public-style-learning-001
+rl/venv/bin/python rl/audit_opponent_style.py rl/runs/public-style-learning-002 \
+    --probes rl/runs/public-champion-probes-001 \
+    --output rl/runs/public-style-audit-001
+```
+
+The native audit passes all 12 consumed cases. Passive recording preserves every
+archived reference score, action, feature and counterfactual value. Zero-change
+adaptive search preserves executed behavior. Native predictions match an
+independent Python projection to numerical tolerance. Hidden style/resource
+extras cannot affect queries; changed public behavior changes probabilities,
+while fixed champion projections and sampled roster worlds remain unchanged.
+Absent evidence reproduces the original uniform-mixture query exactly. A native
+contract check also verifies charge-animation pauses, public shield evidence
+and serialized observer continuation.
+
+`--belief-continuation adaptive --belief-style-model PATH` uses systematic
+resampling of learned style probabilities with a separate RNG, then shuffles
+the style/world assignment. The same continuation is used for every root action
+within a world. The learner's throw/shield projections and actual opponent
+policies remain fixed. Prefix probabilities are recomputed from cumulative
+public state; they are not repeatedly multiplied as independent evidence.
+
+### Adaptive style development comparison
+
+`adaptive-style-development-001` compares three candidates on the original
+256 consumed development cases. Every classifier training/validation roster
+is disjoint from those cases. The original anchor and unrestricted research
+reference reproduce their archived outcomes; the static energy-mixture control
+also reproduces all 256 earlier candidate scores.
+
+| Candidate | Mean gain vs unrestricted reference | Patient gain | p95 search time | Development gate |
+| --- | --- | --- | --- | --- |
+| Static mixture + tracked energy | +7.42 points | −3.13 points | 64.74 ms | Failed |
+| Adaptive styles + tracked energy | +8.59 points | −3.13 points | 65.19 ms | Failed |
+| Adaptive styles + original energy prior | +7.03 points | +3.13 points | 40.34 ms | Passed |
+
+The selected `adaptive-ranked` variant improves on all four fields, in both
+actual seats and against every actual style. Compared with ranked-prior fixed
+mixture's earlier +1.56-point gain, its overall gain is 5.47 points larger on the
+same cases. This is still development evidence, not independent confirmation.
+
+Fresh confirmation is bounded to four eight-team fields, eight sampled worlds,
+four opponent styles and both assignments/actual seats (1,792 paired comparisons),
+using two workers and seeds 1950001...1950004. Each roster's lead is randomized
+independently of rank, preserving the remaining bench order. Exclusions include
+all earlier simulator training/evaluation and all classifier training/validation
+rosters. The existing field/style/seat/latency gate remains unchanged. Classifier
+and native engine are frozen and hashed. Per-game `search-style.json` files keep
+public behavior observations for post-hoc accuracy analysis; their labels never
+enter the planner.
+
+`adaptive-style-confirmation-001` completed all 1,792 comparisons. The selected
+candidate scores 75.28% against the field versus 72.38% for unrestricted search:
+**+2.90 percentage points** overall and in both actual seats. All four fresh
+fields improve (+3.57, +3.57, +2.90 and +1.56 points). Search p95 is 39.35 ms;
+448 projected-champion mirror controls pass.
+
+| Actual opponent style | Gain vs unrestricted search | Gain vs original champion anchor |
+| --- | --- | --- |
+| Balanced | +9.60 points | +7.37 points |
+| Pressure | +5.36 points | +9.82 points |
+| Patient | +0.22 points | −0.67 points |
+| Projected champion | −3.57 points | +4.91 points |
+
+The confirmation gate **fails**: champion-style play regresses versus the
+stronger reference, and patient-style performance remains below the original
+champion anchor. Mean gain, field replication, both-seat and latency checks
+pass. No model or candidate is promoted, and these confirmation fields are now
+consumed data for future work.
+
+Post-hoc classification under adaptive play on these fresh randomized-lead
+fields reaches 70.20% accuracy at the last observed decision, with recalls of
+73.66% balanced, 65.63% pressure, 88.39% patient and 53.13% champion. Weighted
+log loss is 0.8004 versus 1.3863 uniform. `style-classification.json` records the
+model and evaluation hashes, confusion matrix and metrics. These labels were
+used only after evaluation; they do not update the classifier. Weak champion
+recognition is consistent with overlapping visible behavior among the four
+synthetic policies, but does not prove which mistakes caused game regressions.
+
+```sh
+rl/venv/bin/python rl/evaluate_belief_search.py rl/runs/belief-loop-001 \
+    --output rl/runs/adaptive-style-confirmation-001 \
+    --exclude-teams rl/runs/public-style-learning-002/all_seen_teams.json \
+    --fields 4 --teams 8 --worlds 8 --workers 2 --seed 1950001 \
+    --champion --styles balanced,pressure,patient,champion --reference-search \
+    --prior ranked --continuation adaptive \
+    --style-model rl/runs/public-style-learning-002/opponent-style.json \
+    --randomize-leads
+```
+
+### Separate learned probabilities from style sampling
+
+The adaptive implementation also changes the style/world assignment algorithm:
+systematic weighted resampling followed by a global shuffle, versus the fixed
+mixture's per-block shuffle. A matched ablation is therefore required before
+attributing all policy improvement to the learned probabilities.
+
+`--belief-continuation adaptive-uniform` uses the exact adaptive observer and
+resampling path, replacing only the learned probabilities with uniform ones.
+Before evidence, both reproduce the original mixture. The extended native audit
+(`public-style-audit-002`) verifies that this control produces exactly the same
+query, sampled continuations and values as an adaptive model with synthetic
+zero weights. That synthetic model is explicitly marked unqualified and is
+never used for deployment or learner selection. All 12 learned-model queries
+also reproduce the earlier audit exactly after adding the control.
+
+`style-sampler-ablation-001` compares fixed mixture, matched uniform resampling,
+and learned probabilities on the same 256 consumed development cases. This
+comparison leaves the trained model and confirmation candidate unchanged and
+does not retune on the new confirmation fields.
+
+The completed matched ablation gives +1.56 points for fixed mixture, +6.25
+points for uniform adaptive resampling and +7.03 points for learned probabilities,
+each versus unrestricted search. Thus the learned model contributes **+0.78
+points** beyond the matched uniform control on this consumed cohort. The
+learned-minus-uniform differences by style are balanced +3.13, patient +6.25,
+pressure −3.13 and champion −3.13 points. These small development differences
+do not establish a reliable independent classifier benefit. Much of the original
+adaptive-versus-mixture gain came from the sampling algorithm.
+
+All 256 learned scores exactly reproduce `adaptive-style-development-001`
+(`adaptive-ranked`), and all 256 static scores exactly reproduce
+`aligned-belief-development-001` (`mixture`). `sampler-comparison.json` captures
+these checks, the paired-data hash and the matched differences. The learned
+variant alone passes the development gate, but its fresh confirmation still
+fails. Keep the current research reference and deployed resources. Further work
+should investigate champion-style ambiguity and robust handling of uncertain
+style predictions, using new confirmation rosters for any revised candidate.
+
+Validation for this milestone: release CLI build succeeded, 122 Python tests
+passed, all 12 native style audit cases passed (including the matched uniform
+control), and `git diff --check` passed. This continuation changes CLI research
+and its handoff documentation; no live UI integration or policy promotion is
+included.
+
+### Preserve reference search before behavior evidence
+
+`champion-style-probes-001` selects eight distinct champion-style regression
+pairings from the now-consumed `adaptive-style-confirmation-001` fields (seed
+1960001). The comparison tool now supports completed confirmation archives and
+redirects every writable output and style-model dependency into its own frozen
+run. Every archived reference/candidate score and forced-reference trajectory
+reproduces. Seven first differing actions occur with zero public style evidence;
+six are at clock zero and one at 7.5 seconds. The remaining first difference
+occurs at 31 seconds after visible charge/shield/field events. Under the unchanged
+reference continuation, five of the seven no-evidence changes cause a loss;
+the other two and the one evidence-present change are individually neutral.
+These are outcome-selected diagnostics, not estimates of population harm.
+
+This motivates one bounded candidate, `--belief-continuation adaptive-evidence`:
+use exactly the existing reference search while public evidence is zero, then
+use the existing adaptive sampling unchanged once evidence appears. Evidence
+retains its pre-existing definition: observed own/opponent charge events,
+visible opponent shield spending and visible field changes. No new confidence
+threshold, classifier weights, or true opponent labels enter the rule.
+
+Before any fresh test, audit complete query equivalence to reference with missing
+and explicit empty memory, equivalence to adaptive after evidence, public-only
+inference, and original passive/zero-budget controls. Development compares the
+unchanged adaptive candidate with this single evidence-gated candidate on the
+same 256 original consumed cases (`public-champion-search-001`, four blocks,
+seed 1850001). Existing development eligibility and fresh confirmation criteria
+remain unchanged. A selected candidate needs four entirely new eight-team
+fields, randomized leads, four styles, both assignments and both actors, excluding
+all previous classifier, training, development and confirmation rosters. No
+promotion follows a development-only improvement.
+
+`evidence-style-audit-001` passes all 12 cases: missing and explicit empty
+memory preserve the entire reference query, evidence-present queries match
+adaptive exactly, hidden simulator labels/resources do not affect either,
+passive tracking preserves archived labels/values, and zero-budget behavior is
+unchanged. The 12 original adaptive queries also exactly match
+`public-style-audit-002` after adding the new mode. The release CLI builds and
+all 124 Python tests pass, including confirmation archive normalization and
+relocation of trace outputs/model paths so diagnostics cannot overwrite source
+experiment artifacts.
+
+`evidence-style-development-001` completes all 256 cases. Unchanged adaptive
+scores reproduce all 256 archived `adaptive-ranked` outcomes exactly (+7.03
+points versus reference). The evidence-only fallback gives +5.47 points overall,
+with field gains +20.31, +1.56, +6.25 and −6.25 points. Its style gains are
+balanced +4.69, champion +6.25, patient +1.56 and pressure +9.38 points. Although
+development-eligible, it trails adaptive overall and against champion-style
+opponents; the sweep selects unchanged adaptive. Do not spend fresh fields on
+the evidence-only candidate.
+
+### Check adaptive choices against reference search
+
+The next bounded candidate, `--belief-continuation adaptive-guarded`, preserves
+the existing adaptive proposal and additionally evaluates the same public
+roster/resource worlds with reference (projected champion) continuations. Each
+proposal uses the existing 0.05 override margin. If the adaptive action is worse
+than the reference planner's chosen action by more than that margin under the
+reference values, return the reference values/action instead. Otherwise retain
+adaptive values/action. This also checks an adaptive proposal to stay. It uses
+no true style labels, extra confidence thresholds, or retrained weights.
+
+This doubles root rollout work, so the unchanged 100 ms latency limit matters.
+Before running games, audit the rule against independently computed adaptive
+and reference queries, verify identical public roster draws for both passes,
+test hidden-field independence and zero-budget replay, and retain all earlier
+adaptive/evidence parity checks. Development uses the same 256 consumed cases
+and one new guarded candidate. To warrant fresh confirmation, require existing
+development eligibility, at least two points mean gain, at least three positive
+fields and champion-style gain at least as large as unchanged adaptive's +9.375
+points on these cases. These extra selection constraints are fixed before the
+guarded experiment, and do not relax the existing fresh confirmation gate.
+
+`guarded-style-audit-001` passes all 12 native cases, including independent
+reference-veto calculations both with and without behavior evidence, hidden
+field independence, exact concatenation of the original adaptive/reference
+worlds and continuations, and zero-budget executed-trajectory parity. A separate
+`common-world-check.json` verifies that the adaptive and reference passes have
+identical sampled rosters in all 12 states. Original adaptive queries remain
+exactly identical to `public-style-audit-002` after the rollout refactor.
+The release CLI builds; 126 Python tests pass, including rejection of clear
+reference losses, retention of ties and sub-margin differences, ignoring illegal
+actions, and checks when the adaptive proposal is to stay.
+
+`guarded-style-development-001` completes all 256 cases and **fails** selection:
+mean gain versus unrestricted reference is −0.39 points (both actual seats),
+with field gains +1.56, 0, −3.13 and 0 points. Style gains are balanced −1.56,
+champion 0, patient −3.13 and pressure +3.13 points. It remains +6.25 points
+above the original champion anchor overall, but is −3.13 points below that
+anchor against champion-style opponents. Search p95 is 86.17 ms, under the
+100 ms limit but about twice the original adaptive cost. No variant is selected.
+
+Both bounded safeguards are rejected for fresh confirmation. Keep the existing
+research reference, classifier weights and deployed app policies; do not consume
+new teams for either failed candidate. These results do not establish that
+inference is useless: the selected regressions mostly begin before observations,
+and changing root continuation assumptions materially changes decisions. They
+do show that waiting for any evidence and vetoing choices with the current
+reference value estimates are insufficient fixes on this cohort.
+
+The next research question is decision-value training across opponent styles,
+with uncertain public histories and matched learner continuations, rather than
+another confidence threshold on this classifier. Any resulting candidate needs
+separate development and entirely fresh confirmation rosters; all outcome-selected
+probes and current fields remain consumed. Final validation for this continuation:
+126 Python tests, successful release CLI build, 12 expanded native audits,
+and clean `git diff --check`. No app UI or deployed model changes are included.
+
+### Autonomous joint learning from battle outcomes
+
+The user requested less manual strategy engineering: give trainees the battle
+rules and let play discover strategy. `rl/PublicBattleAgent.swift`,
+`rl/public_battle_ppo.py` and `rl/autonomous_battle_training.py` add a separate
+outcome-only research path. It does not distill root-search values or prescribed
+actions. One shared actor/critic learns throw/hold, shield/no-shield and legal
+switch decisions together. BattleCore supplies the rules and legal actions;
+reward is terminal win +1, draw 0, loss −1, with no hand-written tactical bonuses.
+
+The policy starts with random weights and receives our known team, public
+opponent species/HP/shields/revealed moves, and cumulative visible behavior.
+The existing public feature extractor is reused with teacher suggestions
+disabled; all `base_*` action-hint columns are removed. Opponent energy, actual
+unrevealed moves, IVs, backline, incoming shield-prompt move/damage and simulator
+style labels do not enter the policy. Ranked move/stat priors and exact simulator
+event timing remain assumptions, and the existing simulator controls switch
+decision opportunities. This is not a claim that partial observation or live
+tracking has been solved.
+
+Native stochastic trajectories include the behavior policy's legal-action
+probabilities and value estimate. Python verifies those predictions before PPO,
+computes fixed Monte Carlo advantages from complete-game terminal returns, and
+uses clipped policy updates, a learned value baseline, entropy exploration,
+gradient clipping and a KL stop. Optimizer moments and RNG state are checkpointed.
+The trainee advances after **every** round even when the research champion
+rejects it; rejection does not reset or discard the learner's experience.
+
+Curriculum and checkpoint selection are automatic:
+
+- Each round adds new training rosters, while half the matchup blocks replay the
+  accumulated training bank. Leads are shuffled and every block covers both team
+  assignments and both learner actor labels.
+- Opponents include four fixed public styles, the current frozen agent for
+  self-play, the research champion, and up to four historical checkpoints.
+  Duplicate model hashes are not counted twice.
+- Half the opponent sampling mass is uniform; half is proportional to squared
+  training weakness `(1 - score)^2`. Scores update only from training outcomes.
+  Held-out evaluation outcomes never become gradient targets or curriculum
+  weakness scores.
+- Each round screens on two new roster-disjoint fields against the separately
+  retained research champion and four fixed styles, plus direct head-to-head.
+  Acceptance requires at least two points mean gain, both fields positive, both
+  actor labels positive, no style loss over two points and head-to-head ≥51%.
+  A screen pass triggers two more fresh confirmation fields under the same gate.
+  Passing retains an offline research champion; it never writes app resources.
+
+The run snapshots native engine/bundle, inputs and trainer sources; hashes
+policies, optimizer and per-command outputs; logs exact commands; and atomically
+commits completed rounds. Resume verifies source versions, weights, optimizer,
+cached command dependencies and output hashes. Newly generated rosters are
+reserved immediately in `all_seen_teams.json`, even if a round fails before
+commit. The committed state stays separate for reproducible retries.
+
+Preflight: `autonomous-battle-smoke-001` ran one 16-game round and resumed for a
+second round. It exercised all three heads, reproduced full trajectories after
+poisoning the hidden energy/unrevealed-move contents of the blind-view copy,
+and matched native/Python features, masked probabilities and value estimates.
+Both rejected checkpoints continued learning automatically. These tiny smoke
+results are engineering checks, not evidence of strategy improvement.
+`joint-agent-regression-audit-001` passes all 12 prior native search/style audit
+cases after adding the hint-free feature option. All 135 Python tests pass,
+including finite-difference checks of the PPO policy/value/entropy gradient,
+illegal-action masking, reward-directed learning, off-policy-data rejection,
+exact optimizer/RNG checkpoint continuation, independence from teacher labels,
+adaptive opponent coverage and style-regression gates.
+
+`autonomous-battle-learning-001` is the initial bounded learning experiment:
+eight rounds of 512 training games (4,096 total), 16 new training rosters per
+round, two four-team screen fields, and two six-team confirmation fields only
+after a screen pass. Exclusions include the previous training/classifier/
+confirmation cohorts and the smoke run. It starts with two rounds, then resumes
+the same run through round eight to exercise native end-to-end continuation;
+this schedule is fixed independently of its observed scores. It uses two workers
+and seed 2000001. No hyperparameters or gates are tuned from the held-out results.
+
+```sh
+rl/venv/bin/python rl/autonomous_battle_training.py rl/runs/belief-loop-001 \
+    --output rl/runs/autonomous-battle-learning-001 \
+    --exclude-teams rl/runs/autonomous-battle-smoke-001/all_seen_teams.json \
+    --rounds 2 --games 512 --train-teams 16 --screen-teams 4 \
+    --confirm-teams 6 --workers 2 --seed 2000001
+# Same command with --rounds 8 --resume continues the saved learner/optimizer.
+```
+
+Inspect `league.json` for the current stage, committed research champion,
+per-round training metrics, screen/confirmation checks and changing opponent
+scores. Per-round `training.json` records the actual sampler distribution, game
+outcomes, all-three-head decision counts and behavior/candidate policy hashes.
+These simulator experiments can discover strategies through repeated outcomes,
+but cannot guarantee an optimal strategy or competitive human play.
+
+The eight-round experiment completed without changing training settings or
+intervening in checkpoint selection: **4,096 training games, 79,790 sampled
+decisions and 948 optimizer updates**. Decisions comprise 41,863 throw/hold,
+11,976 shield and 25,951 switch choices. The bank accumulated 128 training
+rosters; all 76 screen/confirmation rosters are disjoint from it, and every
+training episode uses only the training bank. Frozen engine, inputs, source
+snapshots and committed weights/optimizer hashes verify. Optimizer step counts
+accumulate exactly across the completed-round resume. `learning-summary.json`
+records these post-hoc checks and round results without changing selection.
+
+Round 1 automatically passes screen and fresh confirmation and becomes the
+research champion. Its 480-case confirmation score is 47.5% against the four
+fixed styles versus 0% for the initial random network's greedy policy; direct
+head-to-head is 100%. By style its score is balanced 47.5%, pressure 49.17%,
+patient 73.33% and projected champion 20%. This demonstrates discovery of a
+better early policy than the untrained starting point, **not** superiority over
+the existing bot. Repeated pairings are correlated and these are descriptive
+simulator results.
+
+Rounds 2–8 do not pass the retained research champion's screen. Their mean
+screen deltas are 0, 0, 0, −1.04, 0, −0.52 and 0 points respectively. None
+consumes new confirmation fields. The latest trainee remains
+`round-008/policy.json` with its own optimizer, while the separately retained
+research champion remains `round-001/policy.json`. Every rejection still
+advances the learner, archives its snapshot and updates the training sampler.
+For example, champion-style opponent sampling rises from 20% in round 1 to
+24.19% in round 2 based solely on training losses.
+
+Mean training-game reward moves from −0.2832 in round 1 to −0.0391 in round 8,
+but the roster/opponent mixture changes, so this is not a controlled skill
+comparison. Training samples the policy stochastically; the current held-out
+gate evaluates its greedy legal-action choice. That gate can remain unchanged
+as action probabilities improve, and does not assess whether a mixed strategy
+would be stronger. Neither the training curve nor the early promotion establishes
+an optimal or deployment-ready agent.
+
+The next training invocation can extend this same loop with a higher
+`--rounds N --resume`, keeping all other settings. It verifies the original
+trainer version; after source changes, use the captured source version and the
+original configuration paths (including explicit `--generator`) from
+`league.json`. Future work should distinguish stochastic-policy improvement
+from greedy-policy performance and improve sample efficiency without teaching
+hand-picked tactical actions or reusing consumed confirmation rosters.
+
+Final validation: release CLI build succeeds, all 135 Python tests pass, all 12
+expanded native regression audits pass and reproduce the original adaptive
+queries exactly, and `git diff --check` passes. Live app resources and UI are
+unchanged by this continuation.
+
+### Autonomous continuation through round 24
+
+The user authorized continuing the autonomous outcome-training loop. Resume
+`autonomous-battle-learning-001` from its committed round-8 learner and optimizer
+through round 24 (16 additional rounds / 8,192 training games), preserving all
+other configuration and evaluation criteria. Trainer sources, captured native
+engine, learner, optimizer and retained research champion hashes verify before
+resume. No tactical labels, manual opponent selection or hyperparameter changes
+are introduced. Training losses alone continue to rebalance the opponent mixture;
+fresh fields decide whether a checkpoint replaces the research champion.
+
+```sh
+rl/venv/bin/python rl/autonomous_battle_training.py rl/runs/belief-loop-001 \
+    --output rl/runs/autonomous-battle-learning-001 \
+    --exclude-teams rl/runs/autonomous-battle-smoke-001/all_seen_teams.json \
+    --rounds 24 --games 512 --train-teams 16 --screen-teams 4 \
+    --confirm-teams 6 --workers 2 --seed 2000001 --resume
+```
+
+The continuation completes all 16 additional rounds: **8,192 training games and
+138,492 sampled decisions**. The complete run now contains 24 rounds, 12,288
+training games, 218,282 sampled decisions (111,535 throw/hold, 31,126 shield,
+75,621 switch) and 2,595 optimizer updates. Every round advances the trainee and
+updates the opponent sampler without tactical intervention.
+
+No new checkpoint passes screening. The best mean screening gain in rounds
+9–24 is +1.04 points (round 15), below the unchanged two-point minimum; the
+worst is −3.13 points (round 13). No additional confirmation fields are consumed.
+The research champion remains `round-001/policy.json`, while the current trainee
+and optimizer are saved under `round-024/`. No app policy is replaced. These
+greedy-policy screening results do not establish whether the changing stochastic
+policy has improved; the earlier distinction between training and selection
+behavior still applies.
+
+Final integrity checks verify all frozen input/source/engine hashes, all
+per-round policy hashes, committed learner/optimizer/champion hashes and exact
+cumulative optimizer step counts across resumes. The 384 accumulated training
+rosters and 204 held-out rosters are disjoint; held-out fields are mutually
+disjoint, and every training episode uses the training bank. Teacher-action hint
+columns remain absent. `learning-summary.json` and
+`learning-summary-through-024.json` contain the completed checks and round
+results; `learning-summary-through-008.json` preserves the original summary.
+No trainer code or hyperparameters change during this continuation;
+`git diff --check` passes after the handoff update.
+
+### Autonomous continuation through round 40
+
+The user requested continuing from round 24. Resume the same frozen learner,
+optimizer and training configuration through round 40: 16 additional rounds /
+8,192 additional training battles. Learner, optimizer, research champion, native
+engine and executing trainer source hashes verify before resumption. All reward,
+opponent adaptation and fresh screening/confirmation criteria remain unchanged.
+
+```sh
+rl/venv/bin/python rl/autonomous_battle_training.py rl/runs/belief-loop-001 \
+    --output rl/runs/autonomous-battle-learning-001 \
+    --exclude-teams rl/runs/autonomous-battle-smoke-001/all_seen_teams.json \
+    --rounds 40 --games 512 --train-teams 16 --screen-teams 4 \
+    --confirm-teams 6 --workers 2 --seed 2000001 --resume
+```
+
+While the unchanged loop continues, `rl/evaluate_sampled_agent.py` diagnoses the
+documented stochastic-training / greedy-selection distinction on consumed
+round-24 screening cases. `sampled-agent-diagnostic-001` freezes the round-24
+candidate and that screen's original research champion, native engine/bundle,
+inputs and source. Every greedy score must reproduce the archive before four
+paired stochastic seeds are evaluated for each of the same 192 cases. Only
+action sampling changes; neither model receives updates, and no diagnostic score
+changes the running curriculum, acceptance gate or champion. These repeated
+consumed-roster comparisons are not fresh confirmation or independent samples.
+
+```sh
+rl/venv/bin/python rl/evaluate_sampled_agent.py \
+    rl/runs/autonomous-battle-learning-001 --round 24 \
+    --output rl/runs/sampled-agent-diagnostic-001 \
+    --replicates 4 --workers 1 --seed 3000001
+```
+
+All 138 Python tests pass, including exact relocation of frozen replay
+dependencies, explicit sampled/greedy modes and paired summaries by field,
+opponent style and replicate. The executing trainer and native engine remain
+unchanged during this diagnostic.
+
+The continuation finishes round 40: 20,480 cumulative training battles, 356,285
+sampled decisions and 4,233 optimizer updates. No later checkpoint replaces the
+round-1 research champion. `learning-summary-through-040.json` records this
+snapshot. The completed sampled-action diagnostic reproduces all 192 greedy
+controls, then scores the round-24 candidate at 39.97% versus 32.62% for the
+retained champion across 768 paired stochastic comparisons (+7.36 points).
+All four opponent-style gains are positive. These reused screening cases diagnose
+the sampling/greedy distinction; they do not establish fresh generalization or
+authorize promotion.
+
+### Detached long training budget
+
+The user's requested couple thousand loop iterations are interpreted as 2,000
+additional rounds from round 40: target round 2040, or 1,024,000 additional
+training battles. A detached one-round pilot completes round 41; the next job
+requests the remaining 1,999 rounds. Actual progress and any early stop are in
+`rl/runs/autonomous-battle-learning-001/background/job.json`.
+
+`rl/background_battle_training.py` supervises the captured trainer one round per
+process, retaining exact learner/optimizer/RNG checkpoints. A file lease prevents
+overlapping supervisors; command records, copied supervisor source and logs are
+stored in `background/jobs/<job-id>/`. Each child executes the captured source,
+engine and inputs with the original configuration. A recorded budget-only
+migration raises the trainer cap from 100 to 10000; the original captured source
+and pre-migration manifest remain in `source-versions/`. Learning and acceptance
+logic are unchanged. All 143 Python tests pass, and the real detached pilot
+finishes and checkpoints successfully.
+
+```sh
+# Initial pilot (completed)
+rl/venv/bin/python rl/background_battle_training.py start \
+    --league rl/runs/autonomous-battle-learning-001 --additional-rounds 1
+# Remaining requested budget
+rl/venv/bin/python rl/background_battle_training.py start \
+    --league rl/runs/autonomous-battle-learning-001 --additional-rounds 1999
+# Inspect, request a stop after the current checkpoint, or resume the same target
+rl/venv/bin/python rl/background_battle_training.py status --league rl/runs/autonomous-battle-learning-001
+rl/venv/bin/python rl/background_battle_training.py stop --league rl/runs/autonomous-battle-learning-001
+rl/venv/bin/python rl/background_battle_training.py resume --league rl/runs/autonomous-battle-learning-001
+```
+
+The background job uses two workers, reduced process priority and macOS
+`caffeinate -i` while active. It runs independently of this chat/terminal; it
+does not automatically restart after reboot. A 20 GiB free-space guard requests
+a stop after the current round, and trainer errors stop the supervisor with logs.
+The requested target is a maximum budget, not a guarantee of completion if disk
+space, power or a process error intervenes. `--additional-games 2000` is also
+supported for a smaller future job (rounded up to four 512-battle rounds).
+Training never deploys app weights.
+
+### Storage recovery and continuation, 2026-11-30
+
+The run reaches 957 committed rounds (489,984 battles, 7,961,981 decisions).
+Checkpoints 271, 338, 643, 717, 802 and 951 pass research-champion confirmation;
+the last gains 11.04 percentage points against its predecessor on fresh fixed
+opponents, with 51.67% direct head-to-head. This is simulator selection evidence,
+not app deployment or independent statistical proof. A process termination
+interrupts screening in round 958, leaving round 957 committed.
+
+`battle_storage.py` archives the completed round's training, screening,
+confirmation and roster-generation directories with gzip. It checks every
+archive member's SHA-256 and verifies the live files still match before deleting
+those original directories. Policies, optimizer state, top-level training
+summaries, frozen inputs and exclusion banks remain directly available. Restore
+an archived directory tree by running `tar -xzf battle-artifacts.tar.gz` inside
+the corresponding round before using raw audit/replay tools. The sibling index
+records original file hashes. Changed originals cause cleanup to fail safely.
+Round 958 remains uncompressed until committed. All 145 Python tests pass.
+
+Compression initially reduces logical data without increasing physical free
+space: Time Machine snapshots retain the old blocks. Authorized local-snapshot
+thinning (`tmutil thinlocalsnapshots / 60000000000 2`) finishes and available
+space rises from approximately 18 to 61 GiB. Current files and external backups
+remain intact. Earlier foreground compression stops after 144 completed rounds;
+a detached worker continues the historical pass, reporting to
+`background/storage-maintenance/status.json`. Training runs independently of
+that pass. The new supervisor compresses each newly committed round and retains
+the 20 GiB reserve. Its copied storage helper hash is recorded alongside the
+supervisor source hash.
+
+Resume job `ff129951a93d4a9386c67d684574f4de` retries round 958 toward the original
+target 2040. Recovery preserves the pre-recovery manifest and records why its
+stale running state was marked interrupted. Learner/champion/optimizer, source,
+engine and input integrity checks still apply. No training algorithm changes.

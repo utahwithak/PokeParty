@@ -7,6 +7,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import random
 import shutil
 import subprocess
 import threading
@@ -74,7 +75,10 @@ def main():
     parser.add_argument('--max-changes', type=int, default=10000)
     parser.add_argument('--margin-bps', type=int, default=500)
     parser.add_argument('--reference-search', action='store_true', help='compare against unrestricted search and retain original champion as anchor')
-    parser.add_argument('--prior', choices=['ranked','bench','moves','both'], default='ranked')
+    parser.add_argument('--prior', choices=['ranked','bench','moves','both','tracked','tracked-energy'], default='ranked')
+    parser.add_argument('--continuation', choices=['reference', 'mixture', 'adaptive', 'adaptive-uniform', 'adaptive-evidence', 'adaptive-guarded'], default='reference')
+    parser.add_argument('--style-model', type=Path)
+    parser.add_argument('--randomize-leads', action='store_true', help='choose each roster lead independently of rank; preserve remaining bench order')
     args = parser.parse_args()
     if not 0 <= args.max_changes <= 10000 or not 0 <= args.margin_bps <= 10000:
         parser.error('invalid search intervention budget or margin')
@@ -84,6 +88,16 @@ def main():
     if not 2 <= args.fields <= 8 or not 4 <= args.teams <= 24 or not 1 <= args.worlds <= 64 or not 1 <= args.workers <= 4 or args.seed < 0:
         parser.error('invalid bounded evaluation')
     source = args.source.resolve()
+    if args.continuation in ['adaptive', 'adaptive-evidence', 'adaptive-guarded']:
+        if args.style_model is None or not args.champion:
+            parser.error('adaptive continuations require --style-model and --champion')
+        model = json.loads(args.style_model.read_text())
+        if not model.get('classificationGatePassed'):
+            raise ValueError('style classifier did not pass separate validation')
+        learned = set(model['trainingRosterKeys']) | set(model['validationRosterKeys'])
+        supplied_exclusions = {'+'.join(roster_key(t)) for t in json.loads(args.exclude_teams.read_text())}
+        if not learned or not learned.issubset(supplied_exclusions):
+            raise ValueError('fresh fields must exclude every classifier training and validation roster')
     original = json.loads((source / 'learning.json').read_text())
     if original['status'] != 'complete' or any(digest(source / 'inputs' / name) != sha for name, sha in original['inputSHA256'].items()):
         raise ValueError('source experiment must be complete with intact frozen inputs')
@@ -96,6 +110,8 @@ def main():
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     shutil.copytree(source / 'inputs', output / 'inputs')
+    if args.style_model:
+        shutil.copy2(args.style_model, output / 'style_model.json')
     engine = output / 'engine'
     engine.mkdir()
     generator = engine / 'generate'
@@ -104,7 +120,7 @@ def main():
     shutil.copytree(bundle, engine / bundle.name)
     scripts = output / 'source'
     scripts.mkdir()
-    paths = ['rl/evaluate_belief_search.py', 'rl/BeliefSwitchLab.swift', 'rl/PublicChampionPilot.swift', 'rl/PublicTrackerAudit.swift', 'Sources/BattleCore/PublicBattleObservation.swift',
+    paths = ['rl/evaluate_belief_search.py', 'rl/BeliefSwitchLab.swift', 'rl/PublicChampionPilot.swift', 'rl/PublicTrackerAudit.swift', 'rl/PublicOpponentStyle.swift', 'Sources/BattleCore/PublicBattleObservation.swift',
              'PokeParty/Engine/OpponentTracker.swift', 'PokeParty/Engine/OpponentCatalog.swift',
              'PokeParty/Engine/FormPrintGallery.swift', 'PokeParty/Services/OpponentNameMatcher.swift', 'PokeParty/Services/OpponentTypeReader.swift', 'rl/main.swift',
              'Sources/BattleCore/ThreeVThreeBattle.swift', 'Sources/BattleCore/SwitchObservation.swift',
@@ -119,6 +135,7 @@ def main():
         generatorSHA256=digest(generator), inputSHA256={p.name: digest(p) for p in (output / 'inputs').iterdir()},
         sourceSHA256={p.name: digest(p) for p in scripts.iterdir()}, sourceManifestSHA256=digest(source / 'learning.json'),
         completedFields=0, completedPairedGames=0,
+        styleModelSHA256=digest(output / 'style_model.json') if args.style_model else None,
         reference='unrestricted public search' if args.reference_search else 'public-projected champion' if args.champion else 'safe observable baseline',
         criteria=dict(minimumMeanGain=.02, minimumPositiveFieldFraction=.75, eachStylePositive=True,
                       eachActorPositive=True, searchP95Milliseconds=100),
@@ -126,8 +143,9 @@ def main():
             'Exact public animation and cooldown tracking assumed; not measured from live video.',
             'Ranked move/stat priors and broad energy samples are uncalibrated.',
             'Counter-swap boundary phases and unobserved ability/status state remain approximate.',
-            'Three simple opponent styles; rollouts assume balanced behavior for every actual opponent.',
-            'With the public champion adapter, rollouts assume projected champion behavior; energy prior is fixed at 40 and shield logits average public move hypotheses.',
+            'Actual opponents are three synthetic styles and an optional projected champion, not human players.',
+            'Rollout continuations use the configured reference, mixture or public-behavior adaptation; style predictions are imperfect.',
+            'The public champion adapter uses fixed energy 40 and averages shield logits over public move hypotheses.',
             'Search timing excludes process startup and I/O; concurrent CLI measurements are not device latency.',
             'Shared roster pairings are correlated. Passing descriptive criteria is not statistical proof.'])
 
@@ -153,6 +171,8 @@ def main():
     def frozen():
         if digest(generator) != manifest['generatorSHA256'] or any(digest(output / 'inputs' / name) != sha for name, sha in manifest['inputSHA256'].items()):
             raise ValueError('frozen evaluation context changed')
+        if args.style_model and digest(output / 'style_model.json') != manifest['styleModelSHA256']:
+            raise ValueError('frozen style model changed')
 
     def evaluate(case):
         seed, index, a, b, seat, style, actor = case
@@ -169,7 +189,11 @@ def main():
             if name == 'search' or (name == 'baseline' and args.reference_search):
                 argv.append('--belief-search-player')
             if name == 'search':
-                argv.extend(['--belief-max-changes', args.max_changes, '--belief-margin-bps', args.margin_bps, '--belief-prior', args.prior])
+                argv.extend(['--belief-max-changes', args.max_changes, '--belief-margin-bps', args.margin_bps, '--belief-prior', args.prior,
+                             '--belief-continuation', args.continuation])
+                if args.continuation in ['adaptive', 'adaptive-evidence', 'adaptive-guarded']:
+                    argv.extend(['--belief-style-model', output / 'style_model.json'])
+                    argv.extend(['--belief-style-trace', directory / 'search-style.json'])
             if args.champion:
                 argv.append('--belief-champion')
             execute(argv, path.with_suffix('.log'))
@@ -182,6 +206,8 @@ def main():
                     raise ValueError('candidate exceeded intervention budget')
                 if episode['beliefPrior'] != args.prior:
                     raise ValueError('candidate used a different belief prior')
+                if episode['beliefContinuation'] != args.continuation:
+                    raise ValueError('candidate used a different rollout continuation')
                 measurements = episode['searchDecisionMilliseconds']
                 if not all(np.isfinite(t) and t >= 0 for t in measurements):
                     raise ValueError('invalid monotonic search timings')
@@ -199,6 +225,11 @@ def main():
             if len(teams) != args.teams or len(keys) != len(teams) or keys & {roster_key(t) for t in excluded}:
                 raise ValueError('fresh roster count, uniqueness or exclusion check failed')
             excluded.extend(teams)
+            if args.randomize_leads:
+                lead_rng = random.Random(seed ^ 0x1EAD)
+                teams = [team[lead:lead+1] + team[:lead] + team[lead+1:]
+                         for team in teams for lead in [lead_rng.randrange(3)]]
+            (output / f'field-teams-{seed}.json').write_text(json.dumps(teams) + '\n')
             manifest['stage'] = f'evaluating-{seed}'
             save()
             cases = [(seed, i, a, b, seat, style, actor) for i, (a, b) in enumerate(itertools.combinations(teams, 2))
