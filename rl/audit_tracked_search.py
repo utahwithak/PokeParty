@@ -105,8 +105,8 @@ def main():
              'rl/PublicTrackerAudit.swift', 'rl/main.swift', 'rl/build.sh',
              'PokeParty/Engine/OpponentTracker.swift', 'PokeParty/Engine/OpponentCatalog.swift',
              'PokeParty/Engine/FormPrintGallery.swift', 'PokeParty/Services/OpponentNameMatcher.swift',
-             'PokeParty/Services/OpponentTypeReader.swift', 'Sources/BattleCore/Battle.swift',
-             'Sources/BattleCore/ThreeVThreeBattle.swift', 'Sources/BattleCore/PublicBattleObservation.swift']
+             'PokeParty/Services/OpponentTypeReader.swift', 'Core/Sources/BattleCore/Battle.swift',
+             'Core/Sources/BattleCore/ThreeVThreeBattle.swift', 'Core/Sources/BattleCore/PublicBattleObservation.swift']
     for path in paths:
         shutil.copy2(ROOT / path, sources / Path(path).name)
     game_master = json.loads((output / 'inputs/gamemaster.json').read_text())

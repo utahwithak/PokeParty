@@ -238,7 +238,7 @@ def main():
     parser.add_argument("--root", type=Path, default=REPO / "recordings")
     parser.add_argument("--plan", type=Path, default=REPO / "recordings/.curation/plan.json")
     parser.add_argument("--spec", type=Path, default=Path(__file__).with_name("fixture-cases.json"))
-    parser.add_argument("--output", type=Path, default=REPO / "Tests/BattleTrackingTests/Fixtures")
+    parser.add_argument("--output", type=Path, default=REPO / "Core/Tests/BattleTrackingTests/Fixtures")
     args = parser.parse_args()
     if args.command == "plan":
         plan = make_plan(args.root.resolve(), references(args.root))

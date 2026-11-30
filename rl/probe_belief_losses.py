@@ -63,7 +63,7 @@ def main():
     snapshot.mkdir()
     for name in ['probe_belief_losses.py', 'BeliefSwitchLab.swift', 'PublicChampionPilot.swift', 'PublicTrackerAudit.swift', 'main.swift']:
         shutil.copy2(ROOT / 'rl' / name, snapshot / name)
-    for path in ['Sources/BattleCore/PublicBattleObservation.swift', 'PokeParty/Engine/OpponentTracker.swift',
+    for path in ['Core/Sources/BattleCore/PublicBattleObservation.swift', 'PokeParty/Engine/OpponentTracker.swift',
                  'PokeParty/Engine/OpponentCatalog.swift', 'PokeParty/Engine/FormPrintGallery.swift',
                  'PokeParty/Services/OpponentNameMatcher.swift', 'PokeParty/Services/OpponentTypeReader.swift']:
         shutil.copy2(ROOT / path, snapshot / Path(path).name)

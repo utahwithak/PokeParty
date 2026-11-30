@@ -70,8 +70,8 @@ def main():
     snapshot.mkdir()
     paths = ['rl/audit_public_tracker.py', 'rl/main.swift', 'rl/BeliefSwitchLab.swift',
              'rl/PublicChampionPilot.swift', 'rl/PublicTrackerAudit.swift', 'rl/build.sh',
-             'Sources/BattleCore/PublicBattleObservation.swift', 'Sources/BattleCore/Battle.swift',
-             'Sources/BattleCore/ThreeVThreeBattle.swift', 'PokeParty/Engine/OpponentTracker.swift',
+             'Core/Sources/BattleCore/PublicBattleObservation.swift', 'Core/Sources/BattleCore/Battle.swift',
+             'Core/Sources/BattleCore/ThreeVThreeBattle.swift', 'PokeParty/Engine/OpponentTracker.swift',
              'PokeParty/Engine/OpponentCatalog.swift', 'PokeParty/Engine/FormPrintGallery.swift',
              'PokeParty/Services/OpponentNameMatcher.swift', 'PokeParty/Services/OpponentTypeReader.swift']
     for path in paths:

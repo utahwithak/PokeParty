@@ -18,7 +18,7 @@ all-seeing play, and throw / bait decisions were never learned at all (ActionLog
    - `Engine/ThrowRules.swift`: the live advisor's throw rules (ActionLogic + Cramorant, farm down, KO race,
      finisher, not-worth-waiting, undercharge), moved out of `BattleAdvisor.charge` so the sim and the live bot share
      them. Each rule switchable (`ThrowRules.Rules`). Live calls unchanged (checked on 5 recordings).
-2. **League** — done: `rl/generate ../bench/data 150 data --blind-league N [--seed] [--bias B] [--offmeta P]
+2. **League** — done: `rl/generate ../Core/bench/data 150 data --blind-league N [--seed] [--bias B] [--offmeta P]
    [--players a,b,…]`. Round robin, both seats and both team assignments; every player uses the same learned
    shield + switch nets, so only throws differ. ~1 s for 30 teams × 5 players (17k games).
 3. **Teacher + net (throws)** — done (2026-11-22), see "Throw net" below. Shield / switch / farm heads on blind

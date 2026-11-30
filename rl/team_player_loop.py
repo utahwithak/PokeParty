@@ -154,7 +154,7 @@ def main():
     if args.feedback_cases:
         scripts.extend(['review_battler.py', 'label_battler.py', 'training_artifacts.py'])
     frozen.extend(ROOT / 'rl' / name for name in scripts)
-    frozen.extend(ROOT / 'Sources/BattleCore/Resources' / name for name in ('shield_policy.json', 'switch_policy.json'))
+    frozen.extend(ROOT / 'Core/Sources/BattleCore/Resources' / name for name in ('shield_policy.json', 'switch_policy.json'))
     hashes = {str(p.resolve()): digest(p) for p in frozen}
     for name in CONTEXT_FILES:
         if digest(source_context / name) != population['contextSHA256'][name]:

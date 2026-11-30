@@ -153,7 +153,7 @@ def ppo_update(X, A_idx, LP_old, M, R, value_only=False):
 def benchmark(path: Path) -> float:
     """Win rate vs the heuristic engine on the fixed unseen-teams benchmark."""
     out = subprocess.run(
-        ["./generate", "../bench/data", "150", "data",
+        ["./generate", "../Core/bench/data", "150", "data",
          "--switch-eval", "120", "--seed", "424242", "--weights", str(path)],
         capture_output=True, text=True, check=True).stdout
     m = re.search(r"net switch vs heuristics:\s+win rate\s+([\d.]+)%", out)
@@ -168,7 +168,7 @@ print(f"warm start benchmark: {best_win:.1f}% (EXIT r3)")
 
 for it in range(1, ITERATIONS + 1):
     subprocess.run(
-        ["./generate", "../bench/data", "150", "data",
+        ["./generate", "../Core/bench/data", "150", "data",
          "--selfplay-batch", str(GAMES_PER_BATCH), "--seed", str(1000 + it),
          "--weights", str(CURRENT), "--out", str(BATCH_FILE),
          "--anchor", "data/switch_policy_exit3.json"],

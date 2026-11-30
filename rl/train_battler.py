@@ -101,7 +101,7 @@ def mix_curriculum(dataset, curriculum_data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-dir", required=True, type=Path, help="new directory for this experiment")
-    parser.add_argument("--data-dir", type=Path, default=ROOT / "bench/data")
+    parser.add_argument("--data-dir", type=Path, default=ROOT / "Core/bench/data")
     parser.add_argument("--generator", type=Path, default=ROOT / "rl/generate")
     parser.add_argument("--train-teams", type=int, default=60)
     parser.add_argument("--eval-teams", type=int, default=40)
@@ -156,8 +156,8 @@ def main():
         parser.error("build the generator first: zsh rl/build.sh")
     # Each run snapshots its inputs; trainers and generators only write into this directory.
     input_paths = [args.data_dir / "gamemaster.json", args.data_dir / "rankings-1500.json",
-                   ROOT / "Sources/BattleCore/Resources/shield_policy.json",
-                   ROOT / "Sources/BattleCore/Resources/switch_policy.json", *args.base_chain]
+                   ROOT / "Core/Sources/BattleCore/Resources/shield_policy.json",
+                   ROOT / "Core/Sources/BattleCore/Resources/switch_policy.json", *args.base_chain]
     if args.teams:
         input_paths.append(args.teams)
     if args.exclude_teams:
@@ -182,7 +182,7 @@ def main():
                                   for key, value in manifest["configuration"].items()}
     sources = [ROOT / "rl/main.swift", ROOT / "rl/train_throw.py", ROOT / "rl/throw_training_metrics.py",
                Path(__file__).resolve(), ROOT / "rl/policy_population.py"]
-    for folder in ["Sources/BattleCore", "PokeParty/Engine", "PokeParty/Models"]:
+    for folder in ["Core/Sources/BattleCore", "PokeParty/Engine", "PokeParty/Models"]:
         sources.extend(sorted((ROOT / folder).rglob("*.swift")))
     manifest["sourceSHA256"] = {str(p.relative_to(ROOT)): digest(p) for p in sources}
     manifest_path = run_dir / "manifest.json"

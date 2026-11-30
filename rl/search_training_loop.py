@@ -99,7 +99,7 @@ def main():
     scripts.mkdir()
     for name in ['search_training_loop.py', 'train_search_switch.py', 'train_observable_switch.py', 'throw_training_metrics.py']:
         shutil.copy2(ROOT / 'rl' / name, scripts / name)
-    for path in ['Sources/BattleCore/PublicBattleObservation.swift', 'PokeParty/Engine/OpponentTracker.swift',
+    for path in ['Core/Sources/BattleCore/PublicBattleObservation.swift', 'PokeParty/Engine/OpponentTracker.swift',
                  'PokeParty/Engine/OpponentCatalog.swift', 'PokeParty/Engine/FormPrintGallery.swift',
                  'PokeParty/Services/OpponentNameMatcher.swift', 'PokeParty/Services/OpponentTypeReader.swift']:
         shutil.copy2(ROOT / path, scripts / Path(path).name)

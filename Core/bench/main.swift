@@ -6,7 +6,7 @@
 //    1. Seeding: pairwise 1v1s via MatchupSimulator.rate (fresh BattlePokemon per battle)
 //    2. Round robin: 3v3 via ThreeVThreeBattle (.bestMatchup, greedy shields)
 //
-//  Usage: swift run -c release battle-bench bench/data (from the repository root)
+//  Usage: swift run -c release battle-bench bench/data (from Core/)
 //
 
 import BattleCore

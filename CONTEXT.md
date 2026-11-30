@@ -62,8 +62,10 @@ Recently reworked. Notable structure:
 
 ## Simulation boundaries
 
-- `Package.swift` defines one local package, `PokePartyCore`, with separate modules.
-  `Sources/BattleCore` owns domain models, IV
+- `Core/Package.swift` defines one local package, `PokePartyCore`, with separate modules.
+  It sits in `Core/` because Xcode watches a local package's whole folder; keep
+  training output and recordings outside `Core/` or Xcode re-resolves constantly.
+  `Core/Sources/BattleCore` owns domain models, IV
   math, 1v1/3v3 mechanics, shield search, and policy inference. Its resources
   belong to the package, not `Bundle.main`. The app imports `BattleCore`;
   `battle-bench` is a SwiftPM executable consuming the same module.
@@ -74,11 +76,11 @@ Recently reworked. Notable structure:
   forwards the caller's cancellation to its worker. Workers cooperate at
   simulation boundaries; callers still check cancellation before publishing.
   Independent persistence tasks may intentionally outlive their caller.
-- `Sources/BattleObservation` owns the Codable snapshot and HUD values shared
+- `Core/Sources/BattleObservation` owns the Codable snapshot and HUD values shared
   by transport, recordings, readers, and trackers. It depends only on Foundation.
   Text parsers and pixel readers stay in the app; the replay CLI uses the same
   outcome type instead of a stub.
-- `Sources/BattleTracking` owns HP, energy, shields, switch timers, and roster/switch
+- `Core/Sources/BattleTracking` owns HP, energy, shields, switch timers, and roster/switch
   state, depending on `BattleObservation` and `BattleCore`. Screen tap coordinates
   stay in the app. `PokemonNameMatching` and party-slot interpretation live in
   `BattleObservation`; neither requires trackers or screen readers.
@@ -211,7 +213,7 @@ Recently reworked. Notable structure:
   checks that mutable simulation instances remain non-Sendable. CI also builds
   the Swift 6 benchmark and runs the package tests. The offline RL generator's
   legacy parallel code remains outside this boundary.
-- Run `swift test` for core tests and the Xcode `PokePartyTests` target for app
+- Run `swift test --package-path Core` for core tests and the Xcode `PokePartyTests` target for app
   integration tests. Neither suite replaces the other.
 
 ## Conventions

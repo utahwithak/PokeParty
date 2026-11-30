@@ -55,8 +55,8 @@ def main():
              'rl/PublicOpponentStyle.swift', 'rl/PublicChampionPilot.swift', 'rl/PublicTrackerAudit.swift', 'rl/build.sh',
              'PokeParty/Engine/OpponentTracker.swift', 'PokeParty/Engine/OpponentCatalog.swift',
              'PokeParty/Engine/FormPrintGallery.swift', 'PokeParty/Services/OpponentNameMatcher.swift',
-             'PokeParty/Services/OpponentTypeReader.swift', 'Sources/BattleCore/Battle.swift',
-             'Sources/BattleCore/ThreeVThreeBattle.swift', 'Sources/BattleCore/PublicBattleObservation.swift']
+             'PokeParty/Services/OpponentTypeReader.swift', 'Core/Sources/BattleCore/Battle.swift',
+             'Core/Sources/BattleCore/ThreeVThreeBattle.swift', 'Core/Sources/BattleCore/PublicBattleObservation.swift']
     for path in paths:
         shutil.copy2(ROOT / path, scripts / Path(path).name)
     excluded = json.loads(args.exclude_teams.read_text()) + json.loads((source / 'all_seen_teams.json').read_text())

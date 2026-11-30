@@ -8,4 +8,4 @@ jobs:
       - name: Check compiler-enforced boundaries
         run: zsh scripts/check-concurrency.sh
       - name: Run package tests and compile the Swift 6 benchmark
-        run: swift test
+        run: swift test --package-path Core

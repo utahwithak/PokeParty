@@ -234,7 +234,7 @@
 			mainGroup = 8F94F9C82FF2AC3700E64E14;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				BC0000000000000000000020 /* XCLocalSwiftPackageReference "." */,
+				BC0000000000000000000020 /* XCLocalSwiftPackageReference "Core" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 8F94F9D22FF2AC3700E64E14 /* Products */;
@@ -893,9 +893,9 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		BC0000000000000000000020 /* XCLocalSwiftPackageReference "." */ = {
+		BC0000000000000000000020 /* XCLocalSwiftPackageReference "Core" */ = {
 			isa = XCLocalSwiftPackageReference;
-			relativePath = .;
+			relativePath = Core;
 		};
 /* End XCLocalSwiftPackageReference section */
 

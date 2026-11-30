@@ -116,7 +116,7 @@ class ControllerGateTests(unittest.TestCase):
             (root / 'rl' / name).write_text(name)
         context = root / 'source-run/inputs'
         context.mkdir(parents=True)
-        resources = root / 'Sources/BattleCore/Resources'
+        resources = root / 'Core/Sources/BattleCore/Resources'
         resources.mkdir(parents=True)
         for name in CONTEXT_FILES:
             (context / name).write_text('{}')

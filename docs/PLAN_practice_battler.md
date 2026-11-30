@@ -73,11 +73,11 @@ Classifiers run via Vision (`VNCoreMLRequest`) on the Neural Engine, ~2–5 ms/f
 
 ## Phase 2 — Offline replay harness
 
-**New:** `bench`-style CLI target (or a mode in `bench/`) — `battle-replay <session>`.
+**New:** `bench`-style CLI target (or a mode in `Core/bench/`) — `battle-replay <session>`.
 
 - Feeds recorded frames through the shared `BattleFrameReader` and prints per-signal accuracy against labels (shields, alive, names, HP, phase, button-ready).
 - Prerequisite refactor: pull `StreamRelay`'s per-frame logic out of `OpponentScreenStream` into `BattleFrameReader` (cross-platform, takes `CVPixelBuffer` + timestamp). iOS keeps calling it; behaviour unchanged.
-- Golden sessions checked into `bench/data/` (small, downsampled) for regression tests.
+- Golden sessions checked into `Core/bench/data/` (small, downsampled) for regression tests.
 
 **Done when:** one command scores a session, and existing readers' numbers are known on Mirroring frames.
 

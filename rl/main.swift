@@ -7,7 +7,7 @@
 //  the oracle's decision at every shield opportunity. Output is JSONL for the
 //  Python behavioral-cloning trainer (rl/train_shield.py).
 //
-//  Compiled like bench/: the real engine sources with -O (see rl/build.sh).
+//  Compiled like Core/bench/: the real engine sources with -O (see rl/build.sh).
 //
 //  Usage:
 //    ./generate <data-dir> [poolSize] [outDir]           generate training data
@@ -44,7 +44,7 @@ func parallelPerform(iterations: Int, execute work: (Int) -> Void) {
     }
 }
 
-// MARK: - Data loading (mirrors bench/main.swift)
+// MARK: - Data loading (mirrors Core/bench/main.swift)
 
 struct GameMasterFile: Decodable {
     let pokemon: [Pokemon]

@@ -80,7 +80,7 @@ def main():
     parser.add_argument("--min-gain", type=float, default=0.005)
     parser.add_argument("--min-head-to-head", type=float, default=0.51)
     parser.add_argument("--max-style-loss", type=float, default=0.02)
-    parser.add_argument("--data-dir", type=Path, default=ROOT / "bench/data")
+    parser.add_argument("--data-dir", type=Path, default=ROOT / "Core/bench/data")
     parser.add_argument("--generator", type=Path, default=ROOT / "rl/generate")
     parser.add_argument("--curriculum", type=Path, help="verified decision-label directory for every training round")
     parser.add_argument("--exclude-teams", type=Path, help="rosters already seen in earlier experiments")
@@ -100,8 +100,8 @@ def main():
     generator = args.generator.resolve()
     data_dir = args.data_dir.resolve()
     frozen = [generator, data_dir / "gamemaster.json", data_dir / "rankings-1500.json",
-              ROOT / "Sources/BattleCore/Resources/shield_policy.json",
-              ROOT / "Sources/BattleCore/Resources/switch_policy.json",
+              ROOT / "Core/Sources/BattleCore/Resources/shield_policy.json",
+              ROOT / "Core/Sources/BattleCore/Resources/switch_policy.json",
               *[p.resolve() for p in args.base_chain],
               ROOT / "rl/train_battler.py", ROOT / "rl/train_throw.py", ROOT / "rl/throw_training_metrics.py",
               Path(__file__).resolve(), ROOT / "rl/policy_population.py"]

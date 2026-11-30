@@ -38,16 +38,17 @@ configured) to fetch data on first launch.
 
 ## Architecture notes
 
-`Package.swift` defines the local `PokePartyCore` package with three library modules.
+`Core/Package.swift` defines the local `PokePartyCore` package with three library modules.
+It lives in `Core/` so Xcode only watches the package sources, not training output under `rl/` or `recordings/`.
 
-- `Sources/BattleCore/` — contains the deterministic
+- `Core/Sources/BattleCore/` — contains the deterministic
   1v1/3v3 battle mechanics, Pokémon/move models, IV math, shield search, and
   policy inference. Its policy JSON files are package resources, loaded through
   `Bundle.module`. Both the Xcode app and the benchmark CLI consume this module.
-- `Sources/BattleObservation/` — Foundation-only snapshot and HUD values used
+- `Core/Sources/BattleObservation/` — Foundation-only snapshot and HUD values used
   by the phone link, recorded sessions, screen readers, and trackers. Shared
   species, nickname, and party matching also lives here, independently of trackers.
-- `Sources/BattleTracking/` — HP, energy, shield, switch-timer, and roster/switch
+- `Core/Sources/BattleTracking/` — HP, energy, shield, switch-timer, and roster/switch
   state machines.
   Depends on `BattleObservation` and `BattleCore`; no screen-reader or UI dependencies.
 - `PokeParty/Engine/` — team analysis, ranking/search orchestration, coaching,
@@ -66,8 +67,8 @@ configured) to fetch data on first launch.
 From the repository root:
 
 ```sh
-swift test
-swift run -c release battle-bench bench/data
+swift test --package-path Core
+swift run --package-path Core -c release battle-bench Core/bench/data
 ```
 
 Package tests run without an app host. App integration and observation tests
