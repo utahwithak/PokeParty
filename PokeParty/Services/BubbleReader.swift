@@ -24,8 +24,9 @@ nonisolated struct Bubble: Codable, Equatable, Sendable {
 }
 
 nonisolated enum BubbleReader {
-    /// An icon's width / height, as a fraction of the screen width (measured: 0.04–0.07 on bubbles 0.2–0.25 wide).
-    static let iconSize = 0.025...0.09
+    /// Icon width / height in screen widths. Dark crescents reach 0.12 and Ground glyphs 0.14
+    /// in the compact Device Hub capture; the former 0.09 limit discarded both before tracking.
+    static let iconSize = 0.025...0.15
     /// Share of the icon's bounding box that's white: a solid glyph, not a ring or a stroke.
     static let minFill = 0.3
     /// Longest side over shortest: a glyph is roughly square, the trail isn't.

@@ -462,6 +462,8 @@ nonisolated struct BattleAdvisor: Sendable {
     func switchAdvice(_ c: BattleSituation) async -> BattleSwitchAdvice? {
         guard !Task.isCancelled else { return nil }
         guard c.mySwitchIn <= 0 else { return nil }
+        // A revealed bench threat can need our active more than this matchup does.
+        if let reserve = reserveCounterSwap(c) { return reserve }
         // Preserve a winning alignment before considering emergency rules or speculative back-line rollouts.
         if let winning = winningMatchup(c) { return winning }
         // Their fast move still a guess (none of its hits read yet): a switch on it is a switch on the guess —
@@ -497,6 +499,57 @@ nonisolated struct BattleAdvisor: Sendable {
             return .init(switchTo: nil, reason: "stay \(pct(stayScore))" + (best.map { " vs \($0.name) \(pct($0.score))" } ?? ""))
         }
         return .init(switchTo: best.name, reason: "\(best.name) \(pct(best.score)) vs stay \(pct(stayScore))")
+    }
+
+    /// Answer a locked-in opponent with the bench when our active is the only remaining answer
+    /// to a revealed threat. Current HP, banked energy and swap tempo all count; unseen opponents
+    /// cannot trigger this rule. Live 2026-12-01: save Mega Sableye for Starmie, use Marowak on Charjabug.
+    private func reserveCounterSwap(_ c: BattleSituation) -> BattleSwitchAdvice? {
+        guard fastMoveKnown(c), c.opponentSwitchIn >= 10,
+              let s = rolloutState(c), s.mine.count > 1, s.revealed.count > 1 else { return nil }
+        func rating(_ member: Int, against opponent: Int, swapping: Bool = false, shields: Int? = nil) -> Int {
+            var me = s.mine[member], them = s.revealed[opponent]
+            me.startHp = Self.hp(s.myHP[member], of: me)
+            me.startEnergy = s.myEnergy[member] ?? 0
+            me.startingShields = shields ?? c.myShields ?? 1
+            them.startHp = Self.hp(s.theirHP[opponent], of: them)
+            them.startEnergy = s.theirEnergy[opponent] ?? 0
+            them.startingShields = c.opponentShields ?? 1
+            let battle = Battle(me, them)
+            if swapping { battle.startCooldown[0] = 500 * (ThreeVThreeBattle.quickSwapTurns + 1) }
+            battle.simulate()
+            return battle.battleRating(forIndex: 0)
+        }
+        let bench = s.mine.indices.filter { $0 != s.myActive }
+        let threats = s.revealed.indices.filter { $0 != s.theirActive }
+        let needed = threats.filter { opponent in
+            rating(s.myActive, against: opponent) > 500
+                && bench.allSatisfy { rating($0, against: opponent) < 450 }
+        }
+        guard let threat = needed.first else { return nil }
+        // Do not trade away a second unique answer to save the first one.
+        let candidates = bench.filter { member in
+            !threats.contains { opponent in
+                rating(member, against: opponent) > 500
+                    && s.mine.indices.filter { $0 != member }.allSatisfy { rating($0, against: opponent) < 450 }
+            }
+        }.compactMap { member -> (Int, Int)? in
+            // Require a win with our available shields. Prefer a winner that needs fewer shields,
+            // then the one that holds up best if we save some for the reserved counter.
+            let available = max(0, c.myShields ?? 1)
+            let values = (0...available).map { rating(member, against: s.theirActive, swapping: true, shields: $0) }
+            guard let full = values.last, full > 500,
+                  let needed = values.firstIndex(where: { $0 > 500 }) else { return nil }
+            let resilience = values.reduce(0, +) / values.count
+            return (member, (available - needed) * 1000 + resilience)
+        }
+        guard let best = candidates.max(by: { $0.1 < $1.1 }) else { return nil }
+        let saved = s.mine[s.myActive].speciesName
+        let target = s.revealed[threat].speciesName
+        let replacement = s.mine[best.0].speciesName
+        return BattleSwitchAdvice(switchTo: replacement,
+                                  reason: String(localized: "save \(saved) for \(target): \(replacement) wins the current matchup",
+                                                 comment: "Battle advice: switch to a teammate to preserve the only counter to a revealed opponent on the bench."))
     }
 
     /// Keep a matchup we can win from the tracked state, regardless of sampled back-line advantages.
