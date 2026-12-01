@@ -16,8 +16,6 @@ public nonisolated final class Battle {
 
     private let deltaTime = 500
     private let chargedMinigameTime = 10000
-    private var lastProcessedTurn = 0
-    private var previousTurnActions: [TimelineAction] = []
     private var turnActions: [TimelineAction] = []
     private var roundChargedMoveUsed = 0
     private var roundShieldUsed = false
@@ -66,6 +64,8 @@ public nonisolated final class Battle {
     /// the milliseconds before the side may act (its cooldown at the start: 500 acts on the first turn, 1000
     /// on the second — a quick swap's lost turn).
     public var carriedFastMove: [Int?] = [nil, nil]
+    /// Charged inputs committed on the previous turn, starting on this segment's first turn.
+    public var carriedChargedMove: [Int?] = [nil, nil]
     public var startCooldown = [0, 0]
     /// Whether the last turn played had a charged move: a swap at the end of the charged sequence is free.
     public private(set) var lastTurnHadChargedMove = false
@@ -75,6 +75,10 @@ public nonisolated final class Battle {
     public func pendingFastMove(_ i: Int) -> (elapsedTurns: Int, cooldown: Int)? {
         guard let action = queuedActions.first(where: { $0.actor == i && $0.type == .fast }) else { return nil }
         return (turns - action.turn, pokemon[i].cooldown)
+    }
+
+    public func pendingChargedMove(_ i: Int) -> Int? {
+        queuedActions.first { $0.actor == i && $0.type == .charged }?.value
     }
 
     /// Farming: a side flagged here only throws fast moves (the AI's charged-move
@@ -123,10 +127,8 @@ public nonisolated final class Battle {
         usePriority = pokemon[0].stats.atk != pokemon[1].stats.atk
         time = startTime
         turns = 1
-        lastProcessedTurn = 0
         queuedActions = []
         turnActions = []
-        previousTurnActions = []
         lastTurnHadChargedMove = false
         for i in 0..<2 {
             pokemon[i].cooldown = startCooldown[i]
@@ -134,6 +136,10 @@ public nonisolated final class Battle {
                 // Started `elapsed` turns ago: resolves when its full duration has passed, as if never stopped.
                 queuedActions.append(TimelineAction(type: .fast, actor: i, turn: turns - elapsed, value: 0,
                                                     priority: pokemon[i].priority))
+            }
+            if let slot = carriedChargedMove[i], pokemon[i].chargedMoves.indices.contains(slot) {
+                queuedActions.append(TimelineAction(type: .charged, actor: i, turn: turns, value: slot,
+                                                    priority: 10 + (pokemon[i].stats.atk > pokemon[1 - i].stats.atk ? 1 : 0)))
             }
         }
         shieldOpportunities = [0, 0]
@@ -172,109 +178,68 @@ public nonisolated final class Battle {
         publicObservationHook?(.running(clock: time))
         roundChargedMoveUsed = 0
         roundShieldUsed = false
-
-        if turns > lastProcessedTurn { turnActions = [] }
-
+        turnActions = []
         for i in pokemon.indices {
             pokemon[i].cooldown = max(0, pokemon[i].cooldown - deltaTime)
-            if turns > lastProcessedTurn { pokemon[i].hasActed = false }
+            pokemon[i].hasActed = false
         }
 
-        var cooldownsToSet = [pokemon[0].cooldown, pokemon[1].cooldown]
-
-        if turns > lastProcessedTurn {
-            for i in 0..<2 {
-                guard let action = getTurnAction(i) else { continue }
-                let di = i == 0 ? 1 : 0
-                if pokemon[i].hp > 0 && pokemon[di].hp > 0 {
-                    if action.type == .fast { cooldownsToSet[i] += pokemon[i].fastMove.cooldown }
-                    queuedActions.append(action)
-                }
-            }
+        for i in pokemon.indices {
+            // A committed charged input starts this turn; it cannot also choose another action.
+            guard pendingChargedMove(i) == nil, pendingFastMove(i) == nil,
+                  let action = getTurnAction(i) else { continue }
+            if action.type == .fast { pokemon[i].cooldown += pokemon[i].fastMove.cooldown }
+            queuedActions.append(action)
         }
 
-        pokemon[0].cooldown = cooldownsToSet[0]
-        pokemon[1].cooldown = cooldownsToSet[1]
-
-        let chargedMoveQueuedThisTurn = queuedActions.contains { $0.type == .charged }
-
-        // Move eligible queued actions into this turn's action list.
-        var i = 0
-        while i < queuedActions.count {
-            var action = queuedActions[i]
-            var valid = false
+        let chargeStarts = queuedActions.contains { $0.type == .charged && $0.turn <= turns }
+        var waiting: [TimelineAction] = []
+        for action in queuedActions {
+            let ready: Bool
             if action.type == .fast {
-                let timeSinceActivated = (turns - action.turn) * 500
-                let requiredTimeToPass = pokemon[action.actor].fastMove.cooldown - 500
-                if timeSinceActivated >= requiredTimeToPass {
-                    action.priority += 20
-                    valid = true
-                } else if chargedMoveQueuedThisTurn {
-                    action.priority -= 20
-                    valid = true
-                }
+                ready = (turns - action.turn) * deltaTime >= pokemon[action.actor].fastMove.cooldown - deltaTime
+                    || chargeStarts
             } else {
-                valid = true // charged / wait
+                ready = action.turn <= turns
             }
-            if valid {
-                turnActions.append(action)
-                queuedActions.remove(at: i)
-            } else {
-                i += 1
-            }
+            if ready { turnActions.append(action) } else { waiting.append(action) }
         }
+        queuedActions = waiting
 
-        turnActions.sort { $0.priority > $1.priority }
-
+        // Charged effects finish before fast attacks leaking through their sequence.
+        // Fast attacks without a charged sequence resolve together at the end of the turn.
+        turnActions.sort {
+            if ($0.type == .charged) != ($1.type == .charged) { return $0.type == .charged }
+            if $0.priority != $1.priority { return $0.priority > $1.priority }
+            return $0.actor < $1.actor
+        }
+        if !chargeStarts { time += deltaTime }
         for i in turnActions.indices {
             let ai = turnActions[i].actor
-            let di = ai == 0 ? 1 : 0
+            let di = 1 - ai
             switch turnActions[i].type {
             case .fast:
-                turnActions[i].valid = pokemon[di].hp >= 1 && !(pokemon[ai].hp < 1 && pokemon[ai].faintSource == .charged)
+                turnActions[i].valid = pokemon[di].hp > 0
+                    && !(pokemon[ai].hp <= 0 && pokemon[ai].faintSource == .charged)
             case .charged:
-                let move = pokemon[ai].chargedMoves[turnActions[i].value]
-                turnActions[i].valid = pokemon[ai].energy >= move.energy
-                if usePriority && pokemon[ai].hp <= 0 && pokemon[ai].faintSource == .charged { turnActions[i].valid = false }
-                // Prevent a charged move on the same turn a lethal fast move lands.
-                var lethalFastMove = false
-                var opponentChargedMoveThisTurn = false
-                for other in turnActions where other.actor != ai {
-                    if other.type == .fast {
-                        if (pokemon[di].cooldown == 0 && pokemon[ai].hp <= pokemon[di].fastMove.damage) || pokemon[ai].hp < 1 {
-                            lethalFastMove = true
-                        }
-                    } else if other.type == .charged {
-                        opponentChargedMoveThisTurn = true
-                    }
-                }
-                if lethalFastMove && !opponentChargedMoveThisTurn { turnActions[i].valid = false }
+                let slot = turnActions[i].value
+                turnActions[i].valid = pokemon[ai].chargedMoves.indices.contains(slot)
+                    && pokemon[ai].energy >= pokemon[ai].chargedMoves[slot].energy
+                    && !(usePriority && pokemon[ai].hp <= 0 && pokemon[ai].faintSource == .charged)
             case .wait:
                 turnActions[i].valid = true
             }
             processAction(&turnActions[i])
         }
-
-        previousTurnActions = turnActions
-        turnActions = []
-
-        if roundChargedMoveUsed == 0 {
-            time += deltaTime
-        } else if roundShieldUsed {
-            time += chargedMinigameTime * (roundChargedMoveUsed - 1)
-        } else {
-            time += chargedMinigameTime
-        }
-
-        lastProcessedTurn = turns
+        // A rejected queued input must still advance the clock.
+        if chargeStarts && roundChargedMoveUsed == 0 { time += deltaTime }
         turns += 1
         lastTurnHadChargedMove = roundChargedMoveUsed > 0
-
-        // After a charged move, both Pokémon's fast-move cooldowns reset.
-        if roundChargedMoveUsed > 0 {
+        if lastTurnHadChargedMove {
             pokemon[0].cooldown = 0
             pokemon[1].cooldown = 0
         }
+        turnActions = []
     }
 
     // MARK: - Action selection
@@ -290,8 +255,9 @@ public nonisolated final class Battle {
             action = TimelineAction(type: .fast, actor: i, turn: turns, value: 0, priority: pokemon[i].priority)
         }
         if action.type == .charged {
-            action.priority += 10
-            if pokemon[i].stats.atk > pokemon[di].stats.atk { action.priority += 1 }
+            // Inputs are committed now and begin at the start of the following turn.
+            action = TimelineAction(type: .charged, actor: i, turn: turns + 1, value: action.value,
+                                    priority: action.priority + 10 + (pokemon[i].stats.atk > pokemon[di].stats.atk ? 1 : 0))
         }
         return action
     }
@@ -333,7 +299,6 @@ public nonisolated final class Battle {
         if move.energy > 0 {
             publicObservationHook?(.chargeStarted(clock: time, actor: ai))
             pokemon[ai].energy -= move.energy
-            if usePriority && roundChargedMoveUsed > 0 && !roundShieldUsed { time += chargedMinigameTime }
 
             // Cramorant catches prey on Surf/Dive: Gulping (Arrokuda) above half
             // HP, Gorging (Pikachu) at or below — regardless of whether it's shielded.
@@ -399,7 +364,6 @@ public nonisolated final class Battle {
                     pokemon[di].shields -= 1
                     roundShieldUsed = true
                     defenderUsedShield = true
-                    if roundChargedMoveUsed == 0 { time += chargedMinigameTime }
                 }
             }
 
@@ -411,7 +375,6 @@ public nonisolated final class Battle {
                 pokemon[di].disguiseActive = false
                 pokemon[di].statBuffs[1] = max(pokemon[di].statBuffs[1] - 1, -4)
                 roundShieldUsed = true
-                if roundChargedMoveUsed == 0 { time += chargedMinigameTime }
             }
 
             // Cramorant's Gulp Missile: an unshielded charged hit while holding
@@ -447,6 +410,7 @@ public nonisolated final class Battle {
 
         applyBuffs(move, ai: ai, di: di, shielded: defenderUsedShield, chargedIdx: chargedIdx)
         if move.energy > 0 {
+            time += chargedMinigameTime
             publicObservationHook?(.chargeResolved(clock: time, actor: ai, move: move.moveId))
         }
 

@@ -25,4 +25,11 @@ struct PolicyResourceTests {
         #expect(logits.count == 2)
         #expect(logits.allSatisfy { $0.isFinite })
     }
+
+    @Test func battleAgentWeightsLoadWithoutTheApp() throws {
+        // Loading checks the policy's feature names against the Swift extractor's.
+        let net = try #require(PublicBattleNet.bundled(pokemon: [], moves: []))
+        #expect(net.cpCap == 1500)
+        #expect(!net.knows(species: "azumarill"))   // no gamemaster given: no priors
+    }
 }

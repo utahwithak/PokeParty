@@ -1,0 +1,938 @@
+{
+ "experiment": "paired-credit-002 completion and label audit",
+ "date": "2026-12-01",
+ "run": "rl/experiments/paired-credit-002",
+ "completedGenerations": 40,
+ "retainedPolicy": "coach",
+ "screens": {
+  "5": {
+   "hint-ppo": {
+    "all": 0.733125,
+    "coachAll": 0.7275,
+    "gain": 0.005624999999999991,
+    "vsChampionStyle": 0.53,
+    "paired": {
+     "matchups": 100,
+     "mean": 0.005625,
+     "lower95": -0.01375,
+     "upper95": 0.024375,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "hint-paired": {
+    "all": 0.53625,
+    "coachAll": 0.7275,
+    "gain": -0.19125000000000003,
+    "vsChampionStyle": 0.2875,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.19125,
+     "lower95": -0.22875,
+     "upper95": -0.15185937499999996,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-ppo": {
+    "all": 0.4425,
+    "coachAll": 0.7275,
+    "gain": -0.28500000000000003,
+    "vsChampionStyle": 0.225,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.285,
+     "lower95": -0.32875,
+     "upper95": -0.244375,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-paired": {
+    "all": 0.4275,
+    "coachAll": 0.7275,
+    "gain": -0.30000000000000004,
+    "vsChampionStyle": 0.2175,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.3,
+     "lower95": -0.34375,
+     "upper95": -0.26,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   }
+  },
+  "10": {
+   "hint-ppo": {
+    "all": 0.6875,
+    "coachAll": 0.700625,
+    "gain": -0.013125000000000053,
+    "vsChampionStyle": 0.4625,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.013125,
+     "lower95": -0.035,
+     "upper95": 0.0075,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "hint-paired": {
+    "all": 0.471875,
+    "coachAll": 0.700625,
+    "gain": -0.22875000000000006,
+    "vsChampionStyle": 0.275,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.22875,
+     "lower95": -0.27125,
+     "upper95": -0.18748437499999995,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-ppo": {
+    "all": 0.438125,
+    "coachAll": 0.700625,
+    "gain": -0.26250000000000007,
+    "vsChampionStyle": 0.22,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.2625,
+     "lower95": -0.303125,
+     "upper95": -0.2225,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-paired": {
+    "all": 0.384375,
+    "coachAll": 0.700625,
+    "gain": -0.31625000000000003,
+    "vsChampionStyle": 0.175,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.31625,
+     "lower95": -0.3625,
+     "upper95": -0.268125,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   }
+  },
+  "15": {
+   "hint-ppo": {
+    "all": 0.696875,
+    "coachAll": 0.70625,
+    "gain": -0.009375000000000022,
+    "vsChampionStyle": 0.4925,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.009375,
+     "lower95": -0.03125,
+     "upper95": 0.013140625000000057,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "hint-paired": {
+    "all": 0.44,
+    "coachAll": 0.70625,
+    "gain": -0.26625000000000004,
+    "vsChampionStyle": 0.235,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.26625,
+     "lower95": -0.312515625,
+     "upper95": -0.21875,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-ppo": {
+    "all": 0.485,
+    "coachAll": 0.70625,
+    "gain": -0.22125000000000006,
+    "vsChampionStyle": 0.285,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.22125,
+     "lower95": -0.261875,
+     "upper95": -0.179375,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-paired": {
+    "all": 0.400625,
+    "coachAll": 0.70625,
+    "gain": -0.30562500000000004,
+    "vsChampionStyle": 0.215,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.305625,
+     "lower95": -0.348125,
+     "upper95": -0.26498437499999994,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   }
+  },
+  "20": {
+   "hint-ppo": {
+    "all": 0.696875,
+    "coachAll": 0.723125,
+    "gain": -0.026249999999999996,
+    "vsChampionStyle": 0.49,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.02625,
+     "lower95": -0.046875,
+     "upper95": -0.006875,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "hint-paired": {
+    "all": 0.390625,
+    "coachAll": 0.723125,
+    "gain": -0.3325,
+    "vsChampionStyle": 0.2225,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.3325,
+     "lower95": -0.375625,
+     "upper95": -0.28875,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-ppo": {
+    "all": 0.45125,
+    "coachAll": 0.723125,
+    "gain": -0.27187500000000003,
+    "vsChampionStyle": 0.2375,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.271875,
+     "lower95": -0.311875,
+     "upper95": -0.23185937499999995,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-paired": {
+    "all": 0.389375,
+    "coachAll": 0.723125,
+    "gain": -0.33375,
+    "vsChampionStyle": 0.155,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.33375,
+     "lower95": -0.378125,
+     "upper95": -0.291875,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   }
+  },
+  "25": {
+   "hint-ppo": {
+    "all": 0.675625,
+    "coachAll": 0.691875,
+    "gain": -0.016249999999999987,
+    "vsChampionStyle": 0.5,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.01625,
+     "lower95": -0.03876562499999999,
+     "upper95": 0.00875,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "hint-paired": {
+    "all": 0.355625,
+    "coachAll": 0.691875,
+    "gain": -0.33625,
+    "vsChampionStyle": 0.205,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.33625,
+     "lower95": -0.38,
+     "upper95": -0.290625,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-ppo": {
+    "all": 0.44625,
+    "coachAll": 0.691875,
+    "gain": -0.24562500000000004,
+    "vsChampionStyle": 0.22,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.245625,
+     "lower95": -0.28064062500000003,
+     "upper95": -0.206875,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-paired": {
+    "all": 0.3875,
+    "coachAll": 0.691875,
+    "gain": -0.304375,
+    "vsChampionStyle": 0.1825,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.304375,
+     "lower95": -0.344375,
+     "upper95": -0.261875,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   }
+  },
+  "30": {
+   "hint-ppo": {
+    "all": 0.685625,
+    "coachAll": 0.6975,
+    "gain": -0.011874999999999969,
+    "vsChampionStyle": 0.455,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.011875,
+     "lower95": -0.029375,
+     "upper95": 0.005,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "hint-paired": {
+    "all": 0.38625,
+    "coachAll": 0.6975,
+    "gain": -0.31125,
+    "vsChampionStyle": 0.2,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.31125,
+     "lower95": -0.35564062500000004,
+     "upper95": -0.268125,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-ppo": {
+    "all": 0.47125,
+    "coachAll": 0.6975,
+    "gain": -0.22625,
+    "vsChampionStyle": 0.25,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.22625,
+     "lower95": -0.26875,
+     "upper95": -0.181875,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-paired": {
+    "all": 0.37875,
+    "coachAll": 0.6975,
+    "gain": -0.31875000000000003,
+    "vsChampionStyle": 0.16,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.31875,
+     "lower95": -0.3575,
+     "upper95": -0.278125,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   }
+  },
+  "35": {
+   "hint-ppo": {
+    "all": 0.67125,
+    "coachAll": 0.69375,
+    "gain": -0.022499999999999964,
+    "vsChampionStyle": 0.47,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.0225,
+     "lower95": -0.03875,
+     "upper95": -0.005625,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "hint-paired": {
+    "all": 0.35,
+    "coachAll": 0.69375,
+    "gain": -0.34375,
+    "vsChampionStyle": 0.1275,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.34375,
+     "lower95": -0.383125,
+     "upper95": -0.303125,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-ppo": {
+    "all": 0.47,
+    "coachAll": 0.69375,
+    "gain": -0.22375,
+    "vsChampionStyle": 0.285,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.22375,
+     "lower95": -0.2675,
+     "upper95": -0.178125,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-paired": {
+    "all": 0.370625,
+    "coachAll": 0.69375,
+    "gain": -0.323125,
+    "vsChampionStyle": 0.16,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.323125,
+     "lower95": -0.364375,
+     "upper95": -0.281875,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   }
+  },
+  "40": {
+   "hint-ppo": {
+    "all": 0.684375,
+    "coachAll": 0.68875,
+    "gain": -0.004375000000000018,
+    "vsChampionStyle": 0.48,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.004375,
+     "lower95": -0.02375,
+     "upper95": 0.014375,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "hint-paired": {
+    "all": 0.335625,
+    "coachAll": 0.68875,
+    "gain": -0.35312499999999997,
+    "vsChampionStyle": 0.165,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.353125,
+     "lower95": -0.391875,
+     "upper95": -0.313125,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-ppo": {
+    "all": 0.4475,
+    "coachAll": 0.68875,
+    "gain": -0.24124999999999996,
+    "vsChampionStyle": 0.2625,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.24125,
+     "lower95": -0.283125,
+     "upper95": -0.1975,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   },
+   "state-paired": {
+    "all": 0.3325,
+    "coachAll": 0.68875,
+    "gain": -0.35624999999999996,
+    "vsChampionStyle": 0.1625,
+    "paired": {
+     "matchups": 100,
+     "mean": -0.35625,
+     "lower95": -0.394390625,
+     "upper95": -0.31875,
+     "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+   }
+  }
+ },
+ "pairedCollectorSampledScore": {
+  "hint-paired": {
+   "1": 0.650390625,
+   "10": 0.548828125,
+   "20": 0.392578125,
+   "40": 0.38671875
+  },
+  "state-paired": {
+   "1": 0.35546875,
+   "10": 0.45703125,
+   "20": 0.41015625,
+   "40": 0.404296875
+  }
+ },
+ "drift": {
+  "command": "rl/audit_paired_labels.py drift rl/experiments/paired-credit-002",
+  "learner": "hint-paired",
+  "result": [
+   {
+    "generation": 0,
+    "agreeInitial": 1.0,
+    "medianTopMargin": 0.9753876452351739,
+    "agreeCoach": {
+     "throw": 1.0,
+     "shield": 1.0,
+     "switch": 1.0
+    }
+   },
+   {
+    "generation": 1,
+    "agreeInitial": 1.0,
+    "medianTopMargin": 0.9300942156309846,
+    "agreeCoach": {
+     "throw": 1.0,
+     "shield": 1.0,
+     "switch": 1.0
+    }
+   },
+   {
+    "generation": 2,
+    "agreeInitial": 0.9954427083333334,
+    "medianTopMargin": 0.847092339220114,
+    "agreeCoach": {
+     "throw": 0.9985549132947977,
+     "shield": 0.9950248756218906,
+     "switch": 0.9922239502332815
+    }
+   },
+   {
+    "generation": 3,
+    "agreeInitial": 0.9641927083333334,
+    "medianTopMargin": 0.6987964850166772,
+    "agreeCoach": {
+     "throw": 0.9884393063583815,
+     "shield": 0.9651741293532339,
+     "switch": 0.937791601866252
+    }
+   },
+   {
+    "generation": 4,
+    "agreeInitial": 0.8828125,
+    "medianTopMargin": 0.5158528043426862,
+    "agreeCoach": {
+     "throw": 0.9205202312138728,
+     "shield": 0.8656716417910447,
+     "switch": 0.8475894245723172
+    }
+   },
+   {
+    "generation": 5,
+    "agreeInitial": 0.8528645833333334,
+    "medianTopMargin": 0.3899509978455145,
+    "agreeCoach": {
+     "throw": 0.880057803468208,
+     "shield": 0.8308457711442786,
+     "switch": 0.8304821150855366
+    }
+   },
+   {
+    "generation": 6,
+    "agreeInitial": 0.884765625,
+    "medianTopMargin": 0.39351628559677354,
+    "agreeCoach": {
+     "throw": 0.9147398843930635,
+     "shield": 0.8855721393034826,
+     "switch": 0.8522550544323484
+    }
+   },
+   {
+    "generation": 7,
+    "agreeInitial": 0.8704427083333334,
+    "medianTopMargin": 0.33857609358466306,
+    "agreeCoach": {
+     "throw": 0.8930635838150289,
+     "shield": 0.8805970149253731,
+     "switch": 0.8429237947122862
+    }
+   },
+   {
+    "generation": 8,
+    "agreeInitial": 0.9153645833333334,
+    "medianTopMargin": 0.34637464314199296,
+    "agreeCoach": {
+     "throw": 0.9378612716763006,
+     "shield": 0.9402985074626866,
+     "switch": 0.8833592534992224
+    }
+   },
+   {
+    "generation": 9,
+    "agreeInitial": 0.912109375,
+    "medianTopMargin": 0.2948535078846244,
+    "agreeCoach": {
+     "throw": 0.953757225433526,
+     "shield": 0.9353233830845771,
+     "switch": 0.8600311041990669
+    }
+   },
+   {
+    "generation": 10,
+    "agreeInitial": 0.9166666666666666,
+    "medianTopMargin": 0.2639660495295216,
+    "agreeCoach": {
+     "throw": 0.9682080924855492,
+     "shield": 0.9601990049751243,
+     "switch": 0.8475894245723172
+    }
+   },
+   {
+    "generation": 11,
+    "agreeInitial": 0.9212239583333334,
+    "medianTopMargin": 0.24064707331329657,
+    "agreeCoach": {
+     "throw": 0.9739884393063584,
+     "shield": 0.9701492537313433,
+     "switch": 0.8491446345256609
+    }
+   },
+   {
+    "generation": 12,
+    "agreeInitial": 0.9108072916666666,
+    "medianTopMargin": 0.20860181234322606,
+    "agreeCoach": {
+     "throw": 0.9609826589595376,
+     "shield": 0.9800995024875622,
+     "switch": 0.8351477449455676
+    }
+   },
+   {
+    "generation": 13,
+    "agreeInitial": 0.951171875,
+    "medianTopMargin": 0.21392098611571855,
+    "agreeCoach": {
+     "throw": 0.9927745664739884,
+     "shield": 0.9950248756218906,
+     "switch": 0.8926905132192846
+    }
+   },
+   {
+    "generation": 14,
+    "agreeInitial": 0.92578125,
+    "medianTopMargin": 0.17821565956430396,
+    "agreeCoach": {
+     "throw": 0.9927745664739884,
+     "shield": 0.9950248756218906,
+     "switch": 0.8320373250388803
+    }
+   },
+   {
+    "generation": 15,
+    "agreeInitial": 0.931640625,
+    "medianTopMargin": 0.1672907557163416,
+    "agreeCoach": {
+     "throw": 0.9927745664739884,
+     "shield": 0.9950248756218906,
+     "switch": 0.8460342146189735
+    }
+   },
+   {
+    "generation": 16,
+    "agreeInitial": 0.9453125,
+    "medianTopMargin": 0.15880518773250415,
+    "agreeCoach": {
+     "throw": 0.9956647398843931,
+     "shield": 1.0,
+     "switch": 0.8740279937791602
+    }
+   },
+   {
+    "generation": 17,
+    "agreeInitial": 0.9505208333333334,
+    "medianTopMargin": 0.14454831710473615,
+    "agreeCoach": {
+     "throw": 0.9971098265895953,
+     "shield": 1.0,
+     "switch": 0.8849144634525661
+    }
+   },
+   {
+    "generation": 18,
+    "agreeInitial": 0.951171875,
+    "medianTopMargin": 0.13356938488495557,
+    "agreeCoach": {
+     "throw": 0.9971098265895953,
+     "shield": 1.0,
+     "switch": 0.8864696734059098
+    }
+   },
+   {
+    "generation": 19,
+    "agreeInitial": 0.9147135416666666,
+    "medianTopMargin": 0.11026465066225086,
+    "agreeCoach": {
+     "throw": 0.9927745664739884,
+     "shield": 1.0,
+     "switch": 0.8040435458786936
+    }
+   },
+   {
+    "generation": 20,
+    "agreeInitial": 0.9114583333333334,
+    "medianTopMargin": 0.10501359525795248,
+    "agreeCoach": {
+     "throw": 0.9956647398843931,
+     "shield": 1.0,
+     "switch": 0.7931570762052877
+    }
+   },
+   {
+    "generation": 21,
+    "agreeInitial": 0.8958333333333334,
+    "medianTopMargin": 0.09757068455611986,
+    "agreeCoach": {
+     "throw": 0.9913294797687862,
+     "shield": 1.0,
+     "switch": 0.76049766718507
+    }
+   },
+   {
+    "generation": 22,
+    "agreeInitial": 0.8059895833333334,
+    "medianTopMargin": 0.07498117283322872,
+    "agreeCoach": {
+     "throw": 0.9739884393063584,
+     "shield": 0.9154228855721394,
+     "switch": 0.5909797822706065
+    }
+   },
+   {
+    "generation": 23,
+    "agreeInitial": 0.759765625,
+    "medianTopMargin": 0.06776499994546564,
+    "agreeCoach": {
+     "throw": 0.9436416184971098,
+     "shield": 0.835820895522388,
+     "switch": 0.5381026438569206
+    }
+   },
+   {
+    "generation": 24,
+    "agreeInitial": 0.8483072916666666,
+    "medianTopMargin": 0.07705156941122474,
+    "agreeCoach": {
+     "throw": 0.9855491329479769,
+     "shield": 0.9601990049751243,
+     "switch": 0.6656298600311042
+    }
+   },
+   {
+    "generation": 25,
+    "agreeInitial": 0.8268229166666666,
+    "medianTopMargin": 0.07040792084420178,
+    "agreeCoach": {
+     "throw": 0.9841040462427746,
+     "shield": 0.9253731343283582,
+     "switch": 0.6267496111975117
+    }
+   },
+   {
+    "generation": 26,
+    "agreeInitial": 0.8411458333333334,
+    "medianTopMargin": 0.07253026934291348,
+    "agreeCoach": {
+     "throw": 0.9855491329479769,
+     "shield": 0.9502487562189055,
+     "switch": 0.6516329704510109
+    }
+   },
+   {
+    "generation": 27,
+    "agreeInitial": 0.7376302083333334,
+    "medianTopMargin": 0.061372518983037305,
+    "agreeCoach": {
+     "throw": 0.9277456647398844,
+     "shield": 0.8059701492537313,
+     "switch": 0.5116640746500778
+    }
+   },
+   {
+    "generation": 28,
+    "agreeInitial": 0.7701822916666666,
+    "medianTopMargin": 0.06015947876780181,
+    "agreeCoach": {
+     "throw": 0.9523121387283237,
+     "shield": 0.8756218905472637,
+     "switch": 0.5412130637636081
+    }
+   },
+   {
+    "generation": 29,
+    "agreeInitial": 0.7213541666666666,
+    "medianTopMargin": 0.05836000963609786,
+    "agreeCoach": {
+     "throw": 0.9060693641618497,
+     "shield": 0.8059701492537313,
+     "switch": 0.49611197511664074
+    }
+   },
+   {
+    "generation": 30,
+    "agreeInitial": 0.7037760416666666,
+    "medianTopMargin": 0.05853343237408509,
+    "agreeCoach": {
+     "throw": 0.880057803468208,
+     "shield": 0.8009950248756219,
+     "switch": 0.48367029548989116
+    }
+   },
+   {
+    "generation": 31,
+    "agreeInitial": 0.716796875,
+    "medianTopMargin": 0.05712694996945822,
+    "agreeCoach": {
+     "throw": 0.9002890173410405,
+     "shield": 0.8059701492537313,
+     "switch": 0.49144634525660963
+    }
+   },
+   {
+    "generation": 32,
+    "agreeInitial": 0.7727864583333334,
+    "medianTopMargin": 0.058067758176290896,
+    "agreeCoach": {
+     "throw": 0.9609826589595376,
+     "shield": 0.8805970149253731,
+     "switch": 0.536547433903577
+    }
+   },
+   {
+    "generation": 33,
+    "agreeInitial": 0.6165364583333334,
+    "medianTopMargin": 0.0640466750175556,
+    "agreeCoach": {
+     "throw": 0.7846820809248555,
+     "shield": 0.7064676616915423,
+     "switch": 0.40746500777604977
+    }
+   },
+   {
+    "generation": 34,
+    "agreeInitial": 0.5690104166666666,
+    "medianTopMargin": 0.06858132064231232,
+    "agreeCoach": {
+     "throw": 0.7369942196531792,
+     "shield": 0.6467661691542289,
+     "switch": 0.36391912908242613
+    }
+   },
+   {
+    "generation": 35,
+    "agreeInitial": 0.7513020833333334,
+    "medianTopMargin": 0.05615193563514795,
+    "agreeCoach": {
+     "throw": 0.9450867052023122,
+     "shield": 0.845771144278607,
+     "switch": 0.5132192846034215
+    }
+   },
+   {
+    "generation": 36,
+    "agreeInitial": 0.7076822916666666,
+    "medianTopMargin": 0.057197633759837885,
+    "agreeCoach": {
+     "throw": 0.8973988439306358,
+     "shield": 0.8009950248756219,
+     "switch": 0.47433903576982894
+    }
+   },
+   {
+    "generation": 37,
+    "agreeInitial": 0.7057291666666666,
+    "medianTopMargin": 0.057123669315033265,
+    "agreeCoach": {
+     "throw": 0.9017341040462428,
+     "shield": 0.7960199004975125,
+     "switch": 0.4665629860031104
+    }
+   },
+   {
+    "generation": 38,
+    "agreeInitial": 0.6126302083333334,
+    "medianTopMargin": 0.06388072909869469,
+    "agreeCoach": {
+     "throw": 0.8063583815028902,
+     "shield": 0.6865671641791045,
+     "switch": 0.3810264385692068
+    }
+   },
+   {
+    "generation": 39,
+    "agreeInitial": 0.6067708333333334,
+    "medianTopMargin": 0.0634220763009248,
+    "agreeCoach": {
+     "throw": 0.7933526011560693,
+     "shield": 0.6865671641791045,
+     "switch": 0.3810264385692068
+    }
+   },
+   {
+    "generation": 40,
+    "agreeInitial": 0.5533854166666666,
+    "medianTopMargin": 0.06517110035852455,
+    "agreeCoach": {
+     "throw": 0.7095375722543352,
+     "shield": 0.6417910447761194,
+     "switch": 0.35769828926905134
+    }
+   }
+  ]
+ },
+ "holdout": {
+  "command": "rl/audit_paired_labels.py holdout rl/experiments/paired-credit-002 --pairings 64 --continuations 6 --scratch <new dir>",
+  "learner": "hint-paired (initial weights)",
+  "result": [
+   {
+    "select": [
+     0,
+     3
+    ],
+    "labels": 413,
+    "rows": 3072,
+    "selectedGain": 0.6674737691686843,
+    "heldOutGain": 0.5145278450363197,
+    "byKind": {
+     "throw": {
+      "n": 153,
+      "heldOutGain": 0.46623093681917216
+     },
+     "shield": {
+      "n": 45,
+      "heldOutGain": 0.5925925925925927
+     },
+     "switch": {
+      "n": 215,
+      "heldOutGain": 0.5325581395348837
+     }
+    },
+    "winLossMargin": {
+     "n": 166,
+     "heldOutGain": 0.8524096385542169
+    }
+   },
+   {
+    "select": [
+     3,
+     null
+    ],
+    "labels": 410,
+    "rows": 3072,
+    "selectedGain": 0.6565040650406504,
+    "heldOutGain": 0.5365853658536586,
+    "byKind": {
+     "throw": {
+      "n": 157,
+      "heldOutGain": 0.4755838641188961
+     },
+     "shield": {
+      "n": 43,
+      "heldOutGain": 0.7015503875968992
+     },
+     "switch": {
+      "n": 210,
+      "heldOutGain": 0.5484126984126985
+     }
+    },
+    "winLossMargin": {
+     "n": 155,
+     "heldOutGain": 0.8741935483870967
+    }
+   }
+  ]
+ },
+ "interpretation": [
+  "Continuations reseed only the learner after the fork; teams, hidden state and the scripted opponent are unchanged, so held-out stability measures within-world determinism, not public-state action value.",
+  "Active labels target a non-greedy action in almost every row (221 of 224 in generation 1); under a near-deterministic collector the greedy action cannot earn a positive advantage.",
+  "Per-world labels conflict across publicly equivalent states; the hint-paired greedy top-probability margin fell from 0.975 to 0.065 and switch agreement with the coach to 36%."
+ ]
+}

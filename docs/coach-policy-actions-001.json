@@ -1,0 +1,28 @@
+{
+ "status": "complete",
+ "games": 32,
+ "policySHA256": "87f12e7394540954ade6f514654e4a33fdd7de5df096ab722f6c99ef58981b89",
+ "generatorSHA256": "9fce710188b37d7937e27b74196ef53acf8638f04d69a81572731a26ff58bfe4",
+ "gamemasterSHA256": "701e2f1c45cb24ba4a7626ed7beb632a59f2b76736d8f930ecc9ed11e008712b",
+ "coach": true,
+ "hints": true,
+ "seed": 4000099,
+ "actions": {
+  "throwDecisions": 495,
+  "holdsWhileChargedReady": 272,
+  "chargedMoves": 223,
+  "cheaperMoveWithExpensiveReadyAndShields": 27,
+  "shieldDecisions": 157,
+  "shields": 60,
+  "voluntarySwitchDecisions": 185,
+  "voluntarySwitches": 85,
+  "forcedReplacementChoices": 28,
+  "forcedReplacements": 28
+ },
+ "limitations": [
+  "Simulator probes on a small historical roster field, not live recordings.",
+  "Transitions include only decisions with multiple legal choices.",
+  "A cheap charged move can be a bait, but intent cannot be inferred from a move alone.",
+  "Holding while a charged move is affordable demonstrates farming capability, not optimal farming."
+ ]
+}

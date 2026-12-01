@@ -221,6 +221,8 @@ public nonisolated struct ThreeVThreeBattle {
     public var startingTime = 0
     public var startingPendingFastA: PendingFastTiming?
     public var startingPendingFastB: PendingFastTiming?
+    public var startingPendingChargedA: Int?
+    public var startingPendingChargedB: Int?
     public var startingAfterChargedMove = false
 
     /// Turns farming on, driven by the learned farm-vs-switch policy. A no-op when
@@ -252,10 +254,7 @@ public nonisolated struct ThreeVThreeBattle {
     /// little better, not just losing ones — since a neutral mon often still wants
     /// to bank energy before a switch lands.
     private static let farmMaxRating = 575
-    /// GBL switch cooldown: after a voluntary switch a side can't switch again for
-    /// this long (battle-ms). (Live-game value is often cited as 60s; set to 30s per
-    /// project spec — one constant to change.)
-    private static let switchTimerMs = 30_000
+    private static let switchTimerMs = BattleRules.switchCooldownMilliseconds
     /// A backup must beat the current active by at least this rating to be worth a
     /// voluntary switch (hysteresis to avoid marginal flip-flopping).
     private static let switchHysteresis = 75
@@ -397,6 +396,9 @@ public nonisolated struct ThreeVThreeBattle {
             $0.map { (elapsedTurns: $0.elapsedTurns, cooldown: $0.cooldown) }
         }
         var afterChargedMove = startingAfterChargedMove
+        var carriedCharged = [startingPendingChargedA, startingPendingChargedB]
+        var pendingSwitches: [Int?] = [nil, nil]
+        var lastSwitchQuery = [-1, -1]
 
         func timing(_ side: Int, switchedA: Bool = false, switchedB: Bool = false) -> SwitchTiming {
             let pending = carried.enumerated().map { i, value -> PendingFastTiming? in
@@ -418,7 +420,6 @@ public nonisolated struct ThreeVThreeBattle {
             var voluntarySwitchSide: Int?
             var switchLostTurns = 0
             var switchedA = false, switchedB = false
-            let outgoingA = activeA, outgoingB = activeB
             // End time (battle-ms) of a farm window per side; 0 = not farming.
             var farmEndA = 0
             var farmEndB = 0
@@ -427,24 +428,27 @@ public nonisolated struct ThreeVThreeBattle {
             // vs the revealed opponent). Both sides decide simultaneously from the
             // current on-field mons; the switch timer prevents thrashing.
             if voluntarySwitching {
-                let aCanSwitch = globalTime - lastSwitchA >= Self.switchTimerMs
-                let bCanSwitch = globalTime - lastSwitchB >= Self.switchTimerMs
-                var aTarget = aCanSwitch ? resolvedSwitchTarget(
+                let aCanSwitch = globalTime - lastSwitchA >= Self.switchTimerMs && carried[0] == nil && carriedCharged[0] == nil
+                let bCanSwitch = globalTime - lastSwitchB >= Self.switchTimerMs && carried[1] == nil && carriedCharged[1] == nil
+                var aTarget = pendingSwitches[0] ?? (aCanSwitch && lastSwitchQuery[0] != globalTime ? resolvedSwitchTarget(
                     side: 0, team: teamA, fainted: faintedA, active: activeA,
                     opponent: teamB[activeB], teamShields: teamAShields, opponentShields: teamBShields,
                     time: globalTime, opponentLocked: false, mandatory: false, timing: timing(0)) {
                         boundarySwitchTarget(
                             team: teamA, fainted: faintedA, active: activeA,
                             opponent: teamB[activeB], teamShields: teamAShields, opponentShields: teamBShields)
-                    } : nil
-                var bTarget = bCanSwitch ? resolvedSwitchTarget(
+                    } : nil)
+                var bTarget = pendingSwitches[1] ?? (bCanSwitch && lastSwitchQuery[1] != globalTime ? resolvedSwitchTarget(
                     side: 1, team: teamB, fainted: faintedB, active: activeB,
                     opponent: teamA[activeA], teamShields: teamBShields, opponentShields: teamAShields,
                     time: globalTime, opponentLocked: false, mandatory: false, timing: timing(1)) {
                         boundarySwitchTarget(
                             team: teamB, fainted: faintedB, active: activeB,
                             opponent: teamA[activeA], teamShields: teamBShields, opponentShields: teamAShields)
-                    } : nil
+                    } : nil)
+                if aCanSwitch { lastSwitchQuery[0] = globalTime }
+                if bCanSwitch { lastSwitchQuery[1] = globalTime }
+                pendingSwitches = [nil, nil]
                 // Farm instead of switching right now when the opponent can't punish
                 // us — also covers waiting out a planned catch with no escape target.
                 if farming {
@@ -474,7 +478,7 @@ public nonisolated struct ThreeVThreeBattle {
                 // voluntary-switch check above only saw the opponent's old mon), or
                 // punishing an even/winning matchup with a dominant answer the locked
                 // mon can't escape. (Approximates deciding a turn or two in.)
-                if aSwitched != bSwitched {
+                if aSwitched != bSwitched && switchDecisionHook == nil {
                     if aSwitched, bCanSwitch, let c = resolvedSwitchTarget(
                         side: 1, team: teamB, fainted: faintedB, active: activeB,
                         opponent: teamA[activeA], teamShields: teamBShields, opponentShields: teamAShields,
@@ -521,10 +525,8 @@ public nonisolated struct ThreeVThreeBattle {
             teamA[activeA].startingShields = teamAShields
             teamB[activeB].startingShields = teamBShields
 
-            // The turn rules at this boundary. A side that stays keeps its fast move under way: it lands on
-            // whoever is in now. A side that swaps finishes its own move first (it can't swap mid-move) — that
-            // lands on the opponent now, its energy to the Pokémon going out — then loses the swap's turn unless
-            // the swap came at the end of a charged move.
+            // Only ready sides may swap. The other side keeps any attack under way,
+            // which resolves on the incoming Pokémon in the ordinary turn loop.
             var startCooldown = [0, 0], carriedFast: [Int?] = [nil, nil]
             for side in 0..<2 {
                 let switched = side == 0 ? switchedA : switchedB
@@ -532,15 +534,7 @@ public nonisolated struct ThreeVThreeBattle {
                     if switched && !afterChargedMove { startCooldown[side] = 500 * (Self.quickSwapTurns + 1) }
                     continue
                 }
-                if switched {
-                    if side == 0 {
-                        Self.land(fastMoveOf: &teamA[outgoingA], on: &teamB[activeB])
-                    } else {
-                        Self.land(fastMoveOf: &teamB[outgoingB], on: &teamA[activeA])
-                    }
-                    // Its move frees it on turn max(1, cooldown / 500); the swap takes that turn.
-                    startCooldown[side] = max(500 * (Self.quickSwapTurns + 1), pending.cooldown + 500 * Self.quickSwapTurns)
-                } else {
+                if !switched {
                     carriedFast[side] = pending.elapsedTurns
                     startCooldown[side] = pending.cooldown
                 }
@@ -551,13 +545,14 @@ public nonisolated struct ThreeVThreeBattle {
             let battle = Battle(teamA[activeA], teamB[activeB], startTime: globalTime, record: record)
             battle.publicObservationHook = publicObservationHook
             battle.carriedFastMove = carriedFast
+            battle.carriedChargedMove = carriedCharged
             battle.startCooldown = startCooldown
             // Mid-segment escape (M8.3b): a side that enters this segment stuck in a
             // losing matchup because its switch timer is still running gets the
             // segment stopped the moment the timer expires, so the boundary logic
             // above can offer it a voluntary switch. A side already off cooldown
             // never arms this — it just declined a switch at this boundary.
-            if voluntarySwitching {
+            if voluntarySwitching && switchDecisionHook == nil {
                 var interruptAt = Int.max
                 let aUnlock = lastSwitchA + Self.switchTimerMs
                 if aUnlock > globalTime, Self.hasBackup(count: teamA.count, fainted: faintedA, active: activeA),
@@ -607,6 +602,42 @@ public nonisolated struct ThreeVThreeBattle {
                     (existing?($0) ?? false)
                         || (aEnd > 0 && ($0.time >= aEnd || $0.pokemon[1].energy >= aThreat))
                         || (bEnd > 0 && ($0.time >= bEnd || $0.pokemon[0].energy >= bThreat))
+                }
+            }
+            if voluntarySwitching, let hook = switchDecisionHook {
+                let existing = battle.interruptCheck
+                let active = [activeA, activeB]
+                let teams = [teamA, teamB]
+                battle.interruptCheck = { current in
+                    let lastSwitch = [lastSwitchA, lastSwitchB]
+                    let fainted = [faintedA, faintedB]
+                    for side in 0..<2 {
+                        guard current.time - lastSwitch[side] >= Self.switchTimerMs,
+                              lastSwitchQuery[side] != current.time,
+                              current.pendingFastMove(side) == nil,
+                              current.pendingChargedMove(side) == nil,
+                              current.pokemon[side].cooldown <= 500,
+                              Self.hasBackup(count: teams[side].count, fainted: fainted[side], active: active[side])
+                        else { continue }
+                        var ownTeam = teams[side]
+                        ownTeam[active[side]] = Self.carriedState(current.pokemon[side])
+                        let other = 1 - side
+                        let opponentCooldown = max(0, lastSwitch[other] + Self.switchTimerMs - current.time)
+                        var context = SwitchContext(side: side, team: ownTeam, fainted: fainted[side], active: active[side],
+                            opponent: Self.carriedState(current.pokemon[other]), teamShields: current.pokemon[side].shields,
+                            opponentShields: current.pokemon[other].shields, time: current.time,
+                            opponentLocked: opponentCooldown > 0, mandatory: false, suggestion: .some(nil))
+                        context.timing = SwitchTiming(ownCooldown: 0, opponentCooldown: opponentCooldown, ownFast: nil,
+                            opponentFast: current.pendingFastMove(other).map {
+                                PendingFastTiming(elapsedTurns: $0.elapsedTurns, cooldown: $0.cooldown)
+                            }, afterChargedMove: current.lastTurnHadChargedMove)
+                        lastSwitchQuery[side] = current.time
+                        if case .switchTo(let target) = hook(context), ownTeam.indices.contains(target),
+                           target != active[side], !fainted[side].contains(target) {
+                            pendingSwitches[side] = target
+                        }
+                    }
+                    return pendingSwitches.contains { $0 != nil } || (existing?(current) ?? false)
                 }
             }
             // Each side's back line for the shield net's context: alive besides the active, and their HP.
@@ -680,8 +711,8 @@ public nonisolated struct ThreeVThreeBattle {
             battle.simulate()
             globalTime = battle.time
             // A fast move under way only carries over an interrupt; after a faint the fresh matchup starts clean.
-            let stoppedBothAlive = battle.pokemon[0].hp > 0 && battle.pokemon[1].hp > 0
-            carried = stoppedBothAlive ? [battle.pendingFastMove(0), battle.pendingFastMove(1)] : [nil, nil]
+            carried = (0..<2).map { battle.pokemon[$0].hp > 0 ? battle.pendingFastMove($0) : nil }
+            carriedCharged = (0..<2).map { battle.pokemon[$0].hp > 0 ? battle.pendingChargedMove($0) : nil }
             afterChargedMove = battle.lastTurnHadChargedMove
             if record {
                 segments.append(.init(indexA: activeA, indexB: activeB,
@@ -1084,15 +1115,27 @@ public nonisolated struct ThreeVThreeBattle {
         p.startHp > 0 ? min(p.startHp, p.stats.hp) : p.stats.hp
     }
 
-    /// A fast move under way finishing between segments: its damage on `target` (floored at 1 HP rather than
-    /// cascading into a faint replacement before the next segment), its energy to `attacker`. Uses each side's
+    private static func carriedState(_ pokemon: BattlePokemon) -> BattlePokemon {
+        var copy = pokemon
+        copy.startHp = pokemon.hp
+        copy.startEnergy = pokemon.energy
+        copy.startStatBuffs = pokemon.statBuffs
+        copy.startDisguiseConsumed = pokemon.hasDisguise && !pokemon.disguiseActive
+        copy.startGulpMissileForm = pokemon.gulpMissileForm
+        copy.startFormShifted = pokemon.formShifted
+        return copy
+    }
+
+    /// A completed fast move's damage on `target` and energy to `attacker`. The caller must process a knockout
+    /// before starting another segment; zero HP must not be interpreted as a fresh full-health member. Uses each side's
     /// carried stat-buff stage — the state `Battle.reset` would load.
     public static func land(fastMoveOf attacker: inout BattlePokemon, on target: inout BattlePokemon) {
         var a = attacker, d = target
         a.statBuffs = a.startStatBuffs
         d.statBuffs = d.startStatBuffs
         let damage = DamageCalculator.damage(a, d, a.fastMove)
-        target.startHp = max(1, carriedHp(target) - damage)
+        target.startHp = max(0, carriedHp(target) - damage)
+        target.hp = target.startHp
         attacker.startEnergy = min(100, attacker.startEnergy + attacker.fastMove.energyGain)
     }
 

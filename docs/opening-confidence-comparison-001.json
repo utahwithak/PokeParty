@@ -1,0 +1,296 @@
+{
+  "experiment": "rl/experiments/opening-confidence-pilot-002",
+  "protocol": {
+    "seed": 12000901,
+    "pairings": 64,
+    "games": 512,
+    "worlds": 8,
+    "queries": 2,
+    "validationBatches": 2,
+    "validationWorldsPerBatch": 32,
+    "rule": "both batch means > 0; pooled mean >= .05; mean - 1.96*sampleSD/sqrt(64) > 0",
+    "candidateScopes": [
+      "opening-confirmed",
+      "both-confirmed"
+    ],
+    "controls": [
+      "coach",
+      "root",
+      "spaced",
+      "confirmed"
+    ],
+    "qualification": {
+      "minimumOverallGain": 0.005,
+      "maximumStyleRegression": 0.01,
+      "minimumClustered95Lower": 0,
+      "minimumDirectCoachScore": 0.51
+    },
+    "selection": "Highest score among passing new scopes, locked before fresh-roster confirmation. No qualifier means no student training.",
+    "status": "locked before new-field execution"
+  },
+  "games": 512,
+  "pairedRosterBlocks": 64,
+  "summary": {
+    "coach": {
+      "score": 0.6865234375,
+      "byStyle": {
+        "balanced": 0.734375,
+        "pressure": 0.7109375,
+        "patient": 0.80078125,
+        "champion": 0.5
+      }
+    },
+    "adapter": {
+      "score": 0.6865234375,
+      "byStyle": {
+        "balanced": 0.734375,
+        "pressure": 0.7109375,
+        "patient": 0.80078125,
+        "champion": 0.5
+      }
+    },
+    "root": {
+      "score": 0.689453125,
+      "byStyle": {
+        "balanced": 0.7578125,
+        "pressure": 0.6953125,
+        "patient": 0.796875,
+        "champion": 0.5078125
+      },
+      "gainVsCoach": 0.0029296875,
+      "descriptivePairedInterval95": [
+        -0.03515625,
+        0.04299316406249987
+      ],
+      "overrides": 350,
+      "queries": 800,
+      "followupSearches": 0,
+      "p95DecisionMilliseconds": 54.05803958565229,
+      "queryPhases": {
+        "opening": 766,
+        "midgame": 34,
+        "endgame": 0
+      },
+      "gamesWithTwoQueries": 288
+    },
+    "spaced": {
+      "score": 0.689453125,
+      "byStyle": {
+        "balanced": 0.7421875,
+        "pressure": 0.7109375,
+        "patient": 0.7890625,
+        "champion": 0.515625
+      },
+      "gainVsCoach": 0.0029296875,
+      "descriptivePairedInterval95": [
+        -0.03515625,
+        0.0439453125
+      ],
+      "overrides": 386,
+      "queries": 1022,
+      "followupSearches": 0,
+      "p95DecisionMilliseconds": 52.09719167069122,
+      "queryPhases": {
+        "opening": 512,
+        "midgame": 509,
+        "endgame": 1
+      },
+      "gamesWithTwoQueries": 510
+    },
+    "confirmed": {
+      "score": 0.6943359375,
+      "byStyle": {
+        "balanced": 0.734375,
+        "pressure": 0.6875,
+        "patient": 0.8125,
+        "champion": 0.54296875
+      },
+      "gainVsCoach": 0.0078125,
+      "descriptivePairedInterval95": [
+        -0.0263671875,
+        0.04296875
+      ],
+      "overrides": 302,
+      "queries": 1022,
+      "followupSearches": 0,
+      "p95DecisionMilliseconds": 141.7796416651981,
+      "queryPhases": {
+        "opening": 512,
+        "midgame": 509,
+        "endgame": 1
+      },
+      "gamesWithTwoQueries": 510
+    },
+    "opening-confirmed": {
+      "score": 0.69921875,
+      "byStyle": {
+        "balanced": 0.734375,
+        "pressure": 0.75,
+        "patient": 0.79296875,
+        "champion": 0.51953125
+      },
+      "gainVsCoach": 0.0126953125,
+      "descriptivePairedInterval95": [
+        -0.0185546875,
+        0.044921875
+      ],
+      "overrides": 213,
+      "queries": 1021,
+      "followupSearches": 0,
+      "p95DecisionMilliseconds": 279.28066666208906,
+      "queryPhases": {
+        "opening": 512,
+        "midgame": 508,
+        "endgame": 1
+      },
+      "gamesWithTwoQueries": 509
+    },
+    "both-confirmed": {
+      "score": 0.6943359375,
+      "byStyle": {
+        "balanced": 0.7109375,
+        "pressure": 0.71875,
+        "patient": 0.81640625,
+        "champion": 0.53125
+      },
+      "gainVsCoach": 0.0078125,
+      "descriptivePairedInterval95": [
+        -0.0126953125,
+        0.025390625
+      ],
+      "overrides": 108,
+      "queries": 1021,
+      "followupSearches": 0,
+      "p95DecisionMilliseconds": 280.80170833709417,
+      "queryPhases": {
+        "opening": 512,
+        "midgame": 508,
+        "endgame": 1
+      },
+      "gamesWithTwoQueries": 509
+    },
+    "adapterCoachOutcomeMismatches": 0,
+    "gainVsUniform": {
+      "spaced": 0.0,
+      "confirmed": 0.0048828125,
+      "opening-confirmed": 0.009765625,
+      "both-confirmed": 0.0048828125
+    }
+  },
+  "qualification": {
+    "opening-confirmed": {
+      "checks": {
+        "overallGain": true,
+        "everyStyle": true,
+        "intervalLower": false,
+        "directCoach": true
+      },
+      "qualified": false
+    },
+    "both-confirmed": {
+      "checks": {
+        "overallGain": true,
+        "everyStyle": false,
+        "intervalLower": false,
+        "directCoach": true
+      },
+      "qualified": false
+    }
+  },
+  "nominee": null,
+  "contrasts": {
+    "opening-confirmedVsspaced": {
+      "gain": 0.009765625,
+      "descriptiveClustered95": [
+        -0.0185546875,
+        0.0390625
+      ],
+      "helped": 33,
+      "hurt": 28,
+      "unchanged": 451
+    },
+    "both-confirmedVsconfirmed": {
+      "gain": 0.0,
+      "descriptiveClustered95": [
+        -0.0283203125,
+        0.02734375
+      ],
+      "helped": 30,
+      "hurt": 30,
+      "unchanged": 452
+    },
+    "both-confirmedVsopening-confirmed": {
+      "gain": -0.0048828125,
+      "descriptiveClustered95": [
+        -0.029296875,
+        0.017578125
+      ],
+      "helped": 14,
+      "hurt": 16,
+      "unchanged": 482
+    }
+  },
+  "confirmations": {
+    "confirmed": {
+      "opening": {
+        "proposals": 0,
+        "accepted": 0,
+        "vetoed": 0
+      },
+      "later": {
+        "proposals": 162,
+        "accepted": 78,
+        "vetoed": 84
+      },
+      "extraBattleSimulations": 20736
+    },
+    "opening-confirmed": {
+      "opening": {
+        "proposals": 224,
+        "accepted": 28,
+        "vetoed": 196
+      },
+      "later": {
+        "proposals": 0,
+        "accepted": 0,
+        "vetoed": 0
+      },
+      "extraBattleSimulations": 28672
+    },
+    "both-confirmed": {
+      "opening": {
+        "proposals": 224,
+        "accepted": 28,
+        "vetoed": 196
+      },
+      "later": {
+        "proposals": 185,
+        "accepted": 80,
+        "vetoed": 105
+      },
+      "extraBattleSimulations": 52352
+    }
+  },
+  "validation": {
+    "pythonTestsPassed": 95,
+    "nativeBuildPassed": true,
+    "archivedGamesReproduced": 16,
+    "archivedPoliciesPerGame": 5,
+    "nativeStatisticsChecks": 4,
+    "nativeScheduleChecks": 7,
+    "allRawConfidenceStatisticsChecked": true,
+    "allFrozenProposalsAndAcceptVetoActionsChecked": true,
+    "matchedOpeningInputs": true,
+    "laterInputsMatchedWhenOpeningActionUnchanged": true,
+    "inputsAndExecutablesHashVerified": true
+  },
+  "validationCorrection": {
+    "originalAttempt": "rl/experiments/opening-confidence-pilot-001",
+    "recordedBeforeStop": 122,
+    "reason": "Checker assumed both scheduled queries were reached; case 122 reached one.",
+    "archivedCompleteCasesRechecked": 125,
+    "sameFieldRerun": true,
+    "decisionRuleChanged": false
+  },
+  "interpretation": "Consumed development bank with new paired seeds. Approximate confidence under the belief model is not confidence against the actual opponent. Qualification is a screen before fresh-roster confirmation; no policy promotion."
+}

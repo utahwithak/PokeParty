@@ -1,0 +1,39 @@
+{
+  "status": "stopped_for_rules_audit",
+  "deployment": "unchanged",
+  "sourceRun": "/Volumes/Backups/Training/runs/coach-iteration-001",
+  "originalStateSHA256": "ac8d44222683dd6c653e8b35a6547d75fa7e0199305b2019a652dd3d8a828d29",
+  "argv": [
+    "coach_iteration.py",
+    "worlds",
+    "/private/tmp/pokeparty-replay-throws-001",
+    "--throw-labels",
+    "replay",
+    "--rounds",
+    "1",
+    "--games",
+    "4000",
+    "--branches",
+    "8",
+    "--worlds",
+    "16",
+    "--q-hidden",
+    "128",
+    "--q-epochs",
+    "30",
+    "--field",
+    "100",
+    "--workers",
+    "4"
+  ],
+  "numpyVersion": "2.5.1",
+  "generatorSHA256": "9fce710188b37d7937e27b74196ef53acf8638f04d69a81572731a26ff58bfe4",
+  "sourceSHA256": {
+    "PublicBattleAgent.swift": "82114790a3ba3959b4d1d2a7ab00b6e9352d8d8b594533d968d1dcd25fa33c5d",
+    "PublicChampionPilot.swift": "e35aca1dfea3a5fa31c20c640c0e69c4c1af19863bfc9f6f1b6b4ab4cc811a02",
+    "coach_iteration.py": "9ac531123f867f127304fe72c8d777a25cd6ef6a8b6509e2b9df6d0d0dcd318a",
+    "coach_validation.py": "508ad013d5a21547ca77db456f225660fdc423d3261cd79e4e5609531c8d219a",
+    "BeliefSwitchLab.swift": "4d78005ae53cd644cac5d8a649ef5b336f1ba022563feb1978f7258a54c5d9c6"
+  },
+  "reason": "Conformance probes reproduce early charged resolution, lethal-fast cancellation, and a switch cooldown discrepancy. No candidate was trained or promoted before interruption."
+}

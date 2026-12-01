@@ -1,0 +1,355 @@
+{
+  "status": "complete",
+  "rulesVersion": "gbl-2026-turns-v2",
+  "fixedCurve": [
+    {
+      "generation": 0,
+      "summary": {
+        "balanced": 0.665,
+        "pressure": 0.664,
+        "patient": 0.744,
+        "champion": 0.401,
+        "all": 0.6185
+      },
+      "coach": {
+        "balanced": 0.751,
+        "pressure": 0.688,
+        "patient": 0.796,
+        "champion": 0.5,
+        "all": 0.68375
+      },
+      "gain": -0.06524999999999992,
+      "paired": {
+        "matchups": 250,
+        "mean": -0.06525,
+        "lower95": -0.0865,
+        "upper95": -0.04374374999999998,
+        "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+      }
+    },
+    {
+      "generation": 10,
+      "summary": {
+        "balanced": 0.717,
+        "pressure": 0.68,
+        "patient": 0.758,
+        "champion": 0.439,
+        "all": 0.6485
+      },
+      "coach": {
+        "balanced": 0.751,
+        "pressure": 0.688,
+        "patient": 0.796,
+        "champion": 0.5,
+        "all": 0.68375
+      },
+      "gain": -0.035250000000000004,
+      "paired": {
+        "matchups": 250,
+        "mean": -0.03525,
+        "lower95": -0.0555,
+        "upper95": -0.015743749999999977,
+        "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+      }
+    },
+    {
+      "generation": 15,
+      "summary": {
+        "balanced": 0.711,
+        "pressure": 0.683,
+        "patient": 0.748,
+        "champion": 0.435,
+        "all": 0.64425
+      },
+      "coach": {
+        "balanced": 0.751,
+        "pressure": 0.688,
+        "patient": 0.796,
+        "champion": 0.5,
+        "all": 0.68375
+      },
+      "gain": -0.03949999999999998,
+      "paired": {
+        "matchups": 250,
+        "mean": -0.0395,
+        "lower95": -0.057,
+        "upper95": -0.02275,
+        "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+      }
+    },
+    {
+      "generation": 20,
+      "summary": {
+        "balanced": 0.725,
+        "pressure": 0.692,
+        "patient": 0.762,
+        "champion": 0.428,
+        "all": 0.65175
+      },
+      "coach": {
+        "balanced": 0.751,
+        "pressure": 0.688,
+        "patient": 0.796,
+        "champion": 0.5,
+        "all": 0.68375
+      },
+      "gain": -0.03199999999999992,
+      "paired": {
+        "matchups": 250,
+        "mean": -0.032,
+        "lower95": -0.0485,
+        "upper95": -0.016,
+        "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+      }
+    },
+    {
+      "generation": 25,
+      "summary": {
+        "balanced": 0.713,
+        "pressure": 0.687,
+        "patient": 0.756,
+        "champion": 0.444,
+        "all": 0.65
+      },
+      "coach": {
+        "balanced": 0.751,
+        "pressure": 0.688,
+        "patient": 0.796,
+        "champion": 0.5,
+        "all": 0.68375
+      },
+      "gain": -0.03374999999999995,
+      "paired": {
+        "matchups": 250,
+        "mean": -0.03375,
+        "lower95": -0.05025,
+        "upper95": -0.01925,
+        "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+      }
+    },
+    {
+      "generation": 30,
+      "summary": {
+        "balanced": 0.719,
+        "pressure": 0.685,
+        "patient": 0.764,
+        "champion": 0.454,
+        "all": 0.6555
+      },
+      "coach": {
+        "balanced": 0.751,
+        "pressure": 0.688,
+        "patient": 0.796,
+        "champion": 0.5,
+        "all": 0.68375
+      },
+      "gain": -0.028249999999999997,
+      "paired": {
+        "matchups": 250,
+        "mean": -0.02825,
+        "lower95": -0.04400625,
+        "upper95": -0.01325,
+        "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+      }
+    },
+    {
+      "generation": 35,
+      "summary": {
+        "balanced": 0.732,
+        "pressure": 0.697,
+        "patient": 0.77,
+        "champion": 0.457,
+        "all": 0.664
+      },
+      "coach": {
+        "balanced": 0.751,
+        "pressure": 0.688,
+        "patient": 0.796,
+        "champion": 0.5,
+        "all": 0.68375
+      },
+      "gain": -0.019749999999999934,
+      "paired": {
+        "matchups": 250,
+        "mean": -0.01975,
+        "lower95": -0.035,
+        "upper95": -0.00425,
+        "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+      }
+    },
+    {
+      "generation": 40,
+      "summary": {
+        "balanced": 0.725,
+        "pressure": 0.704,
+        "patient": 0.776,
+        "champion": 0.473,
+        "all": 0.6695
+      },
+      "coach": {
+        "balanced": 0.751,
+        "pressure": 0.688,
+        "patient": 0.796,
+        "champion": 0.5,
+        "all": 0.68375
+      },
+      "gain": -0.014249999999999985,
+      "paired": {
+        "matchups": 250,
+        "mean": -0.01425,
+        "lower95": -0.02975,
+        "upper95": 0.0015,
+        "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+      }
+    }
+  ],
+  "external": {
+    "generation": 40,
+    "candidate": {
+      "balanced": 0.721,
+      "pressure": 0.681,
+      "patient": 0.797,
+      "champion": 0.486,
+      "all": 0.67125
+    },
+    "coach": {
+      "balanced": 0.712,
+      "pressure": 0.69,
+      "patient": 0.806,
+      "champion": 0.5,
+      "all": 0.677
+    },
+    "gain": -0.005750000000000033,
+    "paired": {
+      "matchups": 250,
+      "mean": -0.00575,
+      "lower95": -0.01725,
+      "upper95": 0.0055,
+      "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    }
+  },
+  "argmax": {
+    "generation": 40,
+    "summary": {
+      "balanced": 0.751,
+      "pressure": 0.688,
+      "patient": 0.796,
+      "champion": 0.5,
+      "all": 0.68375
+    },
+    "coach": {
+      "balanced": 0.751,
+      "pressure": 0.688,
+      "patient": 0.796,
+      "champion": 0.5,
+      "all": 0.68375
+    },
+    "gain": 0.0,
+    "paired": {
+      "matchups": 250,
+      "mean": 0.0,
+      "lower95": 0.0,
+      "upper95": 0.0,
+      "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    },
+    "interpretation": "Supplementary fixed-field argmax diagnostic, not used to nominate the checkpoint or primary external result."
+  },
+  "caseChoices": {
+    "selectedCases": 24,
+    "decisions": 945,
+    "greedyDiffersFromCoach": 0,
+    "sampledDiffersFromCoach": 31,
+    "interpretation": "Selected discordant-case states, not a random sample of all evaluated decisions."
+  },
+  "hintSensitivity": {
+    "states": 945,
+    "alteredHints": 1386,
+    "followsAlteredHint": 1386,
+    "interpretation": "Off-distribution input-sensitivity probe: hold public-state features constant and replace the coach recommendation with another legal choice. This does not measure game performance."
+  },
+  "caseActions": {
+    "candidate_worse": {
+      "games": 12,
+      "actions": {
+        "throwDecisions": 221,
+        "holdsWhileChargedReady": 145,
+        "chargedMoves": 76,
+        "cheaperMoveWithExpensiveReadyAndShields": 7,
+        "shieldDecisions": 52,
+        "shields": 24,
+        "voluntarySwitchDecisions": 155,
+        "voluntarySwitches": 35,
+        "forcedReplacementChoices": 12,
+        "forcedReplacements": 12
+      },
+      "firstDeviations": {
+        "throw": 7,
+        "shield": 2,
+        "switch": 3
+      }
+    },
+    "candidate_better": {
+      "games": 12,
+      "actions": {
+        "throwDecisions": 253,
+        "holdsWhileChargedReady": 163,
+        "chargedMoves": 90,
+        "cheaperMoveWithExpensiveReadyAndShields": 9,
+        "shieldDecisions": 52,
+        "shields": 23,
+        "voluntarySwitchDecisions": 189,
+        "voluntarySwitches": 36,
+        "forcedReplacementChoices": 11,
+        "forcedReplacements": 11
+      },
+      "firstDeviations": {
+        "throw": 6,
+        "shield": 2,
+        "switch": 4
+      }
+    }
+  },
+  "interventions": {
+    "throw": {
+      "probes": 16,
+      "improved": 7,
+      "worsened": 2,
+      "unchanged": 7,
+      "meanGain": 0.3125
+    },
+    "shield": {
+      "probes": 6,
+      "improved": 3,
+      "worsened": 2,
+      "unchanged": 1,
+      "meanGain": 0.16666666666666666
+    },
+    "switch": {
+      "probes": 9,
+      "improved": 3,
+      "worsened": 2,
+      "unchanged": 4,
+      "meanGain": 0.1111111111111111
+    }
+  },
+  "analysisDirectory": "/Users/carl8382/Projects/Claude/PokeParty/rl/experiments/steady-checkpoint-comparison-001",
+  "replayDirectory": "/Users/carl8382/Projects/Claude/PokeParty/rl/experiments/steady-stochastic-replays-001",
+  "provenance": {
+    "generatorSHA256": "0e332ae238d8312955770735d6cdf9e1860e7dd80b0d1929a1ac6011a45ba357",
+    "policySHA256": "4a693548d61c2c8983f4dd5b3e85517a31db3a461771ca5d38600c30e008da3f",
+    "originalTrainingSource": "/Users/carl8382/Projects/Claude/PokeParty/rl/experiments/persistent-coach-001",
+    "excludedRosterKeys": 32035,
+    "externalRosters": 256
+  },
+  "conclusion": "Steady improved toward the coach but did not establish superiority. On reviewed states its greedy choices follow the coach; sampled alternatives sometimes improve individual games, without becoming preferred actions.",
+  "limitations": [
+    "New roster triples exclude recorded source banks and input team files; older teacher exposure is not fully known.",
+    "Species and moves are familiar; this is roster generalization, not a new league or live-game test.",
+    "Shared rosters and repeated checkpoint selection make bootstrap intervals descriptive.",
+    "Case series is selected by discordant outcomes; first deviations alone do not establish causality.",
+    "Selected discordant fixed-field cases, not an unbiased policy-quality sample.",
+    "Single-action effects are specific to the saved state, seed and own-policy continuation.",
+    "Unchanged terminal scores do not prove that a strategy is coordinated or an action is harmless.",
+    "No model trained or promoted; live-game validation remains outstanding."
+  ]
+}

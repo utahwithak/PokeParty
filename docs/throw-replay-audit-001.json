@@ -1,0 +1,133 @@
+{
+  "status": "complete",
+  "deployment": "unchanged",
+  "sourceRun": "/Volumes/Backups/Training/runs/coach-iteration-001",
+  "configuration": {
+    "run": "rl/runs/coach-iteration-001",
+    "policy": "/private/tmp/pokeparty-coach-validation-001/values.json",
+    "output": "/private/tmp/pokeparty-throw-replay-001",
+    "generator": "/private/tmp/pokeparty-throw-engine/generate",
+    "field": 60,
+    "branches": 16,
+    "worlds": 16,
+    "workers": 4,
+    "seed": 4000061
+  },
+  "generatorSHA256": "9fce710188b37d7937e27b74196ef53acf8638f04d69a81572731a26ff58bfe4",
+  "sourcePolicySHA256": "c476155ec684393a209fca4cd6526b5095a4b3f194d3caa76fc21f538c6197fd",
+  "inputSHA256": {
+    "throw_base_1.json": "7de7d9676aace53c39ab78bc5ccf763f449a5b58e24fdc15f6ab9999ce46482e",
+    "gamemaster.json": "701e2f1c45cb24ba4a7626ed7beb632a59f2b76736d8f930ecc9ed11e008712b",
+    "opponent_0_0.json": "2e042e2946115ad7a84ca9c7069352d9d9403214a1bae90780bb92873db4c944",
+    "opponent_2_1.json": "7de7d9676aace53c39ab78bc5ccf763f449a5b58e24fdc15f6ab9999ce46482e",
+    "prior_training_teams.json": "5431edafa48e4b3a552e147335a8787c635fea59c30fc02c96064e8d37f7f8c8",
+    "curriculum.jsonl": "eed687d11af2a098e9cda049039063b2ea756931acb2988686a187804355a96d",
+    "population_teams.json": "8c317b4e5f5ae69b33e2991cba3477490ed46f80b7f5a6f1a1047293a46000cd",
+    "opponent_2_0.json": "2e042e2946115ad7a84ca9c7069352d9d9403214a1bae90780bb92873db4c944",
+    "opponent_0_1.json": "7de7d9676aace53c39ab78bc5ccf763f449a5b58e24fdc15f6ab9999ce46482e",
+    "throw_base_0.json": "2e042e2946115ad7a84ca9c7069352d9d9403214a1bae90780bb92873db4c944",
+    "opponent_1_2.json": "6b26ff1d9446b4b5de812713eebfbea30c401438e1364f137b324ad2d4c4b360",
+    "supplied_teams.json": "d0182a5aa571a13a35a6e9aa81f4fc18608de3501db95ff75187ed5dee556c72",
+    "shield_policy.json": "1b5aed5f442b0bde9616680cd7807a124220c8dcaafbdae1f815f2640bf33f1a",
+    "curriculum_manifest.json": "7db436c707f5d988e7bf480531c9b7a3c5b3a528003b9d78f2343b28586c7a77",
+    "opponent_chains.json": "3a62dc5d30bce93fdfdc65e0b233f9969aeb79be8e8f5f23d4f4a13b18c3ba75",
+    "opponent_1_0.json": "2e042e2946115ad7a84ca9c7069352d9d9403214a1bae90780bb92873db4c944",
+    "opponent_1_1.json": "7de7d9676aace53c39ab78bc5ccf763f449a5b58e24fdc15f6ab9999ce46482e",
+    "curriculum_teams.json": "a19c2bac2ead5f77ceff5625e0d6d1679b9ac223dd97180f42736f1116ebdec3",
+    "curriculum_meta.json": "c62320f5cd62b5f05b697205b5e3e8cc34ec238bfb9cd641a0c969964be04b04",
+    "switch_policy.json": "200811daa5fe19837452c6fb30f017202e341d817f4de404c350b8f20492911e",
+    "rankings-1500.json": "c6421842994d4dd7738a9ea8b3529f818500b0cc3fd9d724567ec9553a7314f4",
+    "opponent_population.json": "7f9e50cd157e3875ed91e0f6674c1fcd7971f1c44f1083e29a5d6db16a5d95af",
+    "throw_base_2.json": "ab69ad01b5c9dd7b40ab3e6c9f0c98339a0b82779621ddf2f01340e6ab0801a0",
+    "throw_meta.json": "32214da45ba9f87da1e777888524e137a5db433373cb18a7e13465e012b6e103",
+    "opponent_2_2.json": "ab69ad01b5c9dd7b40ab3e6c9f0c98339a0b82779621ddf2f01340e6ab0801a0"
+  },
+  "sourceSHA256": {
+    "audit_throw_replay.py": "6c5b984be78d8712ac40e89490381d65bfd7e11c093facb66c169f75cbb2a8ed",
+    "PublicBattleAgent.swift": "82114790a3ba3959b4d1d2a7ab00b6e9352d8d8b594533d968d1dcd25fa33c5d",
+    "PublicChampionPilot.swift": "e35aca1dfea3a5fa31c20c640c0e69c4c1af19863bfc9f6f1b6b4ab4cc811a02",
+    "BeliefSwitchLab.swift": "4d78005ae53cd644cac5d8a649ef5b336f1ba022563feb1978f7258a54c5d9c6"
+  },
+  "limitations": [
+    "Exploratory reuse of historical selection rosters, not independent confirmation.",
+    "Sampled decisions within games and games sharing rosters are correlated.",
+    "Exact outcomes are diagnostic labels and never policy inputs.",
+    "World labels retain sampled opponent resources and reconstructed root timing."
+  ],
+  "summary": {
+    "games": 480,
+    "sampledDecisions": 6519,
+    "sampledOverrides": 125,
+    "predictedGain": 0.06884369291478007,
+    "worldGain": 0.042,
+    "exactGain": -0.06,
+    "positiveExactOverrides": 6,
+    "negativeExactOverrides": 14,
+    "policies": {
+      "baseline": {
+        "score": 0.7072916666666667,
+        "byStyle": {
+          "balanced": 0.7291666666666666,
+          "champion": 0.5,
+          "patient": 0.8583333333333333,
+          "pressure": 0.7416666666666667
+        },
+        "byActor": {
+          "0": 0.7083333333333334,
+          "1": 0.70625
+        },
+        "delta": 0.0
+      },
+      "zero": {
+        "score": 0.7072916666666667,
+        "byStyle": {
+          "balanced": 0.7291666666666666,
+          "champion": 0.5,
+          "patient": 0.8583333333333333,
+          "pressure": 0.7416666666666667
+        },
+        "byActor": {
+          "0": 0.7083333333333334,
+          "1": 0.70625
+        },
+        "delta": 0.0
+      },
+      "single": {
+        "score": 0.6979166666666666,
+        "byStyle": {
+          "balanced": 0.7166666666666667,
+          "champion": 0.5,
+          "patient": 0.8333333333333334,
+          "pressure": 0.7416666666666667
+        },
+        "byActor": {
+          "0": 0.7125,
+          "1": 0.6833333333333333
+        },
+        "delta": -0.009375
+      },
+      "repeated": {
+        "score": 0.69375,
+        "byStyle": {
+          "balanced": 0.7166666666666667,
+          "champion": 0.48333333333333334,
+          "patient": 0.8416666666666667,
+          "pressure": 0.7333333333333333
+        },
+        "byActor": {
+          "0": 0.7041666666666667,
+          "1": 0.6833333333333333
+        },
+        "delta": -0.013541666666666667
+      }
+    },
+    "singleOverrides": 84,
+    "repeatedOverrides": 187
+  },
+  "fullAuditPath": "/private/tmp/pokeparty-throw-replay-001/audit.json",
+  "policySHA256": {
+    "repeated": "4f4835b3fb1ea339bacf7c8ecd56c4515003302da6b6354e098d6b113e9755db",
+    "zero": "558212d97f433251ba2494b58638b860912deeb117e352400a0a43039b8d87b3",
+    "single": "9c59bf016bba44be9cea8b06204e36dde1b65dce406159dda0d271f33995e827"
+  }
+}

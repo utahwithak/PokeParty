@@ -1,0 +1,272 @@
+{
+  "status": "complete",
+  "run": "rl/experiments/phase-search-pilot-001",
+  "games": 512,
+  "rosterPairings": 64,
+  "summary": {
+    "coach": {
+      "score": 0.70703125,
+      "byStyle": {
+        "balanced": 0.79296875,
+        "pressure": 0.71875,
+        "patient": 0.81640625,
+        "champion": 0.5
+      }
+    },
+    "adapter": {
+      "score": 0.70703125,
+      "byStyle": {
+        "balanced": 0.79296875,
+        "pressure": 0.71875,
+        "patient": 0.81640625,
+        "champion": 0.5
+      }
+    },
+    "root": {
+      "score": 0.7109375,
+      "byStyle": {
+        "balanced": 0.75,
+        "pressure": 0.75,
+        "patient": 0.828125,
+        "champion": 0.515625
+      },
+      "gainVsCoach": 0.00390625,
+      "descriptivePairedInterval95": [
+        -0.0341796875,
+        0.04299316406249987
+      ],
+      "overrides": 351,
+      "queries": 773,
+      "followupSearches": 0,
+      "p95DecisionMilliseconds": 51.34595000272384,
+      "queryPhases": {
+        "opening": 746,
+        "midgame": 27,
+        "endgame": 0
+      },
+      "gamesWithTwoQueries": 261
+    },
+    "early-two": {
+      "score": 0.703125,
+      "byStyle": {
+        "balanced": 0.7265625,
+        "pressure": 0.7265625,
+        "patient": 0.828125,
+        "champion": 0.53125
+      },
+      "gainVsCoach": -0.00390625,
+      "descriptivePairedInterval95": [
+        -0.0419921875,
+        0.03515625
+      ],
+      "overrides": 465,
+      "queries": 1024,
+      "followupSearches": 0,
+      "p95DecisionMilliseconds": 50.367814583660206,
+      "queryPhases": {
+        "opening": 931,
+        "midgame": 93,
+        "endgame": 0
+      },
+      "gamesWithTwoQueries": 512
+    },
+    "spaced": {
+      "score": 0.7255859375,
+      "byStyle": {
+        "balanced": 0.78125,
+        "pressure": 0.7421875,
+        "patient": 0.8515625,
+        "champion": 0.52734375
+      },
+      "gainVsCoach": 0.0185546875,
+      "descriptivePairedInterval95": [
+        -0.0166015625,
+        0.0517578125
+      ],
+      "overrides": 436,
+      "queries": 1024,
+      "followupSearches": 0,
+      "p95DecisionMilliseconds": 49.0963020827621,
+      "queryPhases": {
+        "opening": 512,
+        "midgame": 511,
+        "endgame": 1
+      },
+      "gamesWithTwoQueries": 512
+    },
+    "adapterCoachOutcomeMismatches": 0,
+    "gainVsUniform": {
+      "early-two": -0.0078125,
+      "spaced": 0.0146484375
+    }
+  },
+  "comparisons": {
+    "spacedVsEarlyTwo": {
+      "gain": 0.0224609375,
+      "descriptivePairedInterval95": [
+        -0.015625,
+        0.060546875
+      ]
+    },
+    "earlyTwoVsOldLimit": {
+      "gain": -0.0078125,
+      "descriptivePairedInterval95": [
+        -0.029296875,
+        0.01171875
+      ]
+    },
+    "spacedVsOldLimit": {
+      "gain": 0.0146484375,
+      "descriptivePairedInterval95": [
+        -0.01953125,
+        0.048828125
+      ]
+    }
+  },
+  "queryTiming": {
+    "root": {
+      "gamesWithTwoQueries": 261,
+      "secondQueryMedianSeconds": 1.0,
+      "secondQueryMinSeconds": 0.5,
+      "secondQueryMaxSeconds": 65.0,
+      "queryPhases": {
+        "opening": 746,
+        "midgame": 27,
+        "endgame": 0
+      }
+    },
+    "early-two": {
+      "gamesWithTwoQueries": 512,
+      "secondQueryMedianSeconds": 2.5,
+      "secondQueryMinSeconds": 0.5,
+      "secondQueryMaxSeconds": 65.0,
+      "queryPhases": {
+        "opening": 931,
+        "midgame": 93,
+        "endgame": 0
+      }
+    },
+    "spaced": {
+      "gamesWithTwoQueries": 512,
+      "secondQueryMedianSeconds": 79.75,
+      "secondQueryMinSeconds": 14.5,
+      "secondQueryMaxSeconds": 121.0,
+      "queryPhases": {
+        "opening": 512,
+        "midgame": 511,
+        "endgame": 1
+      }
+    }
+  },
+  "screen": {
+    "assessments": {
+      "root": {
+        "gain": 0.00390625,
+        "byStyle": {
+          "balanced": -0.04296875,
+          "pressure": 0.03125,
+          "patient": 0.01171875,
+          "champion": 0.015625
+        },
+        "checks": {
+          "meanGain": false,
+          "noStyleRegression": false,
+          "coachRegression": true
+        },
+        "passed": false,
+        "positivePairedLower95": false,
+        "headToHeadAtLeast51": true,
+        "qualified": false
+      },
+      "early-two": {
+        "gain": -0.00390625,
+        "byStyle": {
+          "balanced": -0.06640625,
+          "pressure": 0.0078125,
+          "patient": 0.01171875,
+          "champion": 0.03125
+        },
+        "checks": {
+          "meanGain": false,
+          "noStyleRegression": false,
+          "coachRegression": true
+        },
+        "passed": false,
+        "positivePairedLower95": false,
+        "headToHeadAtLeast51": true,
+        "qualified": false
+      },
+      "spaced": {
+        "gain": 0.0185546875,
+        "byStyle": {
+          "balanced": -0.01171875,
+          "pressure": 0.0234375,
+          "patient": 0.03515625,
+          "champion": 0.02734375
+        },
+        "checks": {
+          "meanGain": true,
+          "noStyleRegression": false,
+          "coachRegression": true
+        },
+        "passed": false,
+        "positivePairedLower95": false,
+        "headToHeadAtLeast51": true,
+        "qualified": false
+      }
+    },
+    "selected": null,
+    "externalConfirmation": "not opened; no qualifying nominee",
+    "protocolSHA256": "14b443ae3e5939966bd818cc4b9245582c83e3b7ccc8334133953ebf42471651"
+  },
+  "controls": {
+    "nativeBuildPassed": true,
+    "pythonTestsPassed": 85,
+    "nativeScheduleBoundaryChecks": 7,
+    "legacyCoachAndControlReproducedGames": 8,
+    "legacyPublicRootParity": true,
+    "adapterCoachOutcomeMismatches": 0,
+    "frozenArtifactsVerified": true,
+    "mirroredCoachSelfPlayComplementary": true
+  },
+  "protocol": {
+    "queriesPerBattle": 2,
+    "worldsPerQuery": 8,
+    "depth": 0,
+    "backlinePrior": "uniform",
+    "independentResourceStream": true,
+    "oldOverrideLimit": 1,
+    "matchedEarlyAndSpacedOverrideLimit": 2,
+    "spacedTrigger": "First eligible query, then a public team loss or clock >= max(60 seconds, previous query + 30 seconds).",
+    "selectionProtocol": {
+      "recordedAt": "2026-12-01T13:07:29.337248+00:00",
+      "candidates": [
+        "root",
+        "early-two",
+        "spaced"
+      ],
+      "nomination": "Highest overall score among candidates passing every check; fixed order breaks ties. Lock nominee before opening external games.",
+      "checks": {
+        "overallGainAtLeast": 0.005,
+        "maximumStyleRegression": 0.01,
+        "descriptivePairedLower95Above": 0,
+        "directCoachScoreAtLeast": 0.51
+      },
+      "external": "Only a passing locked nominee receives a new-roster confirmation; no retuning on confirmation outcomes.",
+      "interpretation": "Research screen and descriptive uncertainty, not a sequential statistical guarantee or app promotion."
+    }
+  },
+  "limitations": [
+    "Consumed simulator roster bank with new matchup seed; not an independent final/live-game test.",
+    "Only two switch queries; throws and shields remain under the coach.",
+    "Only one endgame query was exercised; this mostly tests opening plus midgame.",
+    "Intervals are descriptive clustered bootstrap results, not sequential-testing guarantees.",
+    "Public rollout reconstruction, broad opponent-energy assumptions and fixed coach continuations remain approximate."
+  ],
+  "conclusion": "Spaced queries improved the point estimate over the matched early schedule, but no candidate passed the prespecified screen. No new network training, policy promotion or fresh-roster confirmation was started.",
+  "nextSteps": [
+    "Keep the spaced candidate and these thresholds frozen for further research; do not train a student from an unqualified teacher.",
+    "Audit beneficial and harmful later switch decisions against exact coach continuations before expanding the search.",
+    "Treat endgame coverage and throw/shield search as separate experiments."
+  ]
+}

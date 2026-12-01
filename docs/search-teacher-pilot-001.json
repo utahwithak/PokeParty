@@ -1,0 +1,112 @@
+{
+  "status": "complete",
+  "run": "rl/experiments/search-teacher-pilot-001",
+  "configuration": {
+    "source": "rl/experiments/paired-credit-002",
+    "generator": "/private/tmp/pokeparty-search-pilot-engine/generate",
+    "output": "rl/experiments/search-teacher-pilot-001",
+    "pairings": 8,
+    "worlds": 8,
+    "followup_worlds": 4,
+    "queries": 2,
+    "workers": 2,
+    "seed": 12000101
+  },
+  "rulesVersion": "gbl-2026-turns-v2",
+  "summary": {
+    "coach": {
+      "score": 0.671875,
+      "byStyle": {
+        "balanced": 0.75,
+        "pressure": 0.75,
+        "patient": 0.6875,
+        "champion": 0.5
+      }
+    },
+    "adapter": {
+      "score": 0.671875,
+      "byStyle": {
+        "balanced": 0.75,
+        "pressure": 0.75,
+        "patient": 0.6875,
+        "champion": 0.5
+      }
+    },
+    "root": {
+      "score": 0.71875,
+      "byStyle": {
+        "balanced": 0.8125,
+        "pressure": 0.9375,
+        "patient": 0.75,
+        "champion": 0.375
+      },
+      "gainVsCoach": 0.046875,
+      "descriptivePairedInterval95": [
+        -0.07851562499999998,
+        0.20351562499999787
+      ],
+      "overrides": 35,
+      "queries": 104,
+      "followupSearches": 0,
+      "p95DecisionMilliseconds": 119.26154583234165
+    },
+    "nested": {
+      "score": 0.71875,
+      "byStyle": {
+        "balanced": 0.8125,
+        "pressure": 0.875,
+        "patient": 0.8125,
+        "champion": 0.375
+      },
+      "gainVsCoach": 0.046875,
+      "descriptivePairedInterval95": [
+        -0.046875,
+        0.15625
+      ],
+      "overrides": 46,
+      "queries": 88,
+      "followupSearches": 2112,
+      "p95DecisionMilliseconds": 1144.0457499982585
+    },
+    "adapterCoachOutcomeMismatches": 0,
+    "nestedMinusRoot": 0.0
+  },
+  "elapsedSeconds": 69.78758937499879,
+  "controls": {
+    "frozenDepthZeroPublicRootParity": true,
+    "adapterMatchesFrozenCoachAll64Outcomes": true,
+    "coachMirroredSelfPlayComplementary": true,
+    "pythonTestsPassed": 81,
+    "nativeBuildPassed": true
+  },
+  "limitations": [
+    "One follow-up switch query per rollout, not full MCTS or POMCP.",
+    "At most two root queries by default; throws/shields retain the coach.",
+    "Broad ranked hidden-state priors; opponent continuation is the coach, not the actual style label.",
+    "Reconstructed rollout boundary/state can differ from a live continuation.",
+    "Small clustered descriptive interval; no evidence of superiority without larger fresh tests."
+  ],
+  "interpretation": "Small consumed-bank development pilot. Neither search variant is a validated stronger teacher; direct coach score regressed and uncertainty includes no gain.",
+  "metaFindings": {
+    "researchPlanner": "Unseen teammates drawn uniformly from a ranked catalog, without learned co-occurrence frequencies.",
+    "appBackLineGuess": "Rank-based weighting with type coverage synergy; heuristic, not calibrated observed team frequency.",
+    "opponentUsageStore": "Tracks user checks and lead counts, not complete team co-occurrence.",
+    "proposedInputs": [
+      "format/league/cup and season",
+      "observed species and moves",
+      "probabilities of candidate teammates and team archetypes",
+      "uncertainty in predictions"
+    ],
+    "validation": [
+      "Compare uniform ranked pool, rank/coverage weighting, then empirical teammate co-occurrence on identical games.",
+      "Measure prediction calibration and complete-game outcomes separately.",
+      "Use historical observed teams and time/roster splits; synthetic generated teams do not establish real meta frequency.",
+      "Maintain probability mass for uncommon legal teams; never supply actual hidden roster."
+    ]
+  },
+  "nextSteps": [
+    "Distribute search opportunities across battle phases instead of only the first eligible roots.",
+    "Compare back-line priors without changing the coach or search depth.",
+    "Require larger fresh-roster and direct-coach gains before generating training labels."
+  ]
+}

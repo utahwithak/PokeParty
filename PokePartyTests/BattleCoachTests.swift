@@ -72,15 +72,19 @@ private func makePoke(_ id: String, type: String, atk: Double, def: Double, hp: 
     @Test func switchesOutOfAnOutclassedMatchup() async {
         // The lead is a weak grass type facing fire opponents; the bench is water
         // (resists fire, hits it super-effectively) and much sturdier.
+        // Opponents strong enough that staying in loses: at 160/125/170 the water bench
+        // swept up after the lead fainted under the 2026 swap rules, so staying also won
+        // and the switch only gained HP margin (0.055, under `switchMargin`). These stats
+        // are a clear switch under both rule versions, as are their neighbours.
         let mine = [
             makePoke("weak", type: "grass", atk: 100, def: 80, hp: 90),
             makePoke("strong", type: "water", atk: 145, def: 112, hp: 155),
             makePoke("strong2", type: "water", atk: 145, def: 112, hp: 155),
         ]
         let theirs = [
-            makePoke("o0", type: "fire", atk: 160, def: 125, hp: 170),
-            makePoke("o1", type: "fire", atk: 160, def: 125, hp: 170),
-            makePoke("o2", type: "fire", atk: 160, def: 125, hp: 170),
+            makePoke("o0", type: "fire", atk: 170, def: 125, hp: 180),
+            makePoke("o1", type: "fire", atk: 170, def: 125, hp: 180),
+            makePoke("o2", type: "fire", atk: 170, def: 125, hp: 180),
         ]
         let state = BattleCoach.State(
             myTeam: mine, myActive: 0, myShields: 2,

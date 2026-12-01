@@ -1,0 +1,185 @@
+{
+  "status": "complete",
+  "generation": 5,
+  "sourceRun": "/Users/carl8382/Projects/Claude/PokeParty/rl/experiments/paired-credit-001",
+  "originalGateSHA256": "0ffcf82a931e7167c4e7406f04ab4739d4120350846bb867ffe471d21456e85b",
+  "sourceGeneratorSHA256": "770f25d78eaea7fd9bfc87b15a150a2d47f3b63a9817a0ae7fd2dda862c524a1",
+  "correctedValidationSHA256": "2e4255074fbe9c9f00b4fcebfb6cf418c445def52132b9d11a2d8426a64cafc8",
+  "correction": "Absolute tolerance 1e-12 in score comparisons; mathematical thresholds unchanged.",
+  "candidates": {
+    "hint-ppo": {
+      "original": {
+        "gain": 0.005624999999999991,
+        "byStyle": {
+          "balanced": 0.0024999999999999467,
+          "pressure": -0.010000000000000009,
+          "patient": 0.0,
+          "champion": 0.030000000000000027
+        },
+        "checks": {
+          "meanGain": true,
+          "noStyleRegression": false,
+          "coachRegression": true
+        },
+        "passed": false
+      },
+      "corrected": {
+        "gain": 0.005624999999999991,
+        "byStyle": {
+          "balanced": 0.0024999999999999467,
+          "pressure": -0.010000000000000009,
+          "patient": 0.0,
+          "champion": 0.030000000000000027
+        },
+        "checks": {
+          "meanGain": true,
+          "noStyleRegression": true,
+          "coachRegression": true
+        },
+        "passed": true
+      }
+    },
+    "hint-paired": {
+      "original": {
+        "gain": -0.19125000000000003,
+        "byStyle": {
+          "balanced": -0.1925,
+          "pressure": -0.1875,
+          "patient": -0.1725,
+          "champion": -0.21250000000000002
+        },
+        "checks": {
+          "meanGain": false,
+          "noStyleRegression": false,
+          "coachRegression": false
+        },
+        "passed": false
+      },
+      "corrected": {
+        "gain": -0.19125000000000003,
+        "byStyle": {
+          "balanced": -0.1925,
+          "pressure": -0.1875,
+          "patient": -0.1725,
+          "champion": -0.21250000000000002
+        },
+        "checks": {
+          "meanGain": false,
+          "noStyleRegression": false,
+          "coachRegression": false
+        },
+        "passed": false
+      }
+    },
+    "state-ppo": {
+      "original": {
+        "gain": -0.28500000000000003,
+        "byStyle": {
+          "balanced": -0.335,
+          "pressure": -0.325,
+          "patient": -0.20499999999999996,
+          "champion": -0.275
+        },
+        "checks": {
+          "meanGain": false,
+          "noStyleRegression": false,
+          "coachRegression": false
+        },
+        "passed": false
+      },
+      "corrected": {
+        "gain": -0.28500000000000003,
+        "byStyle": {
+          "balanced": -0.335,
+          "pressure": -0.325,
+          "patient": -0.20499999999999996,
+          "champion": -0.275
+        },
+        "checks": {
+          "meanGain": false,
+          "noStyleRegression": false,
+          "coachRegression": false
+        },
+        "passed": false
+      }
+    },
+    "state-paired": {
+      "original": {
+        "gain": -0.30000000000000004,
+        "byStyle": {
+          "balanced": -0.30750000000000005,
+          "pressure": -0.37000000000000005,
+          "patient": -0.24,
+          "champion": -0.2825
+        },
+        "checks": {
+          "meanGain": false,
+          "noStyleRegression": false,
+          "coachRegression": false
+        },
+        "passed": false
+      },
+      "corrected": {
+        "gain": -0.30000000000000004,
+        "byStyle": {
+          "balanced": -0.30750000000000005,
+          "pressure": -0.37000000000000005,
+          "patient": -0.24,
+          "champion": -0.2825
+        },
+        "checks": {
+          "meanGain": false,
+          "noStyleRegression": false,
+          "coachRegression": false
+        },
+        "passed": false
+      }
+    }
+  },
+  "selected": "hint-ppo",
+  "accepted": false,
+  "policySHA256": "2944ee62c13014fc735620635f2512d82bf80b322f3b676b50ad59b4b2a43305",
+  "policy": "generation-0005/hint-ppo.json",
+  "confirmation": {
+    "candidate": {
+      "balanced": 0.73875,
+      "pressure": 0.70375,
+      "patient": 0.8025,
+      "champion": 0.51625,
+      "scripted": 0.7483333333333334,
+      "all": 0.6903125
+    },
+    "coach": {
+      "balanced": 0.74125,
+      "pressure": 0.70375,
+      "patient": 0.8125,
+      "champion": 0.5,
+      "scripted": 0.7525,
+      "all": 0.689375
+    },
+    "assessment": {
+      "gain": 0.0009375000000000355,
+      "byStyle": {
+        "balanced": -0.0024999999999999467,
+        "pressure": 0.0,
+        "patient": -0.010000000000000009,
+        "champion": 0.016249999999999987
+      },
+      "checks": {
+        "meanGain": false,
+        "noStyleRegression": true,
+        "coachRegression": true
+      },
+      "passed": false
+    },
+    "paired": {
+      "matchups": 200,
+      "mean": 0.0009375,
+      "lower95": -0.015,
+      "upper95": 0.0165625,
+      "interpretation": "Descriptive paired matchup bootstrap; repeated selection is not an independent final test."
+    },
+    "headToHeadAtLeast51": true
+  },
+  "interpretation": "Corrected prespecified nomination and missed confirmation, not new hyperparameter tuning or app deployment."
+}

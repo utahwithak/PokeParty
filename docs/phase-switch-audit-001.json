@@ -1,0 +1,252 @@
+{
+  "status": "complete",
+  "run": "rl/experiments/phase-switch-audit-001",
+  "auditManifestSHA256": "fed357f1dbe3b6da7b39604e5dc351518c261001091bc78ec9c0cdb6f195102a",
+  "selection": "Every game; then every second-query action differing from its coach action. No terminal-outcome selection.",
+  "summary": {
+    "games": 512,
+    "changed": 184,
+    "helped": 22,
+    "hurt": 20,
+    "unchangedOutcome": 142,
+    "summedScoreDifference": 2.0,
+    "byStyle": {
+      "balanced": {
+        "games": 128,
+        "changed": 41,
+        "helped": 4,
+        "hurt": 4,
+        "unchangedOutcome": 33,
+        "summedScoreDifference": -0.5
+      },
+      "pressure": {
+        "games": 128,
+        "changed": 48,
+        "helped": 5,
+        "hurt": 5,
+        "unchangedOutcome": 38,
+        "summedScoreDifference": 0
+      },
+      "patient": {
+        "games": 128,
+        "changed": 43,
+        "helped": 3,
+        "hurt": 1,
+        "unchangedOutcome": 39,
+        "summedScoreDifference": 2
+      },
+      "champion": {
+        "games": 128,
+        "changed": 52,
+        "helped": 10,
+        "hurt": 10,
+        "unchangedOutcome": 32,
+        "summedScoreDifference": 0.5
+      }
+    },
+    "byDecision": {
+      "stay-to-switch": {
+        "games": 49,
+        "changed": 49,
+        "helped": 6,
+        "hurt": 7,
+        "unchangedOutcome": 36,
+        "summedScoreDifference": -1.0
+      },
+      "switch-to-stay": {
+        "games": 38,
+        "changed": 38,
+        "helped": 3,
+        "hurt": 2,
+        "unchangedOutcome": 33,
+        "summedScoreDifference": 1
+      },
+      "different-switch": {
+        "games": 97,
+        "changed": 97,
+        "helped": 13,
+        "hurt": 11,
+        "unchangedOutcome": 73,
+        "summedScoreDifference": 2
+      }
+    },
+    "interpretation": "Consumed-field causal action substitutions under fixed opening and coach continuation; not a new policy evaluation or independent confirmation."
+  },
+  "contributions": {
+    "openingGain": {
+      "helped": 33,
+      "hurt": 25,
+      "unchanged": 454,
+      "summedScoreDifference": 7.5,
+      "overallPercentagePointContribution": 1.46484375
+    },
+    "earlySecondGain": {
+      "helped": 27,
+      "hurt": 36,
+      "unchanged": 449,
+      "summedScoreDifference": -9.5,
+      "overallPercentagePointContribution": -1.85546875
+    },
+    "laterGain": {
+      "helped": 22,
+      "hurt": 20,
+      "unchanged": 470,
+      "summedScoreDifference": 2.0,
+      "overallPercentagePointContribution": 0.390625
+    }
+  },
+  "openingControls": {
+    "status": "complete",
+    "completed": 512,
+    "total": 512,
+    "sourceManifestSHA256": "7dcb169b39ee48fefb6ecbfe9ee0fdaab4d71b3289bdcbf4878bb4e2bd34b73c",
+    "purpose": "Verify identical openings before decomposing early versus later second-decision effects.",
+    "identicalOpeningDecisions": 512,
+    "earlyControlOutcomesReproduced": 512,
+    "openingSummedGain": 7.5,
+    "earlySecondSummedGain": -9.5,
+    "laterSummedGain": 2.0
+  },
+  "retrospectiveMarginBins": [
+    {
+      "lowerExclusive": 0,
+      "upperInclusive": 0.125,
+      "changedChoices": 78,
+      "helped": 9,
+      "hurt": 12,
+      "unchanged": 57,
+      "summedScoreDifference": -3
+    },
+    {
+      "lowerExclusive": 0.125,
+      "upperInclusive": 0.25,
+      "changedChoices": 57,
+      "helped": 4,
+      "hurt": 5,
+      "unchanged": 48,
+      "summedScoreDifference": -0.5
+    },
+    {
+      "lowerExclusive": 0.25,
+      "upperInclusive": 1.0,
+      "changedChoices": 49,
+      "helped": 9,
+      "hurt": 3,
+      "unchanged": 37,
+      "summedScoreDifference": 5.5
+    }
+  ],
+  "examples": {
+    "helpful": [
+      {
+        "case": 93,
+        "style": "pressure",
+        "clock": 94000,
+        "ownActive": "dusclops_shadow",
+        "opponent": "lumineon",
+        "coachTarget": "diggersby_shadow",
+        "candidateTarget": "swalot",
+        "mandatory": false,
+        "predictedGain": 1,
+        "coachContinuationScore": 0,
+        "candidateScore": 1,
+        "isolatedGain": 1
+      },
+      {
+        "case": 4,
+        "style": "balanced",
+        "clock": 105000,
+        "ownActive": "steelix_shadow",
+        "opponent": "shelgon_shadow",
+        "coachTarget": "steelix_shadow",
+        "candidateTarget": "sylveon",
+        "mandatory": false,
+        "predictedGain": 0.75,
+        "coachContinuationScore": 0.5,
+        "candidateScore": 1,
+        "isolatedGain": 0.5
+      },
+      {
+        "case": 121,
+        "style": "pressure",
+        "clock": 95000,
+        "ownActive": "kingdra_shadow",
+        "opponent": "sylveon",
+        "coachTarget": "clefable",
+        "candidateTarget": "mandibuzz",
+        "mandatory": true,
+        "predictedGain": 0.5,
+        "coachContinuationScore": 0,
+        "candidateScore": 1,
+        "isolatedGain": 1
+      }
+    ],
+    "harmful": [
+      {
+        "case": 119,
+        "style": "champion",
+        "clock": 105000,
+        "ownActive": "lapras_shadow",
+        "opponent": "giratina_altered_shadow",
+        "coachTarget": "empoleon_shadow",
+        "candidateTarget": "bastiodon",
+        "mandatory": false,
+        "predictedGain": 0.75,
+        "coachContinuationScore": 1,
+        "candidateScore": 0,
+        "isolatedGain": -1
+      },
+      {
+        "case": 114,
+        "style": "patient",
+        "clock": 96500,
+        "ownActive": "dusclops_shadow",
+        "opponent": "empoleon_shadow",
+        "coachTarget": "dusclops_shadow",
+        "candidateTarget": "lickitung",
+        "mandatory": false,
+        "predictedGain": 0.375,
+        "coachContinuationScore": 1,
+        "candidateScore": 0,
+        "isolatedGain": -1
+      },
+      {
+        "case": 255,
+        "style": "champion",
+        "clock": 52500,
+        "ownActive": "lickilicky",
+        "opponent": "gourgeist_super",
+        "coachTarget": "lickilicky",
+        "candidateTarget": "kingdra",
+        "mandatory": false,
+        "predictedGain": 0.375,
+        "coachContinuationScore": 1,
+        "candidateScore": 0,
+        "isolatedGain": -1
+      }
+    ]
+  },
+  "controls": {
+    "all512CandidateOutcomesReproduced": true,
+    "all512EarlyControlOutcomesReproduced": true,
+    "all512OpeningsIdentical": true,
+    "laterNoopsAndReconstructions": 184,
+    "publicEventPrefixesMatched": true,
+    "frozenArtifactsVerified": true,
+    "pythonTestsPassed": 89
+  },
+  "interpretation": "Sequential action attribution on a consumed field: fix the planner opening, compare its later switch with the coach action, then continue with the coach. Counts do not establish general improvement.",
+  "findings": [
+    "Opening choices contributed +1.46 points on this field; early second choices contributed -1.86 and spaced later choices +0.39.",
+    "The later switches had 22 helpful versus 20 harmful substitutions; the advantage over early-two came mainly from avoiding harmful early second choices.",
+    "Larger estimated-margin choices looked better retrospectively, but this does not validate a new threshold or identify why individual rollout estimates were wrong."
+  ],
+  "limitations": [
+    "Recorded public events, queried states and terminal outcomes were checked; full private simulator state was not serialized.",
+    "Opponent resources, unseen teams and continuation styles in search remain approximate.",
+    "Revealing outcomes for this census consumes these cases; neither margin bins nor selected examples are fresh validation.",
+    "Attribution is ordered and conditional on the planner opening; it is not an independent additive credit rule for future policies."
+  ],
+  "nextExperiment": "Freeze a confidence-checking rule, then test it on new paired games before any teacher training or policy promotion.",
+  "trainingStarted": false
+}

@@ -1,0 +1,96 @@
+{
+ "source": "/Volumes/Backups/Training/runs/coach-iteration-001",
+ "labelsSHA256": "5816196e0fc92e1208161ea3780fdc2fb353d7bf6c37a5080892c0d72a85bfaf",
+ "configuration": {
+  "seed": 5,
+  "splitSeed": 3000001,
+  "hidden": 128,
+  "epochs": 30,
+  "margin": 0.04,
+  "field": 60,
+  "evaluationSeed": 4000037
+ },
+ "trainingGames": 21632,
+ "validationGames": 2368,
+ "byKind": {
+  "all": {
+   "decisions": 18943,
+   "overrides": 499,
+   "labelledOverrides": 499,
+   "predictedGain": 0.06125646771574032,
+   "labelGain": 0.06675851703406814
+  },
+  "throw": {
+   "decisions": 10925,
+   "overrides": 183,
+   "labelledOverrides": 183,
+   "predictedGain": 0.0787917547810569,
+   "labelGain": 0.08931010928961748
+  },
+  "shield": {
+   "decisions": 3081,
+   "overrides": 6,
+   "labelledOverrides": 6,
+   "predictedGain": 0.052918303453366955,
+   "labelGain": 0.0
+  },
+  "switch": {
+   "decisions": 4937,
+   "overrides": 310,
+   "labelledOverrides": 310,
+   "predictedGain": 0.05106637562742196,
+   "labelGain": 0.054737903225806454
+  }
+ },
+ "deployment": "unchanged",
+ "limitations": [
+  "Grouped label validation shares training rosters, not complete games.",
+  "Previously generated worlds retain their existing belief and timing assumptions.",
+  "Shield labels sample an incoming move rather than replaying the actual prompt.",
+  "Historical held-out rosters were already used for candidate selection.",
+  "Ablations are exploratory comparisons, not independent confirmation."
+ ],
+ "baseline": {
+  "balanced": 0.8,
+  "pressure": 0.7666666666666667,
+  "patient": 0.8458333333333333,
+  "champion": 0.5,
+  "scripted": 0.8041666666666667,
+  "all": 0.728125
+ },
+ "ablations": {
+  "all-kinds": {
+   "scores": {
+    "balanced": 0.8083333333333333,
+    "pressure": 0.7416666666666667,
+    "patient": 0.7791666666666667,
+    "champion": 0.4625,
+    "scripted": 0.7763888888888889,
+    "all": 0.6979166666666666
+   },
+   "delta": -0.030208333333333393
+  },
+  "no-shield": {
+   "scores": {
+    "balanced": 0.8083333333333333,
+    "pressure": 0.7416666666666667,
+    "patient": 0.7791666666666667,
+    "champion": 0.4625,
+    "scripted": 0.7763888888888889,
+    "all": 0.6979166666666666
+   },
+   "delta": -0.030208333333333393
+  },
+  "switch-only": {
+   "scores": {
+    "balanced": 0.825,
+    "pressure": 0.75,
+    "patient": 0.8,
+    "champion": 0.5291666666666667,
+    "scripted": 0.7916666666666666,
+    "all": 0.7260416666666667
+   },
+   "delta": -0.002083333333333326
+  }
+ }
+}

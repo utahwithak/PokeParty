@@ -1,0 +1,274 @@
+{
+  "policies": {
+    "retained": {
+      "status": "complete",
+      "games": 128,
+      "policySHA256": "e49a5beac59fe8f76646c687fa70184e07ffa59785ade4415fdc595b1522c41e",
+      "generatorSHA256": "0e332ae238d8312955770735d6cdf9e1860e7dd80b0d1929a1ac6011a45ba357",
+      "gamemasterSHA256": "701e2f1c45cb24ba4a7626ed7beb632a59f2b76736d8f930ecc9ed11e008712b",
+      "coach": false,
+      "hints": true,
+      "seed": 6000101,
+      "actions": {
+        "throwDecisions": 2225,
+        "holdsWhileChargedReady": 1419,
+        "chargedMoves": 806,
+        "cheaperMoveWithExpensiveReadyAndShields": 88,
+        "shieldDecisions": 562,
+        "shields": 243,
+        "voluntarySwitchDecisions": 1742,
+        "voluntarySwitches": 345,
+        "forcedReplacementChoices": 111,
+        "forcedReplacements": 111
+      },
+      "limitations": [
+        "Simulator probes on a small historical roster field, not live recordings.",
+        "Transitions include only decisions with multiple legal choices.",
+        "A cheap charged move can be a bait, but intent cannot be inferred from a move alone.",
+        "Holding while a charged move is affordable demonstrates farming capability, not optimal farming."
+      ],
+      "meanScore": 0.67578125
+    },
+    "round1": {
+      "status": "complete",
+      "games": 128,
+      "policySHA256": "25fd8a107ce6b54bb30b0f58311349351acbed8fba59507ad6ec8793bb518970",
+      "generatorSHA256": "0e332ae238d8312955770735d6cdf9e1860e7dd80b0d1929a1ac6011a45ba357",
+      "gamemasterSHA256": "701e2f1c45cb24ba4a7626ed7beb632a59f2b76736d8f930ecc9ed11e008712b",
+      "coach": false,
+      "hints": true,
+      "seed": 6000101,
+      "actions": {
+        "throwDecisions": 2412,
+        "holdsWhileChargedReady": 1605,
+        "chargedMoves": 807,
+        "cheaperMoveWithExpensiveReadyAndShields": 86,
+        "shieldDecisions": 551,
+        "shields": 246,
+        "voluntarySwitchDecisions": 1664,
+        "voluntarySwitches": 358,
+        "forcedReplacementChoices": 115,
+        "forcedReplacements": 115
+      },
+      "limitations": [
+        "Simulator probes on a small historical roster field, not live recordings.",
+        "Transitions include only decisions with multiple legal choices.",
+        "A cheap charged move can be a bait, but intent cannot be inferred from a move alone.",
+        "Holding while a charged move is affordable demonstrates farming capability, not optimal farming."
+      ],
+      "meanScore": 0.6484375
+    },
+    "round2": {
+      "status": "complete",
+      "games": 128,
+      "policySHA256": "c0ebd36abef84c86544454dd11c2683d1dfdf088849b6371d1ad32acb4dbad36",
+      "generatorSHA256": "0e332ae238d8312955770735d6cdf9e1860e7dd80b0d1929a1ac6011a45ba357",
+      "gamemasterSHA256": "701e2f1c45cb24ba4a7626ed7beb632a59f2b76736d8f930ecc9ed11e008712b",
+      "coach": false,
+      "hints": true,
+      "seed": 6000101,
+      "actions": {
+        "throwDecisions": 2045,
+        "holdsWhileChargedReady": 1216,
+        "chargedMoves": 829,
+        "cheaperMoveWithExpensiveReadyAndShields": 80,
+        "shieldDecisions": 569,
+        "shields": 240,
+        "voluntarySwitchDecisions": 1445,
+        "voluntarySwitches": 369,
+        "forcedReplacementChoices": 116,
+        "forcedReplacements": 116
+      },
+      "limitations": [
+        "Simulator probes on a small historical roster field, not live recordings.",
+        "Transitions include only decisions with multiple legal choices.",
+        "A cheap charged move can be a bait, but intent cannot be inferred from a move alone.",
+        "Holding while a charged move is affordable demonstrates farming capability, not optimal farming."
+      ],
+      "meanScore": 0.61328125
+    },
+    "round3": {
+      "status": "complete",
+      "games": 128,
+      "policySHA256": "c99fa8004f58151f75020e448363173ad2979e0de0d39d2bf73e9043be7d5ae4",
+      "generatorSHA256": "0e332ae238d8312955770735d6cdf9e1860e7dd80b0d1929a1ac6011a45ba357",
+      "gamemasterSHA256": "701e2f1c45cb24ba4a7626ed7beb632a59f2b76736d8f930ecc9ed11e008712b",
+      "coach": false,
+      "hints": true,
+      "seed": 6000101,
+      "actions": {
+        "throwDecisions": 2416,
+        "holdsWhileChargedReady": 1608,
+        "chargedMoves": 808,
+        "cheaperMoveWithExpensiveReadyAndShields": 96,
+        "shieldDecisions": 582,
+        "shields": 240,
+        "voluntarySwitchDecisions": 1985,
+        "voluntarySwitches": 333,
+        "forcedReplacementChoices": 116,
+        "forcedReplacements": 116
+      },
+      "limitations": [
+        "Simulator probes on a small historical roster field, not live recordings.",
+        "Transitions include only decisions with multiple legal choices.",
+        "A cheap charged move can be a bait, but intent cannot be inferred from a move alone.",
+        "Holding while a charged move is affordable demonstrates farming capability, not optimal farming."
+      ],
+      "meanScore": 0.6328125
+    }
+  },
+  "valueAuditRound2": {
+    "round": 2,
+    "rows": 31999,
+    "validationGames": 380,
+    "byKind": {
+      "all": {
+        "decisions": 3040,
+        "overrides": 485,
+        "labelledOverrides": 485,
+        "predictedGain": 0.058718281061506984,
+        "labelGain": 0.004123711340206186
+      },
+      "throw": {
+        "decisions": 1455,
+        "overrides": 202,
+        "labelledOverrides": 202,
+        "predictedGain": 0.0530124213314351,
+        "labelGain": -0.007425742574257425
+      },
+      "shield": {
+        "decisions": 388,
+        "overrides": 18,
+        "labelledOverrides": 18,
+        "predictedGain": 0.04757273374395554,
+        "labelGain": -0.027777777777777776
+      },
+      "switch": {
+        "decisions": 1197,
+        "overrides": 265,
+        "labelledOverrides": 265,
+        "predictedGain": 0.06382470942826339,
+        "labelGain": 0.01509433962264151
+      }
+    },
+    "interpretation": "Reconstructed value fit and held-out exact replay labels; not a complete-game candidate gate."
+  },
+  "training": {
+    "status": "complete",
+    "rulesVersion": "gbl-2026-turns-v2",
+    "configuration": {
+      "cloneGames": 1000,
+      "rounds": 3,
+      "games": 2000,
+      "branches": 8,
+      "field": 60,
+      "seed": 5000001,
+      "workers": 4
+    },
+    "retainedPolicy": "round-000.json",
+    "history": [
+      {
+        "round": 0,
+        "policy": "round-000.json",
+        "dev": {
+          "balanced": 0.8083333333333333,
+          "pressure": 0.775,
+          "patient": 0.8666666666666667,
+          "champion": 0.5,
+          "scripted": 0.8166666666666668,
+          "all": 0.7375
+        },
+        "coachDev": {
+          "balanced": 0.8083333333333333,
+          "pressure": 0.775,
+          "patient": 0.8666666666666667,
+          "champion": 0.5,
+          "scripted": 0.8166666666666668,
+          "all": 0.7375
+        },
+        "accepted": true
+      },
+      {
+        "round": 1,
+        "policy": "round-001.json",
+        "gate": {
+          "balanced": 0.7166666666666667,
+          "pressure": 0.6916666666666667,
+          "patient": 0.6666666666666666,
+          "champion": 0.45,
+          "scripted": 0.6916666666666665,
+          "all": 0.63125
+        },
+        "championGate": {
+          "balanced": 0.75,
+          "pressure": 0.7333333333333333,
+          "patient": 0.7708333333333334,
+          "champion": 0.5,
+          "scripted": 0.751388888888889,
+          "all": 0.6885416666666667
+        },
+        "gain": -0.05729166666666674,
+        "accepted": false,
+        "labels": 15999,
+        "decisive": 3264,
+        "overrides": 1192,
+        "heldOut": "103 overrides, mean realised gain -0.015",
+        "seconds": 117.67098116874695
+      },
+      {
+        "round": 2,
+        "policy": "round-002.json",
+        "gate": {
+          "balanced": 0.6791666666666667,
+          "pressure": 0.6625,
+          "patient": 0.6916666666666667,
+          "champion": 0.43333333333333335,
+          "scripted": 0.6777777777777777,
+          "all": 0.6166666666666667
+        },
+        "championGate": {
+          "balanced": 0.7541666666666667,
+          "pressure": 0.7125,
+          "patient": 0.85,
+          "champion": 0.5,
+          "scripted": 0.7722222222222223,
+          "all": 0.7041666666666667
+        },
+        "gain": -0.08750000000000002,
+        "accepted": false,
+        "labels": 16000,
+        "decisive": 3305,
+        "overrides": 5052,
+        "heldOut": "485 overrides, mean realised gain +0.004",
+        "seconds": 118.17325711250305
+      },
+      {
+        "round": 3,
+        "policy": "round-003.json",
+        "gate": {
+          "balanced": 0.675,
+          "pressure": 0.6416666666666667,
+          "patient": 0.8,
+          "champion": 0.42083333333333334,
+          "scripted": 0.7055555555555557,
+          "all": 0.634375
+        },
+        "championGate": {
+          "balanced": 0.7666666666666667,
+          "pressure": 0.6833333333333333,
+          "patient": 0.8375,
+          "champion": 0.5,
+          "scripted": 0.7625000000000001,
+          "all": 0.696875
+        },
+        "gain": -0.0625,
+        "accepted": false,
+        "labels": 16000,
+        "decisive": 3250,
+        "overrides": 5306,
+        "heldOut": "543 overrides, mean realised gain -0.002",
+        "seconds": 123.46641206741333
+      }
+    ]
+  }
+}

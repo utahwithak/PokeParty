@@ -1,0 +1,204 @@
+{
+  "status": "complete",
+  "run": "rl/experiments/confidence-search-pilot-001",
+  "games": 512,
+  "rosterPairings": 64,
+  "protocol": {
+    "recordedAt": "2026-12-01T13:40:31.706787+00:00",
+    "nominee": "confirmed only, if all checks pass; no tuning after scores",
+    "checks": {
+      "overallGainAtLeast": 0.005,
+      "maximumStyleRegression": 0.01,
+      "descriptivePairedLower95Above": 0,
+      "directCoachScoreAtLeast": 0.51
+    },
+    "rule": {
+      "unchangedOpening": true,
+      "proposalWorlds": 8,
+      "validationBatches": 2,
+      "worldsPerBatch": 32,
+      "eachBatchMeanAbove": 0,
+      "pooledMeanAtLeast": 0.05,
+      "pooledLowerRule": "mean - 1.96 * paired sample standard deviation / sqrt(64) > 0",
+      "vetoOnly": true
+    },
+    "confirmation": "Passing nominee locked before opening fresh-roster results; no automatic app promotion.",
+    "limitations": "Confidence is conditional on sampled simulator beliefs, not calibrated opponent truth. Extra validation consumes more compute than the control."
+  },
+  "summary": {
+    "coach": {
+      "score": 0.7099609375,
+      "byStyle": {
+        "balanced": 0.82421875,
+        "pressure": 0.67578125,
+        "patient": 0.83984375,
+        "champion": 0.5
+      }
+    },
+    "adapter": {
+      "score": 0.7099609375,
+      "byStyle": {
+        "balanced": 0.82421875,
+        "pressure": 0.67578125,
+        "patient": 0.83984375,
+        "champion": 0.5
+      }
+    },
+    "root": {
+      "score": 0.6904296875,
+      "byStyle": {
+        "balanced": 0.80078125,
+        "pressure": 0.70703125,
+        "patient": 0.765625,
+        "champion": 0.48828125
+      },
+      "gainVsCoach": -0.01953125,
+      "descriptivePairedInterval95": [
+        -0.0576171875,
+        0.015625
+      ],
+      "overrides": 351,
+      "queries": 776,
+      "followupSearches": 0,
+      "p95DecisionMilliseconds": 49.28644791471015,
+      "queryPhases": {
+        "opening": 743,
+        "midgame": 33,
+        "endgame": 0
+      },
+      "gamesWithTwoQueries": 264
+    },
+    "spaced": {
+      "score": 0.69140625,
+      "byStyle": {
+        "balanced": 0.78515625,
+        "pressure": 0.70703125,
+        "patient": 0.8046875,
+        "champion": 0.46875
+      },
+      "gainVsCoach": -0.0185546875,
+      "descriptivePairedInterval95": [
+        -0.056640625,
+        0.019555664062499867
+      ],
+      "overrides": 389,
+      "queries": 1024,
+      "followupSearches": 0,
+      "p95DecisionMilliseconds": 47.89986458345083,
+      "queryPhases": {
+        "opening": 512,
+        "midgame": 512,
+        "endgame": 0
+      },
+      "gamesWithTwoQueries": 512
+    },
+    "confirmed": {
+      "score": 0.697265625,
+      "byStyle": {
+        "balanced": 0.80859375,
+        "pressure": 0.71484375,
+        "patient": 0.7890625,
+        "champion": 0.4765625
+      },
+      "gainVsCoach": -0.0126953125,
+      "descriptivePairedInterval95": [
+        -0.0478515625,
+        0.021484375
+      ],
+      "overrides": 311,
+      "queries": 1024,
+      "followupSearches": 0,
+      "p95DecisionMilliseconds": 146.88884166935156,
+      "queryPhases": {
+        "opening": 512,
+        "midgame": 512,
+        "endgame": 0
+      },
+      "gamesWithTwoQueries": 512
+    },
+    "adapterCoachOutcomeMismatches": 0,
+    "gainVsUniform": {
+      "spaced": 0.0009765625,
+      "confirmed": 0.0068359375
+    }
+  },
+  "screen": {
+    "gain": -0.0126953125,
+    "byStyle": {
+      "balanced": -0.015625,
+      "pressure": 0.0390625,
+      "patient": -0.05078125,
+      "champion": -0.0234375
+    },
+    "checks": {
+      "meanGain": false,
+      "noStyleRegression": false,
+      "coachRegression": false
+    },
+    "passed": false,
+    "positivePairedLower95": false,
+    "headToHeadAtLeast51": false,
+    "qualified": false
+  },
+  "comparisonVsSpaced": {
+    "gain": 0.005859375,
+    "descriptivePairedInterval95": [
+      -0.009765625,
+      0.021484375
+    ]
+  },
+  "confirmation": {
+    "proposals": 141,
+    "accepted": 63,
+    "vetoed": 78,
+    "vetoHelped": 12,
+    "vetoHurt": 9,
+    "vetoUnchanged": 57,
+    "validationWorlds": 64,
+    "extraPairedBattleSimulations": 18048,
+    "actualProposalOutcomes": {
+      "accepted": {
+        "proposals": 63,
+        "proposalHelped": 9,
+        "proposalHurt": 6,
+        "unchanged": 48,
+        "summedProposalAdvantage": 3.5
+      },
+      "vetoed": {
+        "proposals": 78,
+        "proposalHelped": 9,
+        "proposalHurt": 12,
+        "unchanged": 57,
+        "summedProposalAdvantage": -3
+      }
+    }
+  },
+  "openingAudit": {
+    "policy": "Keep the same proposed opening, then coach continuation. Unchanged openings reuse the frozen coach outcome.",
+    "nativeReplays": 248,
+    "score": 0.6904296875,
+    "openingContributionPoints": -1.953125,
+    "filteredLaterContributionPoints": 0.68359375
+  },
+  "controls": {
+    "nativeBuildPassed": true,
+    "pythonTestsPassed": 91,
+    "nativeStatisticsChecks": 4,
+    "nativeScheduleChecks": 7,
+    "legacyOutcomesReproducedGames": 8,
+    "all512OpeningAndProposalInputsMatched": true,
+    "allRawConfirmationStatisticsVerified": true,
+    "adapterCoachOutcomeMismatches": 0,
+    "frozenArtifactsVerified": true
+  },
+  "limitations": [
+    "New matchup seed on consumed simulated roster banks; not untouched final or live-game validation.",
+    "Confidence bounds are approximate conditional Monte Carlo stability checks, not calibrated belief accuracy.",
+    "Additional validation uses more compute than the eight-world control.",
+    "Opening-only attribution is conditional and reuses the frozen coach outcome when the opening action is unchanged.",
+    "No candidate qualified; fresh-roster confirmation was not opened."
+  ],
+  "conclusion": "Independent validation modestly improved the point estimate over ungated spaced search but remained below the coach. Unfiltered opening decisions accounted for the larger deficit on this field.",
+  "nextStep": "Test the same fixed independent check on opening overrides as a separate new-game experiment.",
+  "trainingStarted": false
+}

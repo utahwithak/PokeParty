@@ -92,7 +92,9 @@ class PPO:
         agent.rng.bit_generator.state = state['rng']
         return agent
 
-    def update(self, episodes, epochs=3, batch_size=256, lr=.0003):
+    def update(self, episodes, epochs=3, batch_size=256, lr=.0003, entropy=.01):
+        if not np.isfinite(entropy) or entropy < 0:
+            raise ValueError('entropy coefficient must be finite and nonnegative')
         rows, returns = [], []
         counts = {kind: 0 for kind in ['throw', 'shield', 'switch']}
         for episode in episodes:
@@ -138,7 +140,7 @@ class PPO:
             for start in range(0, len(order), batch_size):
                 ids = order[start:start + batch_size]
                 h1, h2, output = self.forward(x[ids])
-                loss, gradient, stats = objective(output, legal[ids], actions[ids], old_logp[ids], advantages[ids], returns[ids])
+                loss, gradient, stats = objective(output, legal[ids], actions[ids], old_logp[ids], advantages[ids], returns[ids], entropy=entropy)
                 if stats['approximateKL'] > .03:
                     stopped = True
                     break

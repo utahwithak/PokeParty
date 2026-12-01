@@ -17,6 +17,7 @@
 //  Fed with `BattleSnapshot`s; time is passed in, so replays are deterministic.
 //
 
+import BattleCore
 import BattleObservation
 import Foundation
 
@@ -33,9 +34,7 @@ public struct SwitchTracker: Sendable {
         public var hp: Double?
     }
 
-    /// Voluntary-switch cooldown. A switch 50.5 s after the previous one went through and the card
-    /// probes first look dark at ~46 s, so it sits between those.
-    public static let cooldown: TimeInterval = 50
+    public static let cooldown = TimeInterval(BattleRules.switchCooldownMilliseconds) / 1000
     /// How long after a tap (ours, or a recorded click) a new active name is taken as its result.
     public static let tapWindow: TimeInterval = 4
 

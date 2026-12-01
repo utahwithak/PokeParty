@@ -1,0 +1,307 @@
+{
+  "status": "complete",
+  "runs": [
+    {
+      "run": "rl/experiments/backline-prior-pilot-001",
+      "manifestSHA256": "6f849b7caff6aa6795522af7806a3afe6d1095ede5af6998a5ec4174a9428eac",
+      "games": 64,
+      "rosterPairings": 8,
+      "summary": {
+        "coach": {
+          "score": 0.671875,
+          "byStyle": {
+            "balanced": 0.75,
+            "pressure": 0.75,
+            "patient": 0.6875,
+            "champion": 0.5
+          }
+        },
+        "adapter": {
+          "score": 0.671875,
+          "byStyle": {
+            "balanced": 0.75,
+            "pressure": 0.75,
+            "patient": 0.6875,
+            "champion": 0.5
+          }
+        },
+        "root": {
+          "score": 0.703125,
+          "byStyle": {
+            "balanced": 0.625,
+            "pressure": 0.875,
+            "patient": 0.75,
+            "champion": 0.5625
+          },
+          "gainVsCoach": 0.03125,
+          "descriptivePairedInterval95": [
+            -0.09375,
+            0.140625
+          ],
+          "overrides": 45,
+          "queries": 93,
+          "followupSearches": 0,
+          "p95DecisionMilliseconds": 117.73993333263206
+        },
+        "rank": {
+          "score": 0.65625,
+          "byStyle": {
+            "balanced": 0.6875,
+            "pressure": 0.875,
+            "patient": 0.75,
+            "champion": 0.3125
+          },
+          "gainVsCoach": -0.015625,
+          "descriptivePairedInterval95": [
+            -0.15625,
+            0.125
+          ],
+          "overrides": 38,
+          "queries": 100,
+          "followupSearches": 0,
+          "p95DecisionMilliseconds": 109.18173750214919
+        },
+        "coverage": {
+          "score": 0.640625,
+          "byStyle": {
+            "balanced": 0.6875,
+            "pressure": 0.8125,
+            "patient": 0.75,
+            "champion": 0.3125
+          },
+          "gainVsCoach": -0.03125,
+          "descriptivePairedInterval95": [
+            -0.14101562499999998,
+            0.09375
+          ],
+          "overrides": 28,
+          "queries": 104,
+          "followupSearches": 0,
+          "p95DecisionMilliseconds": 116.4438895846615
+        },
+        "adapterCoachOutcomeMismatches": 0,
+        "gainVsUniform": {
+          "rank": -0.046875,
+          "coverage": -0.0625
+        }
+      },
+      "comparisonVsUniform": {
+        "rank": {
+          "gain": -0.046875,
+          "descriptivePairedInterval95": [
+            -0.109375,
+            0.015625
+          ]
+        },
+        "coverage": {
+          "gain": -0.0625,
+          "descriptivePairedInterval95": [
+            -0.125,
+            -0.015625
+          ]
+        }
+      },
+      "samplerControls": {
+        "matchedActiveEnergy": true,
+        "legalPublicRosters": true,
+        "topTenUnseenDraws": {
+          "uniform": 9,
+          "rank": 44,
+          "rank-coverage": 46
+        },
+        "worldsPerPrior": 64,
+        "coverageChangedDraws": true,
+        "interpretation": "Sampler controls, not calibration against actual meta usage."
+      },
+      "legacyUniformParity": true,
+      "frozenArtifactsVerified": true
+    },
+    {
+      "run": "rl/experiments/backline-prior-replication-001",
+      "manifestSHA256": "86ad7304a45dc8275f7f161ad698e3080d86c6e3dcb6f7ef5e5ddd054bf6987a",
+      "games": 512,
+      "rosterPairings": 64,
+      "summary": {
+        "coach": {
+          "score": 0.68359375,
+          "byStyle": {
+            "balanced": 0.6953125,
+            "pressure": 0.7265625,
+            "patient": 0.8125,
+            "champion": 0.5
+          }
+        },
+        "adapter": {
+          "score": 0.68359375,
+          "byStyle": {
+            "balanced": 0.6953125,
+            "pressure": 0.7265625,
+            "patient": 0.8125,
+            "champion": 0.5
+          }
+        },
+        "root": {
+          "score": 0.6962890625,
+          "byStyle": {
+            "balanced": 0.75,
+            "pressure": 0.734375,
+            "patient": 0.78515625,
+            "champion": 0.515625
+          },
+          "gainVsCoach": 0.0126953125,
+          "descriptivePairedInterval95": [
+            -0.0283203125,
+            0.0546875
+          ],
+          "overrides": 338,
+          "queries": 805,
+          "followupSearches": 0,
+          "p95DecisionMilliseconds": 91.04906666616444
+        },
+        "rank": {
+          "score": 0.6669921875,
+          "byStyle": {
+            "balanced": 0.71875,
+            "pressure": 0.65625,
+            "patient": 0.78125,
+            "champion": 0.51171875
+          },
+          "gainVsCoach": -0.0166015625,
+          "descriptivePairedInterval95": [
+            -0.060546875,
+            0.0244140625
+          ],
+          "overrides": 357,
+          "queries": 792,
+          "followupSearches": 0,
+          "p95DecisionMilliseconds": 92.20463750025374
+        },
+        "coverage": {
+          "score": 0.6982421875,
+          "byStyle": {
+            "balanced": 0.7734375,
+            "pressure": 0.75390625,
+            "patient": 0.82421875,
+            "champion": 0.44140625
+          },
+          "gainVsCoach": 0.0146484375,
+          "descriptivePairedInterval95": [
+            -0.029296875,
+            0.0556640625
+          ],
+          "overrides": 340,
+          "queries": 800,
+          "followupSearches": 0,
+          "p95DecisionMilliseconds": 100.34525833325459
+        },
+        "adapterCoachOutcomeMismatches": 0,
+        "gainVsUniform": {
+          "rank": -0.029296875,
+          "coverage": 0.001953125
+        }
+      },
+      "comparisonVsUniform": {
+        "rank": {
+          "gain": -0.029296875,
+          "descriptivePairedInterval95": [
+            -0.07421875,
+            0.0146484375
+          ]
+        },
+        "coverage": {
+          "gain": 0.001953125,
+          "descriptivePairedInterval95": [
+            -0.041015625,
+            0.044921875
+          ]
+        }
+      },
+      "samplerControls": {
+        "matchedActiveEnergy": true,
+        "legalPublicRosters": true,
+        "topTenUnseenDraws": {
+          "uniform": 10,
+          "rank": 46,
+          "rank-coverage": 53
+        },
+        "worldsPerPrior": 64,
+        "coverageChangedDraws": true,
+        "interpretation": "Sampler controls, not calibration against actual meta usage."
+      },
+      "legacyUniformParity": true,
+      "frozenArtifactsVerified": true
+    }
+  ],
+  "validation": {
+    "nativeBuildPassed": true,
+    "pythonTestsPassed": 84,
+    "publicQueryPrivateCanaryControl": true,
+    "scope": "Serialized query boundary only; not a full live-game information-flow proof."
+  },
+  "dataAudit": {
+    "recordings": {
+      "sessions": 143,
+      "rosterLengths": {
+        "3": 97,
+        "0": 12,
+        "2": 30,
+        "1": 4
+      },
+      "threeDistinctListedSpecies": 97,
+      "sources": {
+        "Device Hub": 132,
+        "iPhone Mirroring": 11
+      },
+      "sessionsWithExplicitFormat": 0,
+      "sessionFieldCounts": {
+        "clicks": 143,
+        "ended": 143,
+        "frames": 143,
+        "name": 143,
+        "source": 143,
+        "started": 143,
+        "windowHeight": 143,
+        "windowWidth": 143,
+        "appBuild": 16,
+        "decisionFrames": 16,
+        "decisionWriteFailures": 16
+      },
+      "malformed": []
+    },
+    "simulatedRosterBanks": {
+      "training": {
+        "teams": 16992,
+        "members": 50976,
+        "topTenMembers": 3380,
+        "topTenShare": 0.06630571249215317
+      },
+      "heldOut": {
+        "teams": 15043,
+        "members": 45129,
+        "topTenMembers": 2951,
+        "topTenShare": 0.06539032551131202
+      }
+    },
+    "frequencyModelReady": false,
+    "missingEvidence": [
+      "Verified league/cup/CP and battle identity for each eligible observation.",
+      "Verified species/forms, reveal/lead order and complete-team status; deduplicate repeated captures.",
+      "Account for unrevealed teams rather than treating early-ended games as negative teammate examples.",
+      "Time/roster-separated prediction calibration and battle evaluation."
+    ],
+    "restriction": "Generated roster banks measure the simulator distribution, not real player usage."
+  },
+  "conclusion": "No weighted prior established a stronger teacher. Rank+coverage was near uniform overall but regressed directly against the coach. Uniform remains the research control; no app policy or frozen training run changed.",
+  "limitations": [
+    "These are consumed simulator selection rosters, including a new-seed replication, not untouched real-game validation.",
+    "Search only examines the first two eligible switch roots and permits one executed override; throws and shields retain the coach.",
+    "Intervals are descriptive clustered bootstrap estimates across roster pairings, not sequential-testing guarantees.",
+    "Rank weighting is a strength heuristic and does not estimate observed usage."
+  ],
+  "nextSteps": [
+    "Use uniform search as the control and examine the patient-style regression before generating teacher labels.",
+    "Distribute bounded search opportunities across battle phases in a separate controlled experiment.",
+    "Verify recording format, species/forms, battle identity and reveal order before fitting a smoothed teammate-frequency model.",
+    "Measure prediction calibration and complete-game performance separately; require fresh-roster confirmation before training from a teacher."
+  ]
+}

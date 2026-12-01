@@ -87,10 +87,42 @@ final class BeliefSwitchLab {
     let catalog: [PoolEntry]
     let worlds: Int
     let seed: UInt64
+    let searchDepth: Int
+    let followupWorlds: Int
+    let maximumQueries: Int
+    let querySchedule: String
+    let confirmLater: Bool
+    let confirmOpening: Bool
+    struct LaterConfirmation: Encodable {
+        let query: Int
+        let clock: Int
+        let coach: Int
+        let proposed: Int
+        let legal: [Int]
+        let seeds: [UInt64]
+        let scores: [[[Double]]]
+        let batchMeans: [Double]
+        let mean: Double
+        let lower95: Double
+        let accepted: Bool
+    }
+    var laterConfirmations: [LaterConfirmation] = []
+    var searchProposals: [Int] = []
+    struct QueryTrace: Encodable {
+        let clock: Int
+        let living: Int
+        let phase: String
+        let mandatory: Bool
+    }
+    var searchQueryTrace: [QueryTrace] = []
+    var searchQueries = 0
+    var followupSearches = 0
     let student: PolicyMLP?
     let champion: PublicChampionPilot?
     let threshold: Double
     let priorMode: String
+    let backlinePrior: String
+    let independentPriorStreams: Bool
     let continuationMode: String
     var usesAdaptiveStyles: Bool { ["adaptive", "adaptive-uniform", "adaptive-evidence", "adaptive-guarded"].contains(continuationMode) }
     let styleModel: PublicOpponentStyleModel?
@@ -102,6 +134,7 @@ final class BeliefSwitchLab {
     var appliedForcedSwitches: Set<Int> = []
     var searchOverrides = 0
     var sampledRosters: [[String]] = []
+    var sampledActiveEnergy: [Int] = []
     var benchEnergyDraws = 0
     var sampledMoveChanges = 0
     var trackedSamples = 0
@@ -114,6 +147,28 @@ final class BeliefSwitchLab {
             (entry.id, entry.combatant.chargedMoveIds.compactMap { movesById[$0] })
         }, uniquingKeysWith: { a, _ in a })
         self.worlds = worlds
+        let depth = flagValue("--belief-search-depth", default: 0)
+        let followupWorlds = flagValue("--belief-followup-worlds", default: 4)
+        guard (0...1).contains(depth), (1...8).contains(followupWorlds) else {
+            throw NSError(domain: "BeliefSwitchLab", code: 8,
+                          userInfo: [NSLocalizedDescriptionKey: "search depth must be 0 or 1; follow-up worlds must be 1 through 8"])
+        }
+        let maximumQueries = flagValue("--belief-max-queries", default: 10000)
+        guard (0...10000).contains(maximumQueries) else {
+            throw NSError(domain: "BeliefSwitchLab", code: 9,
+                          userInfo: [NSLocalizedDescriptionKey: "invalid root search query budget"])
+        }
+        let schedule = stringFlag("--belief-query-schedule") ?? "early"
+        guard ["early", "spaced"].contains(schedule) else {
+            throw NSError(domain: "BeliefSwitchLab", code: 11,
+                          userInfo: [NSLocalizedDescriptionKey: "invalid root query schedule"])
+        }
+        self.querySchedule = schedule
+        self.confirmLater = CommandLine.arguments.contains("--belief-confirm-later")
+        self.confirmOpening = CommandLine.arguments.contains("--belief-confirm-opening")
+        self.maximumQueries = maximumQueries
+        self.searchDepth = depth
+        self.followupWorlds = followupWorlds
         self.seed = seed
         let ranks = try JSONDecoder().decode([RankingEntry].self, from: rankData)
         self.trackerCatalog = OpponentCatalog(pokemon: gm.pokemon, moves: gm.moves, rankings: ranks, cpCap: 1500)
@@ -129,12 +184,26 @@ final class BeliefSwitchLab {
                 userInfo: [NSLocalizedDescriptionKey: "unsupported belief prior or incompatible student targets"])
         }
         self.priorMode = priorMode
+        let backlinePrior = stringFlag("--belief-backline-prior") ?? "uniform"
+        guard ["uniform", "rank", "rank-coverage"].contains(backlinePrior),
+              weights == nil || backlinePrior == "uniform" else {
+            throw NSError(domain: "BeliefSwitchLab", code: 10,
+                          userInfo: [NSLocalizedDescriptionKey: "invalid or incompatible back-line prior"])
+        }
+        self.backlinePrior = backlinePrior
+        self.independentPriorStreams = CommandLine.arguments.contains("--belief-independent-prior-streams")
         let continuationMode = stringFlag("--belief-continuation") ?? "reference"
         guard ["reference", "mixture", "adaptive", "adaptive-uniform", "adaptive-evidence", "adaptive-guarded"].contains(continuationMode), weights == nil || continuationMode == "reference" else {
             throw NSError(domain: "BeliefSwitchLab", code: 5,
                 userInfo: [NSLocalizedDescriptionKey: "unsupported rollout continuation or incompatible student targets"])
         }
         self.continuationMode = continuationMode
+        guard !(confirmLater || confirmOpening) || (schedule == "spaced" && depth == 0 && weights == nil &&
+            independentPriorStreams && continuationMode == "reference" &&
+            CommandLine.arguments.contains("--belief-champion")) else {
+            throw NSError(domain: "BeliefSwitchLab", code: 12,
+                          userInfo: [NSLocalizedDescriptionKey: "confirmation requires spaced depth-zero public-coach search with independent resource streams"])
+        }
         self.styleModel = try stringFlag("--belief-style-model").map { try PublicOpponentStyleModel(path: $0) }
         guard !["adaptive", "adaptive-evidence", "adaptive-guarded"].contains(continuationMode) || (styleModel != nil && CommandLine.arguments.contains("--belief-champion")) else {
             throw NSError(domain: "BeliefSwitchLab", code: 6,
@@ -404,7 +473,8 @@ final class BeliefSwitchLab {
               observation.mandatory ? 1 : 0, observation.locked ? 1 : 0, Double(observation.clock) / 240_000, Double(observation.active) / 3,
               base == 0 ? 1 : 0, base == 1 ? 1 : 0, base == 2 ? 1 : 0]
         let timing = observation.timing
-        x += [Double(timing.ownCooldown) / 30_000, Double(timing.opponentCooldown) / 30_000,
+        x += [Double(timing.ownCooldown) / Double(BattleRules.switchCooldownMilliseconds),
+              Double(timing.opponentCooldown) / Double(BattleRules.switchCooldownMilliseconds),
               timing.ownFast == nil ? 0 : 1, Double(timing.ownFast?.elapsedTurns ?? 0) / 5,
               Double(timing.ownFast?.cooldown ?? 0) / 2500,
               timing.opponentFast == nil ? 0 : 1, Double(timing.opponentFast?.elapsedTurns ?? 0) / 5,
@@ -421,18 +491,98 @@ final class BeliefSwitchLab {
         return values[best] - values[base] > threshold ? best : base
     }
 
+    /// Rank is a strength heuristic, not observed usage. Coverage follows the
+    /// app's bounded type-synergy heuristic, using only publicly revealed species
+    /// and already sampled hypothetical partners. Actual opposing teams never
+    /// enter this function. Uniform mode retains the original RNG draw exactly.
+    private func backlineCandidate(knownTypes: [[String]], rng: inout SplitMix64) -> PoolEntry {
+        if backlinePrior == "uniform" { return catalog[rng.next(below: catalog.count)] }
+        let weaknesses = TypeChart.allTypes.map { attack in
+            knownTypes.filter { TypeChart.effectiveness(moveType: attack, targetTypes: $0) > 1.01 }.count
+        }
+        let weights = catalog.enumerated().map { index, entry in
+            var score = 0.0
+            if backlinePrior == "rank-coverage" {
+                for (attack, count) in zip(TypeChart.allTypes, weaknesses) where count > 0 {
+                    let multiplier = TypeChart.effectiveness(moveType: attack, targetTypes: entry.combatant.species.types)
+                    if multiplier < 0.99 { score += Double(count) }
+                    else if multiplier > 1.01 { score -= 0.5 * Double(count) }
+                }
+            }
+            let synergy = min(3.0, max(0.4, exp(0.35 * score)))
+            return synergy / Double(index + 5)
+        }
+        var roll = Double(rng.next(below: 1_000_000_000)) / 1_000_000_000 * weights.reduce(0, +)
+        for (index, weight) in weights.enumerated() {
+            if roll < weight { return catalog[index] }
+            roll -= weight
+        }
+        return catalog[catalog.count - 1]
+    }
+
+    /// Reserve a later query using public time and observed team losses only.
+    /// A delayed first opportunity must not permit another query on the next tick.
+    static func scheduleAllowsQuery(_ schedule: String, previousClock: Int?, previousLiving: Int?,
+                                    clock: Int, living: Int) -> Bool {
+        guard schedule == "spaced", let previousClock, let previousLiving else { return true }
+        return living < previousLiving || clock >= max(60_000, previousClock + 30_000)
+    }
+
+    static func confirmationStatistics(_ batches: [[Double]]) -> (means: [Double], mean: Double, lower: Double, accepted: Bool) {
+        precondition(batches.count == 2 && batches.allSatisfy { $0.count == 32 })
+        let means = batches.map { $0.reduce(0, +) / Double($0.count) }
+        let values = batches.flatMap { $0 }
+        let mean = values.reduce(0, +) / Double(values.count)
+        let variance = values.map { ($0 - mean) * ($0 - mean) }.reduce(0, +) / Double(values.count - 1)
+        let lower = mean - 1.96 * sqrt(variance / Double(values.count))
+        // This is a conditional Monte Carlo stability check, not calibrated
+        // confidence in an actual opponent roster or real battle outcome.
+        return (means, mean, lower, means.allSatisfy { $0 > 0 } && mean >= 0.05 - 1e-12 && lower > 0)
+    }
+
+    private func confirm(_ observation: SwitchLabObservation, proposed: Int, coach: Int, index: Int) -> Bool {
+        precondition(proposed != coach && observation.legal.contains(proposed) && observation.legal.contains(coach))
+        var seedGenerator = SplitMix64(state: seed ^ 0xC0F1_4A71_0A5E ^
+            (UInt64(index) &* 0x9E37_79B9_7F4A_7C15) ^ UInt64(observation.clock))
+        var seeds: [UInt64] = [], scores: [[[Double]]] = []
+        for _ in 0..<2 {
+            let sampleSeed = seedGenerator.next()
+            seeds.append(sampleSeed)
+            var paired = Array(repeating: Array(repeating: -1.0, count: 2), count: 32)
+            // Freeze the proposal before these new draws. They may veto it,
+            // but may not choose a different winning action from this sample.
+            _ = rolloutValues(observation, continuations: Array(repeating: "champion", count: 32), depth: 0,
+                sampleSeed: sampleSeed, choices: [coach, proposed]) { world, choice, score in
+                    paired[world][choice == coach ? 0 : 1] = score
+                }
+            precondition(paired.allSatisfy { $0.allSatisfy { [0.0, 0.5, 1.0].contains($0) } })
+            scores.append(paired)
+        }
+        let result = Self.confirmationStatistics(scores.map { $0.map { $0[1] - $0[0] } })
+        laterConfirmations.append(LaterConfirmation(query: searchQueries, clock: observation.clock, coach: coach,
+            proposed: proposed, legal: observation.legal, seeds: seeds, scores: scores, batchMeans: result.means,
+            mean: result.mean, lower95: result.lower, accepted: result.accepted))
+        return result.accepted
+    }
+
     /// All inputs to sampling come from the serialized observation and frozen public catalog.
     /// This is root-sampling rollout search, not a complete POMCP implementation.
     func values(_ observation: SwitchLabObservation) -> [Double] {
         let started = ProcessInfo.processInfo.systemUptime
         defer { searchDecisionMilliseconds.append((ProcessInfo.processInfo.systemUptime - started) * 1000) }
+        return values(observation, depth: searchDepth, count: worlds)
+    }
+
+    private func values(_ observation: SwitchLabObservation, depth: Int, count: Int) -> [Double] {
         observation.validate()
-        let adaptive = rolloutValues(observation, continuations: continuationStyles(observation))
+        let styles = continuationStyles(observation)
+        let continuations = (0..<count).map { styles[$0 % styles.count] }
+        let adaptive = rolloutValues(observation, continuations: continuations, depth: depth)
         guard continuationMode == "adaptive-guarded" else { return adaptive }
         // Reuse identical public roster/resource worlds under reference behavior.
         // Veto only a reference-predicted loss greater than the existing margin;
         // neither the actual opponent label nor a simulator outcome enters here.
-        let reference = rolloutValues(observation, continuations: Array(repeating: "champion", count: worlds))
+        let reference = rolloutValues(observation, continuations: Array(repeating: "champion", count: count), depth: depth)
         let base = baseline(observation)
         func proposed(_ values: [Double]) -> Int {
             let best = observation.legal.max { values[$0] < values[$1] } ?? base
@@ -443,11 +593,16 @@ final class BeliefSwitchLab {
         return reference[referenceAction] - reference[adaptiveAction] > threshold ? reference : adaptive
     }
 
-    private func rolloutValues(_ observation: SwitchLabObservation, continuations: [String]) -> [Double] {
+    private func rolloutValues(_ observation: SwitchLabObservation, continuations: [String], depth: Int,
+                               sampleSeed: UInt64? = nil, choices: [Int]? = nil,
+                               record: ((Int, Int, Double) -> Void)? = nil) -> [Double] {
+        let seed = sampleSeed ?? self.seed
+        let worlds = continuations.count
         var result = [Double](repeating: 0, count: 3)
         precondition(!usesTracker || observation.trackerMemory != nil,
                      "tracked search requires serialized public observation memory")
         var rng = SplitMix64(state: seed)
+        var activeEnergyRng = SplitMix64(state: seed ^ 0xAC71E)
         // Separate streams preserve the exact sampled roster worlds across prior ablations.
         var energyRng = SplitMix64(state: seed ^ 0xE9E271)
         var moveRng = SplitMix64(state: seed ^ 0xC4A69E)
@@ -458,7 +613,7 @@ final class BeliefSwitchLab {
         if recordWorlds { sampledContinuations += continuations }
         for world in 0..<worlds {
             var opponent = [sampledPrior(observation.opponent, rng: &moveRng)]
-            opponent[0].startEnergy = Int(rng.next(below: 5)) * 20
+            opponent[0].startEnergy = Int(independentPriorStreams ? activeEnergyRng.next(below: 5) : rng.next(below: 5)) * 20
             // Keep the original roster RNG consumption exactly unchanged.
             if let memory, let tracked = trackedPrior(observation.opponent, tracker: memory, clock: observation.clock, rng: &trackedRng) {
                 opponent[0] = tracked
@@ -482,14 +637,18 @@ final class BeliefSwitchLab {
             var attempts = 0
             while opponent.count < min(3, observation.opponentOthers + 1) && attempts < 1000 {
                 attempts += 1
-                let candidate = catalog[rng.next(below: catalog.count)]
+                let candidate = backlineCandidate(knownTypes: opponent.map { $0.types }, rng: &rng)
                 if used.insert(candidate.id.replacingOccurrences(of: "_shadow", with: "")).inserted {
                     opponent.append(sampledPrior(.init(species: candidate.id, hpBar: 1, charged: [], knownFainted: false), rng: &moveRng))
                 }
             }
-            if recordWorlds { sampledRosters.append(opponent.map(\.speciesId)) }
+            if recordWorlds {
+                sampledRosters.append(opponent.map(\.speciesId))
+                sampledActiveEnergy.append(opponent[0].startEnergy)
+            }
             // Common sampled worlds for every root action; never optimize actions separately per hidden truth.
-            for choice in observation.legal {
+            for choice in choices ?? observation.legal {
+                precondition(observation.legal.contains(choice))
                 let target = observation.target(choice)
                 guard let targetIndex = ownIndices.firstIndex(of: target) else { continue }
                 guard let lead = observation.mandatory ? targetIndex : ownIndices.firstIndex(of: observation.active) else {
@@ -524,12 +683,115 @@ final class BeliefSwitchLab {
                 // charged-end timing must follow the same rules as the actual episode.
                 let opening: SwitchDecision? = observation.mandatory ? nil : choice == 0 ? .stay : .switchTo(targetIndex)
                 installPolicies(&battle, learner: true, opening: opening, history: observation,
-                    opponentStyle: continuations[world])
+                    opponentStyle: continuations[world], planningDepth: depth)
                 let outcome = battle.run()
-                result[choice] += outcome.winner == .teamA ? 1 : outcome.winner == .tie ? 0.5 : 0
+                let score = outcome.winner == .teamA ? 1.0 : outcome.winner == .tie ? 0.5 : 0.0
+                result[choice] += score
+                record?(world, choice, score)
             }
         }
         return result.map { $0 / Double(worlds) }
+    }
+
+    /// Multi-world root values for any decision kind (rl/coach_iteration.py `--agent-worlds`). Each of `worlds`
+    /// public-belief worlds (as `rolloutValues`: sampled opponent energy, unrevealed moves and unseen back line)
+    /// is played once per legal root action, the coach continuing for us and `opponentStyle` for them. A throw
+    /// root forces our first throw choice (0 hold, k the k-th charged move); a shield root has their active throw
+    /// a sampled move it can afford at once and forces our shield choice (0 tank, 1 shield).
+    func rootValues(_ observation: SwitchLabObservation, kind: String, legal: [Int], worlds count: Int,
+                    opponentStyle: String, seed: UInt64) -> [Double?] {
+        var rng = SplitMix64(state: seed), moveRng = SplitMix64(state: seed ^ 0xC4A69E)
+        var result: [Double?] = [nil, nil, nil]
+        var sums = [0.0, 0.0, 0.0]
+        let ownIndices = observation.own.indices.filter { observation.own[$0].alive }
+        let own = ownIndices.map { ownPokemon(observation.own[$0]) }
+        guard let activeIndex = ownIndices.firstIndex(of: observation.active) ?? (observation.mandatory ? 0 : nil) else { return result }
+        for _ in 0..<count {
+            var opponent = [sampledPrior(observation.opponent, rng: &moveRng)]
+            opponent[0].startEnergy = Int(rng.next(below: 5)) * 20
+            var used = Set([observation.opponent.species.replacingOccurrences(of: "_shadow", with: "")])
+            used.formUnion(observation.history.filter(\.knownFainted).map { $0.species.replacingOccurrences(of: "_shadow", with: "") })
+            for member in observation.history.filter({ $0.species != observation.opponent.species && !$0.knownFainted })
+                .prefix(max(0, observation.opponentOthers)) where used.insert(member.species.replacingOccurrences(of: "_shadow", with: "")).inserted {
+                var known = sampledPrior(member, rng: &moveRng)
+                known.startEnergy = Int(rng.next(below: 6)) * 20
+                opponent.append(known)
+            }
+            var attempts = 0
+            while opponent.count < min(3, observation.opponentOthers + 1) && attempts < 1000 {
+                attempts += 1
+                let candidate = catalog[rng.next(below: catalog.count)]
+                if used.insert(candidate.id.replacingOccurrences(of: "_shadow", with: "")).inserted {
+                    opponent.append(sampledPrior(.init(species: candidate.id, hpBar: 1, charged: [], knownFainted: false), rng: &moveRng))
+                }
+            }
+            // Their incoming move at a shield root: one of their (sampled) charged moves, affordable now.
+            let incoming = kind == "shield" ? rng.next(below: max(1, opponent[0].chargedMoves.count)) : 0
+            if kind == "shield" { opponent[0].startEnergy = max(opponent[0].startEnergy, opponent[0].chargedMoves[incoming].energy) }
+            for choice in legal {
+                var lead = activeIndex
+                var opening: SwitchDecision? = nil
+                if kind == "switch" {
+                    let target = observation.target(choice)
+                    guard let targetIndex = ownIndices.firstIndex(of: target) else { continue }
+                    if observation.mandatory { lead = targetIndex } else { opening = choice == 0 ? .stay : .switchTo(targetIndex) }
+                }
+                var battle = ThreeVThreeBattle(teamA: own, teamB: opponent, leadA: lead,
+                    shieldsA: observation.ownShields, shieldsB: observation.opponentShields,
+                    switchPolicy: .teamOrder, optimalShields: false, voluntarySwitching: true)
+                for (i, member) in own.enumerated() {
+                    battle.startingHpFractionA[i] = Double(member.startHp) / Double(max(member.stats.hp, 1))
+                    battle.startingEnergyA[i] = member.startEnergy
+                    battle.startingStatBuffsA[i] = member.startStatBuffs
+                }
+                for (i, member) in opponent.enumerated() {
+                    battle.startingHpFractionB[i] = Double(member.startHp) / Double(max(member.stats.hp, 1))
+                    battle.startingEnergyB[i] = member.startEnergy
+                }
+                battle.startingTime = observation.clock
+                battle.startingSwitchCooldownA = observation.timing.ownCooldown
+                battle.startingSwitchCooldownB = observation.timing.opponentCooldown
+                battle.startingPendingFastA = observation.timing.ownFast
+                battle.startingPendingFastB = observation.timing.opponentFast.map { pending in
+                    let duration = opponent[0].fastMove.cooldown
+                    let elapsed = min(pending.elapsedTurns, max(0, duration / 500 - 1))
+                    return PendingFastTiming(elapsedTurns: elapsed,
+                                             cooldown: max(500, duration - max(0, elapsed - 1) * 500))
+                }
+                battle.startingAfterChargedMove = observation.timing.afterChargedMove
+                installPolicies(&battle, learner: false, opening: opening, history: observation, opponentStyle: opponentStyle)
+                if kind == "throw" || kind == "shield" {
+                    // Our first throw choice: the root (throw) or a fast move while their move comes (shield).
+                    let ours = battle.blindPlayers[0]
+                    var first = true
+                    battle.blindPlayers[0] = { b, i, view in
+                        guard first else { return ours?(b, i, view) }
+                        first = false
+                        return chargedAction(b, i, kind == "throw" && choice > 0 ? choice - 1 : nil)
+                    }
+                }
+                if kind == "shield" {
+                    let theirs = battle.blindPlayers[1]
+                    var first = true
+                    battle.blindPlayers[1] = { b, i, view in
+                        guard first else { return theirs?(b, i, view) }
+                        first = false
+                        return chargedAction(b, i, b.pokemon[i].chargedMoves.indices.contains(incoming) ? incoming : 0)
+                    }
+                    let shields = battle.publicShieldDecisionHook
+                    var prompted = false
+                    battle.publicShieldDecisionHook = { prompt in
+                        guard prompt.side == 0, !prompted else { return shields?(prompt) ?? false }
+                        prompted = true
+                        return choice == 1
+                    }
+                }
+                let outcome = battle.run()
+                sums[choice] += outcome.winner == .teamA ? 1 : outcome.winner == .tie ? 0.5 : 0
+                result[choice] = sums[choice]
+            }
+        }
+        return result.map { $0.map { $0 / Double(count) } }
     }
 
     struct Label: Codable {
@@ -546,7 +808,8 @@ final class BeliefSwitchLab {
     func installPolicies(_ battle: inout ThreeVThreeBattle, learner: Bool, opening: SwitchDecision? = nil,
                          history: SwitchLabObservation? = nil, collect: ((Label) -> Void)? = nil,
                          search: Bool = false, opponentStyle: String = "balanced", learnerSide: Int = 0,
-                         forced: [Int: Int] = [:], maximumChanges: Int = 10000) {
+                         forced: [Int: Int] = [:], maximumChanges: Int = 10000,
+                         planningDepth: Int = 0) {
         let ledgers = [SwitchLabLedger(), SwitchLabLedger()]
         let recordStyle = stringFlag("--belief-style-trace") != nil
         let styleObserver = usesAdaptiveStyles || recordStyle ?
@@ -570,6 +833,7 @@ final class BeliefSwitchLab {
         var opening = opening
         var nextDecision = 0
         var changes = 0
+        var followupUsed = false
         let spam: (Int) -> BlindPlayer = { side in
             { b, i, view in
                 if side == learnerSide {
@@ -652,10 +916,38 @@ final class BeliefSwitchLab {
                 preconditionFailure("forced switch action is illegal at the requested decision")
             }
             var chosen = learner ? self.action(observation) : base
-            if observation.legal.count > 1 && (collect != nil || (search && changes < maximumChanges)) {
+            // At most one follow-up search per simulated root continuation. The
+            // child planner receives only a newly serialized public observation,
+            // then resamples its own worlds; it cannot inspect this world's truth.
+            // Depth decreases, so leaf continuations remain the unchanged coach.
+            if planningDepth > 0 && !followupUsed && observation.legal.count > 1 {
+                followupUsed = true
+                self.followupSearches += 1
+                let values = self.values(observation, depth: planningDepth - 1, count: self.followupWorlds)
+                let best = observation.legal.max { values[$0] < values[$1] } ?? base
+                chosen = values[best] - values[base] > self.threshold ? best : base
+            }
+            let living = observation.own.filter(\.alive).count + observation.opponentOthers + (observation.opponent.hpBar > 0 ? 1 : 0)
+            let lastQuery = self.searchQueryTrace.last
+            let scheduled = Self.scheduleAllowsQuery(self.querySchedule, previousClock: lastQuery?.clock,
+                previousLiving: lastQuery?.living, clock: observation.clock, living: living)
+            if observation.legal.count > 1 && (collect != nil || (search && changes < maximumChanges)) && self.searchQueries < self.maximumQueries && scheduled {
+                self.searchQueries += 1
+                let phase = living <= 2 || observation.clock >= 120_000 ? "endgame" :
+                    living < 6 || observation.clock >= 60_000 ? "midgame" : "opening"
+                self.searchQueryTrace.append(QueryTrace(clock: observation.clock, living: living,
+                    phase: phase, mandatory: observation.mandatory))
+                let rootStarted = ProcessInfo.processInfo.systemUptime
                 let values = self.values(observation)
                 let best = observation.legal.max { values[$0] < values[$1] } ?? base
-                let target = values[best] - values[base] > self.threshold ? best : base
+                var target = values[best] - values[base] > self.threshold ? best : base
+                self.searchProposals.append(target)
+                let needsConfirmation = self.searchQueries == 1 ? self.confirmOpening : self.confirmLater
+                if needsConfirmation && target != base {
+                    if !self.confirm(observation, proposed: target, coach: base, index: index) { target = base }
+                    self.searchDecisionMilliseconds[self.searchDecisionMilliseconds.count - 1] =
+                        (ProcessInfo.processInfo.systemUptime - rootStarted) * 1000
+                }
                 if search && changes < maximumChanges { chosen = target }
                 if let forcedAction = forced[index] { chosen = forcedAction }
                 collect?(Label(index: index, observation: observation, x: self.features(observation), legal: observation.legal,
@@ -681,6 +973,33 @@ final class BeliefSwitchLab {
             seed: UInt64(flagValue("--belief-seed", default: 7001)), weights: stringFlag("--belief-student"))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
+        if CommandLine.arguments.contains("--belief-confirmation-self-check") {
+            let yes = confirmationStatistics([Array(repeating: 0.5, count: 32), Array(repeating: 0.5, count: 32)])
+            let tie = confirmationStatistics([Array(repeating: 0.0, count: 32), Array(repeating: 0.0, count: 32)])
+            let split = confirmationStatistics([Array(repeating: 1.0, count: 32), Array(repeating: -0.5, count: 32)])
+            let noisy = confirmationStatistics([Array(repeating: 1.0, count: 18) + Array(repeating: -1.0, count: 14),
+                                                Array(repeating: 1.0, count: 18) + Array(repeating: -1.0, count: 14)])
+            let checks = [yes.accepted, !tie.accepted, !split.accepted, !noisy.accepted]
+            guard checks.allSatisfy({ $0 }) else { fatalError("confirmation statistics failed") }
+            try encoder.encode(["checksPassed": checks.count])
+                .write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+            return
+        }
+        if CommandLine.arguments.contains("--belief-schedule-self-check") {
+            let checks = [
+                scheduleAllowsQuery("early", previousClock: 0, previousLiving: 6, clock: 500, living: 6),
+                scheduleAllowsQuery("spaced", previousClock: nil, previousLiving: nil, clock: 0, living: 6),
+                !scheduleAllowsQuery("spaced", previousClock: 0, previousLiving: 6, clock: 59_500, living: 6),
+                scheduleAllowsQuery("spaced", previousClock: 0, previousLiving: 6, clock: 60_000, living: 6),
+                scheduleAllowsQuery("spaced", previousClock: 0, previousLiving: 6, clock: 5_000, living: 5),
+                !scheduleAllowsQuery("spaced", previousClock: 80_000, previousLiving: 5, clock: 80_500, living: 5),
+                scheduleAllowsQuery("spaced", previousClock: 80_000, previousLiving: 5, clock: 110_000, living: 5)
+            ]
+            guard checks.allSatisfy({ $0 }) else { fatalError("query schedule self-check failed") }
+            try encoder.encode(["checksPassed": checks.count])
+                .write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
+            return
+        }
         if CommandLine.arguments.contains("--belief-style-self-check") {
             try encoder.encode(checkPublicStyleObserver(publicMoves: lab.stylePublicMoves))
                 .write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
@@ -691,7 +1010,8 @@ final class BeliefSwitchLab {
             struct Query: Encodable {
                 let featureNames: [String]; let x: [Double]; let legal: [Int]; let c: Int; let v: [Double]
                 let championThrow: Int?; let championShieldLogit: Double?
-                let beliefPrior: String; let sampledRosters: [[String]]
+                let beliefPrior: String; let backlinePrior: String; let independentPriorStreams: Bool
+                let sampledRosters: [[String]]; let sampledActiveEnergy: [Int]
                 let sampledMoveChanges: Int; let benchEnergyDraws: Int
                 let trackedDraws: [TrackedDraw]
                 let sampledContinuations: [String]
@@ -709,7 +1029,9 @@ final class BeliefSwitchLab {
             let result = Query(featureNames: names, x: lab.features(observation), legal: observation.legal,
                                c: lab.baseline(observation), v: lab.values(observation),
                                championThrow: thrown, championShieldLogit: shielded,
-                               beliefPrior: lab.priorMode, sampledRosters: lab.sampledRosters,
+                               beliefPrior: lab.priorMode, backlinePrior: lab.backlinePrior,
+                               independentPriorStreams: lab.independentPriorStreams, sampledRosters: lab.sampledRosters,
+                               sampledActiveEnergy: lab.sampledActiveEnergy,
                                sampledMoveChanges: lab.sampledMoveChanges, benchEnergyDraws: lab.benchEnergyDraws,
                                trackedDraws: lab.trackedDraws, sampledContinuations: lab.sampledContinuations,
                                styleProbabilities: lab.styleProbabilities(observation.styleMemory))
@@ -770,7 +1092,21 @@ final class BeliefSwitchLab {
             let actorSide: Int
             let forcedApplied: [Int]
             let searchOverrides: Int
+            let searchDepth: Int
+            let searchQueries: Int
+            let querySchedule: String
+            let searchQueryTrace: [QueryTrace]
+            let confirmLater: Bool
+            let confirmOpening: Bool
+            let searchProposals: [Int]
+            let laterConfirmations: [LaterConfirmation]
+            let maximumQueries: Int
+            let followupWorlds: Int
+            let followupSearches: Int
+            let rulesVersion = BattleRules.version
             let beliefPrior: String
+            let backlinePrior: String
+            let independentPriorStreams: Bool
             let trackedSamples: Int
             let trackedFallbacks: Int
             let restoredRollouts: Int
@@ -782,7 +1118,15 @@ final class BeliefSwitchLab {
         try encoder.encode(Episode(featureNames: names, score: score, labels: labels,
                                    searchDecisionMilliseconds: lab.searchDecisionMilliseconds, actorSide: learnerSide,
                                    forcedApplied: lab.appliedForcedSwitches.sorted(), searchOverrides: lab.searchOverrides,
-                                   beliefPrior: lab.priorMode, trackedSamples: lab.trackedSamples,
+                                   searchDepth: lab.searchDepth, searchQueries: lab.searchQueries,
+                                   querySchedule: lab.querySchedule, searchQueryTrace: lab.searchQueryTrace,
+                                   confirmLater: lab.confirmLater, confirmOpening: lab.confirmOpening,
+                                   searchProposals: lab.searchProposals, laterConfirmations: lab.laterConfirmations,
+                                   maximumQueries: lab.maximumQueries,
+                                   followupWorlds: lab.followupWorlds,
+                                   followupSearches: lab.followupSearches,
+                                   beliefPrior: lab.priorMode, backlinePrior: lab.backlinePrior,
+                                   independentPriorStreams: lab.independentPriorStreams, trackedSamples: lab.trackedSamples,
                                    trackedFallbacks: lab.trackedFallbacks, restoredRollouts: lab.restoredRollouts,
                                    beliefContinuation: lab.continuationMode))
             .write(to: URL(fileURLWithPath: path), options: .withoutOverwriting)
