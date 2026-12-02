@@ -85,6 +85,21 @@ nonisolated struct BattleSituation: Codable, Sendable {
     /// Seconds since "GO", and how many charged moves they've thrown at us before this one (for the shield net).
     var battleElapsed: TimeInterval?
     var shieldOpportunity = 0
+    /// What the battle has shown so far, for the learned battle net's memory of the opponent's play
+    /// (`BattleAdvisor.netCall`). Nil in recordings made before it.
+    var publicEvents: [BattlePublicEvent]?
+}
+
+/// A public battle event, timed in seconds since "GO" (`PublicBattleNet.Style` replays them).
+nonisolated enum BattlePublicEvent: Codable, Sendable, Equatable {
+    /// Their Pokémon on the field as shown, its HP share and their shields (nil: not read).
+    case visible(t: TimeInterval, opponent: String, hp: Double?, shields: Int?)
+    /// Fast moves under way again (our buttons back).
+    case running(t: TimeInterval)
+    /// A charged move began: ours (its banner, or their shield used first) or theirs (the shield prompt).
+    case chargeStarted(t: TimeInterval, ours: Bool)
+    /// Their charged move's name, from its banner.
+    case chargeResolved(t: TimeInterval, move: String)
 }
 
 /// A named value rather than a tuple so observed bench energy survives recording and replay.
@@ -153,28 +168,62 @@ nonisolated struct BattleOpponentState: Codable, Sendable, Equatable {
     var energyLow: Double? = nil
 }
 
-nonisolated struct BattleShieldAdvice: Equatable, Sendable {
+/// One alternative a decision weighed and its score, for the recording's calls.jsonl. Scores compare only
+/// within one call (a rollout's blended score, a net's logit, a sim rating); higher is better for that option.
+nonisolated struct BattleOption: Codable, Sendable, Equatable {
+    var label: String
+    var score: Double
+    /// How likely the situation it answers is (a shield call's incoming move), when the call weighs odds.
+    var odds: Double? = nil
+}
+
+/// Which rule or model made a call and what it weighed, so a recording can be diagnosed afterwards.
+nonisolated protocol BattleAdviceTrace {
+    /// The rule or model that made the call ("shield-net", "rollout", "endgame-solver", …).
+    var decider: String? { get set }
+    var options: [BattleOption] { get set }
+}
+
+nonisolated extension BattleAdviceTrace {
+    /// This advice, marked as made by `decider` after weighing `options`.
+    func by(_ decider: String, _ options: [BattleOption] = []) -> Self {
+        var copy = self
+        copy.decider = decider
+        copy.options = options
+        return copy
+    }
+}
+
+nonisolated struct BattleShieldAdvice: Equatable, Sendable, BattleAdviceTrace {
     let shield: Bool
     let reason: String
+    var decider: String? = nil
+    var options: [BattleOption] = []
 }
 
 /// A voluntary-switch decision: the Pokémon to switch to (species name), or nil to stay, and why.
-nonisolated struct BattleSwitchAdvice: Equatable, Sendable {
+nonisolated struct BattleSwitchAdvice: Equatable, Sendable, BattleAdviceTrace {
     let switchTo: String?
     let reason: String
+    var decider: String? = nil
+    var options: [BattleOption] = []
 }
 
 /// A throw decision: the move to throw now, or nil to hold (keep fast-moving), and why.
-nonisolated struct BattleThrowAdvice: Equatable, Sendable {
+nonisolated struct BattleThrowAdvice: Equatable, Sendable, BattleAdviceTrace {
     let move: String?
     let reason: String
     /// The move knocks them out even undercharged: stop the minigame at the first rating (NICE!), and
     /// get back to fast moves (energy for the next one) sooner.
     let undercharge: Bool
+    var decider: String?
+    var options: [BattleOption]
 
-    init(move: String?, reason: String, undercharge: Bool = false) {
+    init(move: String?, reason: String, undercharge: Bool = false, decider: String? = nil, options: [BattleOption] = []) {
         self.move = move
         self.reason = reason
         self.undercharge = undercharge
+        self.decider = decider
+        self.options = options
     }
 }

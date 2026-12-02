@@ -396,6 +396,7 @@ final class BattleRecorderModel {
             _ = await writer.finish(at: Date())
             if let shadow {
                 try? shadow.report().write(to: writer.folder.appending(path: "shadow.txt"), atomically: true, encoding: .utf8)
+                try? shadow.traceJSON()?.write(to: writer.folder.appending(path: "shadow.json"))
             }
         }
         shadowReader = nil

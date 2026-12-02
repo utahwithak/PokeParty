@@ -47,6 +47,8 @@ final class ScreenCoachSource {
     private(set) var errorMessage: String?
     /// The shadow battler's call right now ("Throw PSYSHOCK"); nil: fast moves.
     private(set) var shadowIntent: String?
+    /// The learned battle net's call beside it ("Shield · 98%"); shown only, never acted on.
+    private(set) var netIntent: String?
     /// Its calls this session, newest first.
     private(set) var shadowCalls: [ShadowBattler.Call] = []
     /// The opponent model's line for the opponent on the field (fast move, energy).
@@ -101,6 +103,7 @@ final class ScreenCoachSource {
         let sessionID = adviceTasks.startSession()
         errorMessage = nil
         shadowIntent = nil
+        netIntent = nil
         shadowCalls = []
         opponentLine = nil
         endgameCall = nil
@@ -367,6 +370,7 @@ final class ScreenCoachSource {
         _ = await writer.finish(at: Date())
         if let shadow {
             try? shadow.report().write(to: writer.folder.appending(path: "shadow.txt"), atomically: true, encoding: .utf8)
+            try? shadow.traceJSON()?.write(to: writer.folder.appending(path: "shadow.json"))
             // What Opponent Check had by the end, so a replay scores with the same knowledge.
             if let data = try? JSONEncoder().encode(shadow.knownOpponents) {
                 try? data.write(to: writer.folder.appending(path: "opponents.json"))
@@ -377,6 +381,7 @@ final class ScreenCoachSource {
     private func publish() {
         guard let shadow else { return }
         if shadowIntent != shadow.intent { shadowIntent = shadow.intent }
+        if netIntent != shadow.netIntent { netIntent = shadow.netIntent }
         let calls = Array(shadow.calls.reversed())
         if shadowCalls != calls { shadowCalls = calls }
         let line = shadow.opponentLine(at: ProcessInfo.processInfo.systemUptime - startUptime)

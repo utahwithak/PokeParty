@@ -316,7 +316,11 @@ final class BattleDriver {
         onDecisionInput?(decision)
         // The shadow battler hears about the tap now, as if the human had made it — except a shield answer: that's
         // only known to have taken when the prompt goes (and the count drops), so the offer keeps asking until then.
-        if case .shield = action {} else { shadow.click(x: action.target.x, y: action.target.y, at: t) }
+        if case .shield(let shield) = action {
+            shadow.noteBotShieldAnswer(shield, at: t)
+        } else {
+            shadow.click(x: action.target.x, y: action.target.y, at: t)
+        }
         if action != .fastMove {
             lastAction = Self.describe(action)
             onChange?()

@@ -76,3 +76,7 @@ rl/PokePartyCore_BattleCore.bundle/
 # Battle capture screenshots (local only, never commit)
 PokePartyTests/Fixtures/BattleCapture/*.jpg
 PokePartyTests/Fixtures/BattleCapture/provenance.json
+
+# Generated battle-video reviews stay local.
+tools/battle-video/reviews/
+tools/battle-video/creators.json

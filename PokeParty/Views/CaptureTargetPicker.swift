@@ -26,7 +26,7 @@ struct CaptureTargetPicker: View {
             }
         }
         .fixedSize()
-        .help("Device Hub shows each phone in its own window; open its View Screen for a phone to list it here. Android phones are listed while `adb devices` shows them.")
+        .help("Device Hub shows each phone in its own window; open its View Screen for a phone to list it here. Android phones are listed while adb devices shows them.")
         // Windows open and close while the view is up; listing them is cheap.
         .task {
             while !Task.isCancelled {

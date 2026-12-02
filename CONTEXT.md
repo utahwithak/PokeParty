@@ -148,6 +148,12 @@ Recently reworked. Notable structure:
   from about 18 to 61 GiB. Current files and external backups are preserved.
   All 145 Python tests pass, including exact archive roundtrip and refusal to
   remove modified artifacts during cleanup retry.
+- `BattleCore.PublicBattleNet` runs the autonomous league's research champion (round 951) outside the CLI:
+  a parity-verified port of the agent's features (frozen species/move codes and ranked prior in
+  `battle_agent_catalog.json`). `BattleAdvisor.netCall` builds its observation from `BattleSituation`
+  (opponent-style memory from `publicEvents`); `ShadowBattler` records its call beside every coach call
+  and the replay report prints "Net vs coach". Great League only; shown in the HUD, never acted on.
+  On 85 recordings it always throws, shields and switches (shield 53%, switch 14% agreement).
 - `rl/review_battler.py` exports paired regression matchups and verifies their
   replay outcomes against captured data/models. The practice replay CLI's
   `--decision-trace` option reconstructs observations from older recordings,

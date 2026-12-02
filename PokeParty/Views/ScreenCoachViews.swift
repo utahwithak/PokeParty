@@ -115,6 +115,11 @@ struct ShadowCallCard: View {
                 if let reason = parts.reason {
                     instruction(reason, icon: "lightbulb.fill", color: tint == .secondary ? .yellow : tint)
                 }
+                if let net = source.netIntent {
+                    instruction(String(localized: "Learned net: \(net)",
+                                       comment: "Battle HUD: the outcome-trained battle net's call beside the coach's"),
+                                icon: "brain", color: .secondary)
+                }
             } else {
                 Text("Start Read Screen (below) to get calls for throws, shields and switches as you play.")
                     .font(.callout)

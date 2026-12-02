@@ -40,6 +40,9 @@ nonisolated struct BattleAdvisor: Sendable {
     private let team: [Member]
     /// Throw calls refined by the learned throw nets (`LearnedThrow`); nil: the rules alone.
     var learnedThrow: LearnedThrow? = LearnedThrow.bundled
+    /// The outcome-trained battle net (`PublicBattleNet`), for its calls beside the coach's (`netCall`).
+    /// Great League only: it was trained there. Nil: none.
+    var publicNet: PublicBattleNet?
     /// Our team's species names, for matching the battle's names to the party screen's nicknames.
     var teamNames: [String] { team.map { $0.names[0] } }
     /// Each member's fast move by species name (whose effectiveness labels are ours: `OpponentTracker.ourEffect`).
@@ -80,7 +83,14 @@ nonisolated struct BattleAdvisor: Sendable {
         self.moves = Dictionary(moves.map { ($0.moveId, $0) }, uniquingKeysWith: { a, _ in a })
         moveIdsByName = Dictionary(moves.map { (ObservationTextMatching.moveKey($0.name), $0.moveId) }, uniquingKeysWith: { a, _ in a })
         self.cpCap = cpCap
+        // Today's top ranked fill in priors for species the net's frozen catalog lacks.
+        publicNet = PublicBattleNet.bundled(pokemon: pokemon, moves: moves,
+                                            fallbackRankings: rankings.prefix(Self.netFallbackPriors).map { ($0.speciesId, $0.moveset) })
+            .flatMap { $0.cpCap == cpCap ? $0 : nil }
     }
+
+    /// Ranked species given a prior when the net's own catalog has none.
+    static let netFallbackPriors = 300
 
     /// A shielded hit must be worth this much more battle rating (0–1000) than tanking it: the 1v1 sim
     /// doesn't value a shield kept for the back line. A guess, not tuned.
@@ -105,7 +115,7 @@ nonisolated struct BattleAdvisor: Sendable {
     var usesShieldNet: Bool { shieldsByNet && nets.shield != nil }
 
     func shield(_ c: BattleSituation) -> BattleShieldAdvice? {
-        if let left = c.myShields, left <= 0 { return .init(shield: false, reason: "no shields left") }
+        if let left = c.myShields, left <= 0 { return BattleShieldAdvice(shield: false, reason: "no shields left").by("no-shields") }
         guard var me = ourPokemon(c), var them = theirPokemon(c) else { return nil }
         me.startingShields = c.myShields ?? 1
         them.startingShields = c.opponentShields ?? 1
@@ -125,7 +135,7 @@ nonisolated struct BattleAdvisor: Sendable {
         // Done for even if shielded — it faints before reaching a move, and its fast moves would barely
         // scratch them — while others are still to come: let it go, the shield is for them.
         if 3 - c.myFainted.count > 1, let doomed = doomedEvenShielded(me, them, moves) {
-            return .init(shield: false, reason: doomed)
+            return BattleShieldAdvice(shield: false, reason: doomed).by("doomed-even-shielded")
         }
         // Last against last: the 1v1 sim is the rest of the game, so weigh each choice by how often it wins over the
         // moves they could be throwing — not by the likeliest move's own call. A wrong guess costs differently
@@ -140,7 +150,7 @@ nonisolated struct BattleAdvisor: Sendable {
         if !shieldsByNet, (c.myShields ?? 0) >= 2 {
             let big = zip(verdicts, odds).filter { $0.0.share >= Self.bigHit }
             if big.map(\.1).reduce(0, +) >= 0.5, let worst = big.max(by: { $0.0.share < $1.0.share })?.0 {
-                return .init(shield: true, reason: "two shields: \(share(worst)) is too much to tank")
+                return BattleShieldAdvice(shield: true, reason: "two shields: \(share(worst)) is too much to tank").by("two-shields-big-hit")
             }
         }
         // Otherwise the learned shield net, when it's the one in use.
@@ -148,28 +158,35 @@ nonisolated struct BattleAdvisor: Sendable {
             return netShield(net, me: me, them: them, moves: moves, odds: odds, c)
         }
         let shield = verdicts.filter(\.shield), take = verdicts.filter { !$0.shield }
+        // The 1v1 sim's rating either way, per incoming move.
+        let simOptions = zip(verdicts, odds).flatMap { v, p in
+            [BattleOption(label: "\(v.name) shield", score: Double(v.ratingShield), odds: p),
+             BattleOption(label: "\(v.name) tank", score: Double(v.ratingTake), odds: p)]
+        }
         if take.isEmpty {
-            return .init(shield: true, reason: shield.first(where: \.lethal).map { "\($0.name) would faint you" }
-                         ?? shield.map(share).joined(separator: " / "))
+            return BattleShieldAdvice(shield: true, reason: shield.first(where: \.lethal).map { "\($0.name) would faint you" }
+                                      ?? shield.map(share).joined(separator: " / ")).by("sim-1v1", simOptions)
         }
         if shield.isEmpty {
             // A boost worth tanking: say so (the sim saw what it sets up).
             if let boost = take.first(where: \.boosts) {
-                return .init(shield: false, reason: "tank \(share(boost)), save the shield for what follows")
+                return BattleShieldAdvice(shield: false, reason: "tank \(share(boost)), save the shield for what follows").by("sim-1v1", simOptions)
             }
-            return .init(shield: false, reason: "tank it: " + take.map(share).joined(separator: " / "))
+            return BattleShieldAdvice(shield: false, reason: "tank it: " + take.map(share).joined(separator: " / ")).by("sim-1v1", simOptions)
         }
         if let lethal = shield.first(where: \.lethal) {
-            return .init(shield: true, reason: "\(lethal.name) would faint you")
+            return BattleShieldAdvice(shield: true, reason: "\(lethal.name) would faint you").by("sim-1v1", simOptions)
         }
         // Mixed: which one is it likely to be?
         let shieldOdds = zip(verdicts, odds).filter { $0.0.shield }.map(\.1).reduce(0, +)
         func pct(_ p: Double) -> String { "\(Int((p * 100).rounded()))%" }
         let detail = zip(verdicts, odds).map { "\(share($0.0)) (\(pct($0.1)))" }.joined(separator: " / ")
         if shieldOdds >= 0.5 {
-            return .init(shield: true, reason: "likely \(shield.map(\.name).joined(separator: " / ")): \(detail)")
+            return BattleShieldAdvice(shield: true, reason: "likely \(shield.map(\.name).joined(separator: " / ")): \(detail)")
+                .by("sim-1v1", simOptions)
         }
-        return .init(shield: false, reason: "likely \(take.map(\.name).joined(separator: " / ")): \(detail)")
+        return BattleShieldAdvice(shield: false, reason: "likely \(take.map(\.name).joined(separator: " / ")): \(detail)")
+            .by("sim-1v1", simOptions)
     }
 
     /// Shield or take in a 1v1 endgame: the choice that wins more often over `odds` (a rating over 500 is a win),
@@ -182,8 +199,9 @@ nonisolated struct BattleAdvisor: Sendable {
         let wins = { (pick: (Verdict) -> Int) in zip(verdicts, odds).filter { pick($0.0) > 500 }.map(\.1).reduce(0, +) }
         func pct(_ p: Double) -> String { "\(Int((p * 100).rounded()))%" }
         let detail = "shielding wins \(pct(wins(\.ratingShield))), tanking \(pct(wins(\.ratingTake)))"
-        return .init(shield: shield > take, reason: "last vs last: \(detail) — "
-                     + zip(verdicts, odds).map { "\($0.0.name) \(pct($0.1))" }.joined(separator: " / "))
+        return BattleShieldAdvice(shield: shield > take, reason: "last vs last: \(detail) — "
+                                  + zip(verdicts, odds).map { "\($0.0.name) \(pct($0.1))" }.joined(separator: " / "))
+            .by("endgame-1v1", [BattleOption(label: "shield", score: shield), BattleOption(label: "tank", score: take)])
     }
 
     /// The learned shield policy's call: for each move they could afford, its decision on the state the game
@@ -192,7 +210,7 @@ nonisolated struct BattleAdvisor: Sendable {
     private func netShield(_ net: ShieldPolicyNet, me: BattlePokemon, them: BattlePokemon, moves: [BattleMove],
                            odds: [Double], _ c: BattleSituation) -> BattleShieldAdvice {
         let timeIndex = ShieldObservation.featureNames.firstIndex(of: "time_frac")
-        var shieldOdds = 0.0, parts: [String] = []
+        var shieldOdds = 0.0, parts: [String] = [], options: [BattleOption] = []
         for (move, p) in zip(moves, odds) {
             var attacker = them
             attacker.energy = max(0, them.energy - move.energy)
@@ -205,9 +223,11 @@ nonisolated struct BattleAdvisor: Sendable {
             let logit = net.logit(features, context: ShieldObservation.context(defenderOthers: mineLeft, attackerOthers: theirsLeft,
                                                                                  defenderOthersHP: max(0, benchHP)))
             if logit > 0 { shieldOdds += p }
+            options.append(BattleOption(label: "\(move.name) shield", score: logit, odds: p))
             parts.append("\(move.name) \(logit > 0 ? "shield" : "tank") (\(Int((p * 100).rounded()))%)")
         }
-        return .init(shield: shieldOdds >= 0.5, reason: "net: " + parts.joined(separator: " / "))
+        return BattleShieldAdvice(shield: shieldOdds >= 0.5, reason: "net: " + parts.joined(separator: " / "))
+            .by("shield-net", options)
     }
 
     /// A hit at least this big (share of current HP) is shielded while both shields are left.
@@ -470,8 +490,9 @@ nonisolated struct BattleAdvisor: Sendable {
         // live 2026-11-29 Xerneas swapped to Metagross into Ho-Oh, on Ho-Oh's 0.4 s-old fast move, and Incinerate
         // burned it down. Hold unless staying loses badly whichever fast move it turns out to be.
         if !fastMoveKnown(c), !losesBadlyWhateverFastMove(c) {
-            return .init(switchTo: nil, reason: String(localized: "stay: their fast move isn't seen yet",
-                                                       comment: "Battle advice: no voluntary switch before the opponent's fast move has been observed."))
+            return BattleSwitchAdvice(switchTo: nil, reason: String(localized: "stay: their fast move isn't seen yet",
+                                                                    comment: "Battle advice: no voluntary switch before the opponent's fast move has been observed."))
+                .by("fast-move-unseen")
         }
         if let shredded = shreddedSwap(c) { return shredded }
         if let doomed = doomedSwap(c) { return doomed }
@@ -485,20 +506,24 @@ nonisolated struct BattleAdvisor: Sendable {
         stay.locked = true
         let stayScore = await score(stay, against: fields)
         var best: (name: String, score: Double)?
+        var options = [BattleOption(label: "stay", score: stayScore)]
         for j in s.mine.indices where j != s.myActive {
             guard !Task.isCancelled else { return nil }
             var line = base
             line.lead = j
             line.swappingIn = true
             let value = await score(line, against: fields)
+            options.append(BattleOption(label: s.mine[j].speciesName, score: value))
             if value > best?.score ?? -1 { best = (s.mine[j].speciesName, value) }
         }
         func pct(_ x: Double) -> String { "\(Int((x * 100).rounded()))" }
         guard !Task.isCancelled else { return nil }
         guard let best, best.score - stayScore >= Self.switchMargin else {
-            return .init(switchTo: nil, reason: "stay \(pct(stayScore))" + (best.map { " vs \($0.name) \(pct($0.score))" } ?? ""))
+            return BattleSwitchAdvice(switchTo: nil, reason: "stay \(pct(stayScore))" + (best.map { " vs \($0.name) \(pct($0.score))" } ?? ""))
+                .by("rollout", options)
         }
-        return .init(switchTo: best.name, reason: "\(best.name) \(pct(best.score)) vs stay \(pct(stayScore))")
+        return BattleSwitchAdvice(switchTo: best.name, reason: "\(best.name) \(pct(best.score)) vs stay \(pct(stayScore))")
+            .by("rollout", options)
     }
 
     /// Answer a locked-in opponent with the bench when our active is the only remaining answer
@@ -555,7 +580,8 @@ nonisolated struct BattleAdvisor: Sendable {
     /// Keep a matchup we can win from the tracked state, regardless of sampled back-line advantages.
     private func winningMatchup(_ c: BattleSituation) -> BattleSwitchAdvice? {
         guard let battle = stayingIn(c), battle.pokemon[0].hp > 0, battle.pokemon[1].hp <= 0 else { return nil }
-        return .init(switchTo: nil, reason: String(localized: "stay: winning the current matchup", comment: "Battle advice: keep the active Pokémon because it wins against the current opponent."))
+        return BattleSwitchAdvice(switchTo: nil, reason: String(localized: "stay: winning the current matchup", comment: "Battle advice: keep the active Pokémon because it wins against the current opponent."))
+            .by("winning-matchup")
     }
 
     /// The current 1v1 played out from the tracked state, ours staying in. Nil without a bench to switch to,
@@ -626,7 +652,7 @@ nonisolated struct BattleAdvisor: Sendable {
         guard let best = s.mine.indices.filter({ $0 != s.myActive }).map({ ($0, rating($0, switching: true)) })
             .max(by: { $0.1 < $1.1 }), best.1 >= Self.shreddedBackup, best.1 - stay >= Self.shreddedGain else { return nil }
         let name = s.mine[best.0].speciesName
-        return .init(switchTo: name, reason: "shredded: \(them.fastMove.name) is super effective on \(active.speciesName) (1v1 \(stay); \(name) \(best.1))")
+        return BattleSwitchAdvice(switchTo: name, reason: "shredded: \(them.fastMove.name) is super effective on \(active.speciesName) (1v1 \(stay); \(name) \(best.1))").by("shredded-swap")
     }
 
     /// `shreddedSwap`: staying loses the 1v1 at least this badly (rating, 500 = even), the backup reaches this, and
@@ -664,7 +690,7 @@ nonisolated struct BattleAdvisor: Sendable {
         }
         guard theirTime < ourTime else { return nil }
         let other = s.mine[1 - s.myActive].speciesName
-        return .init(switchTo: other, reason: "\(me.speciesName) faints before \(cheapest.name) (~\(Int(theirTime.rounded()))s vs \(Int(ourTime.rounded()))s): swap so they can't farm it; it can come back to take a hit")
+        return BattleSwitchAdvice(switchTo: other, reason: "\(me.speciesName) faints before \(cheapest.name) (~\(Int(theirTime.rounded()))s vs \(Int(ourTime.rounded()))s): swap so they can't farm it; it can come back to take a hit").by("doomed-swap")
     }
 
     /// The forced pick after a faint: whichever of our others plays out best from here, staying in against their
@@ -702,7 +728,7 @@ nonisolated struct BattleAdvisor: Sendable {
             revealed.append(p)
         }
         if revealed.isEmpty { revealed = [them] }
-        guard mine.count > 1 else { return .init(switchTo: mine.first?.speciesName, reason: "only one left") }
+        guard mine.count > 1 else { return BattleSwitchAdvice(switchTo: mine.first?.speciesName, reason: "only one left").by("only-one-left") }
         if c.hasKnownRemainingTeam {
             var pickSituation = c
             pickSituation.myHP = myHP[0] ?? 1
@@ -714,9 +740,10 @@ nonisolated struct BattleAdvisor: Sendable {
                 state.mustPick = true
                 let analysis = EndgameSolver.analyze(state)
                 if let win = analysis.wins.first, case .switchTo(let j) = win.action {
-                    return .init(switchTo: state.mine[j].speciesName,
-                                 reason: String(localized: "win con: this replacement keeps a winning continuation",
-                                                comment: "Battle bot replacement advice from a search of the known teams"))
+                    return BattleSwitchAdvice(switchTo: state.mine[j].speciesName,
+                                              reason: String(localized: "win con: this replacement keeps a winning continuation",
+                                                             comment: "Battle bot replacement advice from a search of the known teams"))
+                        .by("endgame-solver")
                 }
             }
         }
@@ -735,7 +762,8 @@ nonisolated struct BattleAdvisor: Sendable {
         guard !Task.isCancelled else { return nil }
         scored.sort { $0.score > $1.score }
         func pct(_ x: Double) -> String { "\(Int((x * 100).rounded()))" }
-        return .init(switchTo: scored[0].name, reason: scored.map { "\($0.name) \(pct($0.score))" }.joined(separator: " vs "))
+        return BattleSwitchAdvice(switchTo: scored[0].name, reason: scored.map { "\($0.name) \(pct($0.score))" }.joined(separator: " vs "))
+            .by("rollout", scored.map { BattleOption(label: $0.name, score: $0.score) })
     }
 
     /// Shield or not, from the whole battle: for each move they may have thrown, the rest of the game is
@@ -746,7 +774,7 @@ nonisolated struct BattleAdvisor: Sendable {
     /// Nil when the state can't be set up (team / opponent unknown); then the quick call stands.
     func shieldByRollout(_ c: BattleSituation) async -> BattleShieldAdvice? {
         guard !Task.isCancelled else { return nil }
-        if let left = c.myShields, left <= 0 { return .init(shield: false, reason: "no shields left") }
+        if let left = c.myShields, left <= 0 { return BattleShieldAdvice(shield: false, reason: "no shields left").by("no-shields") }
         // Search the actual remaining team first, including on neutral, nonlethal hits. The learned
         // policy must not spend a shield that belongs to a proven farm-down / back-line continuation.
         if let advice = winningShield(c) { return advice }
@@ -843,24 +871,27 @@ nonisolated struct BattleAdvisor: Sendable {
         // scored a double super-effective Energy Ball on Gastrodon 10 vs 10 and talked the net's shield out of it.
         if !outcomes.contains(where: \.lethal), wantShield.isEmpty { return nil }
         let detail = outcomes.map { "\($0.name) \(pct($0.shield)) vs \(pct($0.take))" }.joined(separator: ", ")
+        let options = zip(outcomes, odds).flatMap { o, p in
+            [BattleOption(label: "\(o.name) shield", score: o.shield, odds: p), BattleOption(label: "\(o.name) tank", score: o.take, odds: p)]
+        }
         if wantShield.count == outcomes.count {
-            return .init(shield: true, reason: "3v3 shield vs tank: \(detail)")
+            return BattleShieldAdvice(shield: true, reason: "3v3 shield vs tank: \(detail)").by("rollout", options)
         }
         if wantShield.isEmpty {
             if let ko = outcomes.first(where: { $0.lethal }), let next = ko.next {
-                return .init(shield: false, reason: "tank the KO, \(next) comes in: \(detail)")
+                return BattleShieldAdvice(shield: false, reason: "tank the KO, \(next) comes in: \(detail)").by("rollout", options)
             }
-            return .init(shield: false, reason: "3v3 shield vs tank: \(detail)")
+            return BattleShieldAdvice(shield: false, reason: "3v3 shield vs tank: \(detail)").by("rollout", options)
         }
         // Mixed: a lethal one that's clearly worth it is shielded; else shield when the moves worth it are the likelier.
         if wantShield.contains(where: \.lethal) {
-            return .init(shield: true, reason: "3v3, a KO worth shielding: \(detail)")
+            return BattleShieldAdvice(shield: true, reason: "3v3, a KO worth shielding: \(detail)").by("rollout", options)
         }
         let shieldOdds = zip(outcomes, odds).filter { o, _ in o.shield - o.take >= Self.rolloutMargin }.map(\.1).reduce(0, +)
         if shieldOdds >= 0.5 {
-            return .init(shield: true, reason: "3v3, likely \(wantShield.map(\.name).joined(separator: " / ")): \(detail)")
+            return BattleShieldAdvice(shield: true, reason: "3v3, likely \(wantShield.map(\.name).joined(separator: " / ")): \(detail)").by("rollout", options)
         }
-        return .init(shield: false, reason: "3v3, likely the lighter one: \(detail)")
+        return BattleShieldAdvice(shield: false, reason: "3v3, likely the lighter one: \(detail)").by("rollout", options)
     }
 
     /// The opponent teams every option is played against (the same ones for each, so the gap between
@@ -1032,7 +1063,7 @@ nonisolated struct BattleAdvisor: Sendable {
         var current = me
         current.energy = Int((c.myEnergy ?? 0).rounded())
         if let urgent = ThrowRules.urgentThrow(current, them, decisionDelay: c.lookAhead) {
-            return .init(move: urgent.move, reason: urgent.reason)
+            return BattleThrowAdvice(move: urgent.move, reason: urgent.reason, decider: "urgent-throw")
         }
         let call: ThrowRules.Call
         if let learnedThrow {
@@ -1047,7 +1078,8 @@ nonisolated struct BattleAdvisor: Sendable {
         if call.move != nil, let farm = farmCatcher(c, me: me, them: them) { return farm }
         if call.move != nil, let watch = catchWatch(c, me: me, them: them) { return watch }
         let efficient = ThrowRules.replacingDominatedMove(call, me: current, them: them)
-        return .init(move: efficient.move, reason: efficient.reason, undercharge: efficient.undercharge)
+        return BattleThrowAdvice(move: efficient.move, reason: efficient.reason, undercharge: efficient.undercharge,
+                                 decider: learnedThrow != nil ? "throw-net" : "throw-rules")
     }
 
     /// Search the known remaining teams with their carried resources. Run off the main thread.
@@ -1154,9 +1186,10 @@ nonisolated struct BattleAdvisor: Sendable {
         let indices = incoming.compactMap { move in state.them.chargedMoves.firstIndex(where: { $0.moveId == move.moveId }) }
         let analysis = EndgameSolver.analyzeShield(state, moves: indices, budget: budget)
         guard let shield = analysis.decision else { return nil }
-        return .init(shield: shield, reason: shield
-                     ? String(localized: "win con: shielding preserves a winning continuation", comment: "Battle bot shield advice from a search of the known teams")
-                     : String(localized: "win con: take the hit and keep the shield", comment: "Battle bot found a winning continuation without shielding"))
+        return BattleShieldAdvice(shield: shield, reason: shield
+                                  ? String(localized: "win con: shielding preserves a winning continuation", comment: "Battle bot shield advice from a search of the known teams")
+                                  : String(localized: "win con: take the hit and keep the shield", comment: "Battle bot found a winning continuation without shielding"))
+            .by("endgame-solver")
     }
 
     /// `values` keyed by team index with `index` taken out: the ones after it move down one.
@@ -1186,7 +1219,7 @@ nonisolated struct BattleAdvisor: Sendable {
         let worst = them.chargedMoves.filter { $0.energy <= them.energy + hits * them.fastMove.energyGain }
             .map { me.shields > 0 ? 0 : DamageCalculator.damage(them, me, $0) }.max() ?? 0
         guard fast + worst < me.hp else { return nil }
-        return .init(move: nil, reason: "farm the catcher: \(me.fastMove.name) KOs \(c.opponent) in \(moves), keep the charged move")
+        return BattleThrowAdvice(move: nil, reason: "farm the catcher: \(me.fastMove.name) KOs \(c.opponent) in \(moves), keep the charged move").by("farm-catcher")
     }
 
     /// The catch: they've saved a nearly fainted Pokémon, have no shields, and sit on energy they could have
@@ -1215,7 +1248,7 @@ nonisolated struct BattleAdvisor: Sendable {
             $0.energy <= them.energy + hits * them.fastMove.energyGain && DamageCalculator.damage(them, me, $0) >= me.hp
         }) { return nil }
         let left = max(1, Int(ceil((window - readyFor) / (Double(me.fastMove.cooldown) / 1000))))
-        return .init(move: nil, reason: "catch watch: \(who), no shields — farm \(left) more" + (them.fastMove.cooldown >= 1000 ? " or throw mid-\(them.fastMove.name)" : ""))
+        return BattleThrowAdvice(move: nil, reason: "catch watch: \(who), no shields — farm \(left) more" + (them.fastMove.cooldown >= 1000 ? " or throw mid-\(them.fastMove.name)" : "")).by("catch-watch")
     }
 
     private static func hp(_ fraction: Double?, of pokemon: BattlePokemon) -> Int {
@@ -1283,5 +1316,124 @@ nonisolated struct BattleAdvisor: Sendable {
             ?? MatchupSimulator.optimalStats(for: combatant, cpCap: cpCap)
         guard let stats else { return nil }
         return MatchupSimulator.makeBattlePokemon(combatant, stats: stats, movesById: moves, shields: shields ?? 1)
+    }
+}
+
+// MARK: - Learned battle net
+
+/// The learned net's call at one decision, phrased as the coach's calls are ("throw X", "hold", "shield",
+/// "not shield", "stay", "switch to X", "pick X").
+nonisolated struct BattleNetCall: Equatable, Sendable {
+    var intended: String
+    /// The net's probability for that action.
+    var probability: Double
+    /// Its expected result from here (−1 loss … +1 win).
+    var value: Double
+}
+
+nonisolated extension BattleAdvisor {
+    /// What the learned battle net would do. `kind` `.switch` with `fainted` set is a forced pick. Nil: no net,
+    /// or the state is missing something it needs (our active Pokémon, the opponent, a species outside its prior).
+    func netCall(_ kind: PublicBattleNet.Kind, _ c: BattleSituation, fainted: String? = nil) -> BattleNetCall? {
+        guard let net = publicNet else { return nil }
+        let forced = kind == .switch && fainted != nil
+        let active: Int?
+        if let fainted {
+            let key = PokemonNameMatching.speciesKey(fainted)
+            active = team.indices.first { m in team[m].names.contains { PokemonNameMatching.speciesKey($0).hasPrefix(key) || PokemonNameMatching.matches($0, fainted) } }
+        } else {
+            active = ourIndex(c)
+        }
+        guard let active, let them = theirPokemon(c) else { return nil }
+        let alive = Set(aliveMembers(c, active: active))
+        func id(_ p: BattlePokemon) -> String { p.shadow && !p.speciesId.hasSuffix("_shadow") ? p.speciesId + "_shadow" : p.speciesId }
+        func bar(_ hp: Double?) -> Double { (10 * min(max(hp ?? 1, 0), 1)).rounded() / 10 }
+        func moveIds(_ names: [String]) -> [String] {
+            var ids: [String] = []
+            for name in names { if let id = moveIdsByName[ObservationTextMatching.moveKey(name)], !ids.contains(id) { ids.append(id) } }
+            return Array(ids.prefix(2))
+        }
+        let own = team.indices.map { m -> KnownCombatantState in
+            let b = team[m].battler
+            let hp = m == active ? (forced ? 0 : c.myHP ?? 1) : benchHP(c, member: m) ?? 1
+            let energy = m == active ? c.myEnergy : self.energy(c, member: m)
+            return KnownCombatantState(species: id(b), fast: b.fastMove.moveId, charged: b.chargedMoves.map(\.moveId),
+                                       attack: b.stats.atk, defense: b.stats.def, maxHP: b.stats.hp, hp: min(max(hp, 0), 1),
+                                       energy: min(100, max(0, Int((energy ?? 0).rounded()))), buffs: [0, 0],
+                                       alive: m == active ? !forced : alive.contains(m))
+        }
+        let opponent = PublicBattleNet.Seen(species: id(them), hpBar: bar(c.opponentHP), charged: moveIds(c.opponentSeenMoves),
+                                            knownFainted: false)
+        // Every one seen (the active one as it is now), as the training ledger keeps them: by species id.
+        var history: [String: PublicBattleNet.Seen] = [:]
+        for (i, o) in c.opponents.enumerated() {
+            guard i != c.opponentActive, let p = opponentPokemon(name: o.name, form: o.form, fastMove: o.fastMove,
+                                                                 seenMoves: o.seenMoves, shields: c.opponentShields,
+                                                                 known: c.knownOpponents) else { continue }
+            history[id(p)] = .init(species: id(p), hpBar: o.fainted ? 0 : bar(o.hp), charged: moveIds(o.seenMoves), knownFainted: o.fainted)
+        }
+        history[opponent.species] = opponent
+        let clock = Int(((c.battleElapsed ?? 0) * 1000).rounded())
+        let timing = kind == .switch
+            ? SwitchTiming(ownCooldown: forced ? Int((c.mySwitchIn * 1000).rounded()) : 0,
+                           opponentCooldown: Int((c.opponentSwitchIn * 1000).rounded()), ownFast: nil, opponentFast: nil,
+                           afterChargedMove: false)
+            : SwitchTiming(ownCooldown: 0, opponentCooldown: 0, ownFast: nil, opponentFast: nil, afterChargedMove: false)
+        let observation = PublicBattleNet.Observation(
+            own: own, active: active, ownShields: c.myShields ?? 1, opponentShields: c.opponentShields ?? 1, opponent: opponent,
+            history: history.values.sorted { $0.species < $1.species }.suffix(3).map { $0 },
+            opponentOthers: min(2, max(0, (c.opponentAlive ?? 3) - 1)), mandatory: forced,
+            locked: kind == .switch && timing.opponentCooldown > 0, clock: clock, timing: timing,
+            styleMemory: netStyle(c, net: net, current: opponent, clock: clock))
+        let legal: [Int]
+        switch kind {
+        case .throw:
+            let ready = team[active].battler.chargedMoves.indices.filter { i in
+                c.myReady.contains { ObservationTextMatching.sameMove($0, team[active].battler.chargedMoves[i].name) }
+            }
+            guard !ready.isEmpty else { return nil }
+            legal = [0] + ready.map { $0 + 1 }
+        case .shield:
+            legal = (c.myShields ?? 0) > 0 ? [0, 1] : [0]
+        case .switch:
+            legal = observation.switchLegal
+        }
+        guard !legal.isEmpty, let decision = net.decide(.init(observation: observation, kind: kind, legal: legal,
+                                                               opportunity: kind == .shield ? c.shieldOpportunity : 0))
+        else { return nil }
+        let a = decision.action
+        let intended: String
+        switch kind {
+        case .throw: intended = a == 0 ? "hold" : "throw \(team[active].battler.chargedMoves[a - 1].name)"
+        case .shield: intended = a == 1 ? "shield" : "not shield"
+        case .switch:
+            let name = a == 0 ? nil : team[observation.backups[a - 1]].names[0]
+            intended = forced ? "pick \(name ?? "?")" : name.map { "switch to \($0)" } ?? "stay"
+        }
+        return BattleNetCall(intended: intended, probability: decision.probabilities[a], value: decision.value)
+    }
+
+    /// The opponent's visible play so far (`BattleSituation.publicEvents`), as the net's training observer kept it.
+    private func netStyle(_ c: BattleSituation, net: PublicBattleNet, current: PublicBattleNet.Seen, clock: Int) -> PublicBattleNet.Style {
+        var style = PublicBattleNet.Style()
+        var species: String?
+        func ms(_ t: TimeInterval) -> Int { max(0, Int((t * 1000).rounded())) }
+        for event in c.publicEvents ?? [] {
+            switch event {
+            case .visible(let t, let name, let hp, let shields):
+                let p = opponentPokemon(name: name, fastMove: nil, seenMoves: [], shields: nil, known: c.knownOpponents)
+                species = p.map { $0.shadow && !$0.speciesId.hasSuffix("_shadow") ? $0.speciesId + "_shadow" : $0.speciesId } ?? name
+                style.visible(species: species ?? name, hp: hp, shields: shields, at: ms(t))
+            case .running(let t):
+                style.running(at: ms(t))
+            case .chargeStarted(let t, let ours):
+                style.chargeStarted(ours: ours, at: ms(t))
+            case .chargeResolved(let t, let name):
+                guard let move = moveIdsByName[ObservationTextMatching.moveKey(name)].flatMap({ net.move($0) }) else { continue }
+                style.chargeResolved(move, ranked: species.map { net.publicMoves(of: $0) } ?? [], at: ms(t))
+            }
+        }
+        style.visible(species: current.species, hp: current.hpBar, shields: c.opponentShields, at: max(clock, style.clock))
+        return style
     }
 }

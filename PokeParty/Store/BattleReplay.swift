@@ -210,6 +210,8 @@ nonisolated enum BattleReplay {
             + energy.report() + shadow.report() + opponentReport(shadow, catalog: catalog)
             + "\nScreen crop (bezel in pixels):\n" + (cropper.summary.isEmpty ? "  none found" : cropper.summary) + "\n"
         try? text.write(to: folder.appending(path: "replay-summary.txt"), atomically: true, encoding: .utf8)
+        // Recomputed calls, kept apart from the live shadow.json (what the bot really did).
+        try? shadow.traceJSON()?.write(to: folder.appending(path: "replay-shadow.json"))
         return Summary(text: text, frames: processed)
     }
 
@@ -441,6 +443,7 @@ nonisolated enum BattleReplay {
             try JSONSerialization.data(withJSONObject: metadata, options: [.sortedKeys])
                 .write(to: decisionTrace.appendingPathExtension("metadata.json"), options: .withoutOverwriting)
         }
+        try? shadow.traceJSON()?.write(to: folder.appending(path: "replay-shadow.json"))
         return switches.report() + shields.report() + energy.report() + shadow.report() + opponentReport(shadow, catalog: catalog)
             + "\nTracked state for the HUD coach (every 10 s):\n" + trackedLines.map { "  " + $0 }.joined(separator: "\n") + "\n"
             + "\nBot taps if driving (\(fastTaps) snapshots with a fast-move tap due):\n" + tapLines.map { "  " + $0 }.joined(separator: "\n") + "\n"

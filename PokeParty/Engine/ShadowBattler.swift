@@ -28,8 +28,8 @@ import Foundation
 
 nonisolated struct ShadowBattler: Sendable {
     /// One choice the game offered, what we'd have done, and what the human did.
-    struct Call: Equatable, Sendable {
-        enum Kind: String, Sendable { case charge, shield, forcedSwitch, `switch` }
+    struct Call: Equatable, Sendable, Codable {
+        enum Kind: String, Sendable, Codable { case charge, shield, forcedSwitch, `switch` }
         var kind: Kind
         /// When the choice came up (a move turned ready, the shield offer, the prompt).
         var t: TimeInterval
@@ -46,12 +46,27 @@ nonisolated struct ShadowBattler: Sendable {
         /// When the human acted (a tap); nil for "did nothing".
         var humanAt: TimeInterval?
         var agrees: Bool?
+        /// The learned battle net's call at the same moment (`BattleAdvisor.netCall`), and its probability.
+        var net: String?
+        var netP: Double?
+        /// The rule or model behind `intended`, and the options it scored (`BattleAdviceTrace`); nil/empty for the
+        /// built-in rules (first option, shield while shields last).
+        var decider: String?
+        var options: [BattleOption] = []
+
+        /// Takes `advice`'s reason, decider and scored options.
+        mutating func explain(by advice: some BattleAdviceTrace, reason: String) {
+            self.reason = reason
+            decider = advice.decider
+            options = advice.options
+        }
 
         var line: String {
             let delay = humanAt.map { String(format: " +%.2fs", $0 - t) } ?? ""
             let verdict = agrees.map { $0 ? "agree" : "DIFFER" } ?? "open"
             let later = botAt.map { String(format: ", then +%.2fs throw \(move ?? "?")", $0 - t) + (botReason.map { " (\($0))" } ?? "") } ?? ""
-            return String(format: "%7.2fs ", t) + "\(kind.rawValue): would \(intended)\(reason.map { " (\($0))" } ?? "")\(later); you \(human ?? "…")\(delay) · \(verdict)"
+            let learned = net.map { " · net \($0)" + (netP.map { " \(Int(($0 * 100).rounded()))%" } ?? "") } ?? ""
+            return String(format: "%7.2fs ", t) + "\(kind.rawValue): would \(intended)\(reason.map { " (\($0))" } ?? "")\(later); you \(human ?? "…")\(delay) · \(verdict)\(learned)"
         }
     }
 
@@ -287,7 +302,7 @@ nonisolated struct ShadowBattler: Sendable {
                     // position — energy included — unchanged, so the same directive held the bot idle again and again.
                     return .fastMove
                 case .switchTo(let name):
-                    if switches.switchReadyIn(at: t) == 0, !switches.cardTapPending(at: t),
+                    if switches.switchReadyIn(at: t) == 0, !switches.cardTapPending(at: t), switchTapWouldTake(at: t),
                        let slot = switches.bench.first(where: { $0.name.map { PokemonNameMatching.samePokemon($0, name) } ?? false })
                            ?? switches.benchSlot(forSpecies: name) {
                         return .switchTo(card: slot.card, name: slot.name ?? name)
@@ -310,7 +325,7 @@ nonisolated struct ShadowBattler: Sendable {
         }
         // A switch the advice wants, when the timer allows.
         // Not again while a card tap waits to be read (it'd only be guarded, and taps stop meanwhile).
-        if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo,
+        if let target = currentSwitchAdvice(at: t)?.switchTo, switchTapWouldTake(at: t),
            !switches.cardTapPending(at: t), let slot = liveSwitchSlot(target, at: t) {
             return .switchTo(card: slot.card, name: slot.name ?? target)
         }
@@ -550,12 +565,31 @@ nonisolated struct ShadowBattler: Sendable {
     static let switchAdviceInterval: TimeInterval = 5
     /// How long a "switch" call waits for the human to switch.
     static let switchCallWindow: TimeInterval = 10
+    /// When the charged-move buttons were last on a frame (the pixel reader, every frame; the move names come
+    /// from slower OCR and stand for a while after the buttons go), and when "Attack incoming" last showed.
+    private var buttonsSeenAt: TimeInterval?
+    private var incomingSeenAt: TimeInterval?
+    /// A switch card tap only takes in the battle view itself. Taps go nowhere once a charged move starts (their
+    /// "Attack incoming!" can show while the buttons still do), and a lost one holds the next for
+    /// `SwitchTracker.tapWindow`: live 2026-11-30 015911 7.4 s and 012516 143.4 s tapped into the incoming banner.
+    static let switchTapButtonsFresh: TimeInterval = 0.35
+    static let switchTapAfterIncoming: TimeInterval = 2
+    private func switchTapWouldTake(at t: TimeInterval) -> Bool {
+        shields.prompt == nil
+            && buttonsSeenAt.map { t - $0 <= Self.switchTapButtonsFresh } ?? false
+            && incomingSeenAt.map { t - $0 > Self.switchTapAfterIncoming } ?? true
+    }
+
+    /// Switch advice stands this long for the matchup it was worked out for, unless newer advice replaces it.
+    /// Rollouts take seconds, and our HP moves meanwhile: keyed by HP too, advice went stale before the driver
+    /// could tap it (live 2026-11-30 003207 called "switch to Ursaluna, 88 vs stay 41" six times and never switched).
+    static let switchAdviceMaxAge: TimeInterval = 8
     private var switchRequest: (id: Int, situation: BattleSituation)?
     /// A forced pick for the host to work out: the call, the state, and who fainted.
     private var pickRequest: (callIndex: Int, situation: BattleSituation, fainted: String?)?
     private var switchRequestsMade = 0
-    /// The matchup the last request was for, when, and whether one is still out.
-    private var switchAskedFor: (key: String, t: TimeInterval)?
+    /// The request key (matchup and our HP) and matchup the last request was for, when, and whether one is still out.
+    private var switchAskedFor: (key: String, matchup: String, t: TimeInterval)?
     private var switchInFlight = false
     /// The latest switch advice, for the matchup it was worked out for.
     private(set) var switchAdvice: (key: String, t: TimeInterval, advice: BattleSwitchAdvice)?
@@ -563,9 +597,15 @@ nonisolated struct ShadowBattler: Sendable {
     /// Not while the switch timer runs, nor for one that isn't a live bench card (it fainted, or the advice was
     /// for a stale team).
     var adviceSwitchTarget: String? {
-        guard let switchAdvice, switchAdvice.key == matchupKey, let target = switchAdvice.advice.switchTo,
+        guard let advice = currentSwitchAdvice(at: lastUpdate), let target = advice.switchTo,
               liveSwitchSlot(target, at: lastUpdate) != nil else { return nil }
         return target
+    }
+
+    /// The switch advice for the matchup on screen, while it's fresh (`switchAdviceMaxAge`).
+    private func currentSwitchAdvice(at t: TimeInterval) -> BattleSwitchAdvice? {
+        guard let switchAdvice, switchAdvice.key == matchupKey, t - switchAdvice.t <= Self.switchAdviceMaxAge else { return nil }
+        return switchAdvice.advice
     }
 
     /// The bench card a switch to `target` would tap, if a switch can be made now: in battle, the timer clear,
@@ -618,7 +658,28 @@ nonisolated struct ShadowBattler: Sendable {
         var blocked = false
     }
     private var pendingHit: PendingHit?
+    /// The driver's shield answers, by throw at us (`noteBotShieldAnswer`). Not taps the tracker hears about:
+    /// the offer keeps asking until the prompt goes, so the driver can tap again.
+    private var botShieldAnswers: [Int: (shield: Bool, t: TimeInterval)] = [:]
     private var lastHitBanner: (user: String, move: String, t: TimeInterval)?
+
+    /// The learned battle net's calls beside the coach's (`BattleAdvisor.netCall`): kind, state, and for a forced
+    /// pick who fainted. Nil: none (only scored and shown, never acted on).
+    var netAdvisor: (@Sendable (PublicBattleNet.Kind, BattleSituation, String?) -> BattleNetCall?)?
+    /// The net's throw call from the latest throw advice.
+    private var throwNet: BattleNetCall?
+    /// The net's switch answer for the switch request out.
+    private var switchNet: (id: Int, call: BattleNetCall)?
+    /// What the net would do right now, for display ("Throw Hydro Cannon · 97%"); nil: no call.
+    private(set) var netIntent: String?
+    /// Each throw-advice tick and switch answer: the coach's call beside the net's (the report compares them).
+    private(set) var netTicks: [(t: TimeInterval, kind: Call.Kind, coach: String, net: String)] = []
+    /// What the battle has shown (`BattleSituation.publicEvents`), and what was last noted of it.
+    private var publicEvents: [BattlePublicEvent] = []
+    private var publicRunning = false
+    private var publicShown: (opponent: String?, shields: Int?) = (nil, nil)
+    private var ourChargeNotedAt: TimeInterval?
+    private var lastPublicBanner: (user: String, move: String, t: TimeInterval)?
     /// "BLOCKED!" follows the banner by about a second; with none by then, the move landed.
     static let hitBlockWindow: TimeInterval = 2.5
     /// The banner shows again over the shield's animation (175757: Twister at 203.6 s and 205.3 s).
@@ -632,7 +693,7 @@ nonisolated struct ShadowBattler: Sendable {
         if let rolled = rolledShield[shields.throwsAtUs.count - 1] { return rolled }
         if let shieldAdvice, shieldAdvice.throwIndex == shields.throwsAtUs.count - 1 { return shieldAdvice.advice }
         let left = shields.myShields ?? 0
-        return BattleShieldAdvice(shield: left > 0, reason: left > 0 ? "shields left" : "no shields left")
+        return BattleShieldAdvice(shield: left > 0, reason: left > 0 ? "shields left" : "no shields left").by("shield-while-left")
     }
 
     private mutating func adviseShield() {
@@ -643,10 +704,15 @@ nonisolated struct ShadowBattler: Sendable {
         }
     }
 
-    /// The matchup a switch decision is about: who's out on each side.
+    /// The matchup a switch decision is about: who's out on each side. Advice applies while it holds.
     private var matchupKey: String {
-        // Our HP in tenths too: a switch can become right as ours runs low (the two-left doomed swap).
-        "\(switches.activeName ?? "?")|\(opponent.active.map { opponent.pokemon[$0].name } ?? "?")|\(hp.mine.level.map { Int($0 * 10) } ?? -1)"
+        "\(switches.activeName ?? "?")|\(opponent.active.map { opponent.pokemon[$0].name } ?? "?")"
+    }
+
+    /// When to ask again sooner than `switchAdviceInterval`: a new matchup, or our HP down a tenth — a switch can
+    /// become right as ours runs low (the two-left doomed swap). The answer replaces the advice standing.
+    private var switchAskKey: String {
+        matchupKey + "|\(hp.mine.level.map { Int($0 * 10) } ?? -1)"
     }
 
     /// A forced pick for the host to work out (`BattleAdvisor.forcedPick`), once per prompt.
@@ -659,7 +725,7 @@ nonisolated struct ShadowBattler: Sendable {
     mutating func refinePick(_ advice: BattleSwitchAdvice?, callIndex: Int) {
         guard let advice, let target = advice.switchTo, calls.indices.contains(callIndex), calls[callIndex].human == nil else { return }
         calls[callIndex].intended = "pick \(target)"
-        calls[callIndex].reason = advice.reason
+        calls[callIndex].explain(by: advice, reason: advice.reason)
     }
 
     /// A stay-or-switch question for the host, if one is due.
@@ -672,13 +738,20 @@ nonisolated struct ShadowBattler: Sendable {
     mutating func refineSwitch(_ advice: BattleSwitchAdvice?, id: Int, at t: TimeInterval) {
         guard id == switchRequestsMade else { return }
         switchInFlight = false
-        guard let advice, let asked = switchAskedFor, asked.key == matchupKey,
+        let net = switchNet.flatMap { $0.id == id ? $0.call : nil }
+        if let advice, let net {
+            netTicks.append((t, .switch, advice.switchTo.map { "switch to \($0)" } ?? "stay", net.intended))
+        }
+        guard let advice, let asked = switchAskedFor, asked.matchup == matchupKey,
               switches.myAlive != 1, switches.switchReadyIn(at: t) == 0,
               advice.switchTo.map({ liveSwitchSlot($0, at: t) != nil }) ?? true else { return }
-        switchAdvice = (asked.key, t, advice)
+        switchAdvice = (asked.matchup, t, advice)
         if let target = advice.switchTo, voluntaryCall == nil,
            !calls.contains(where: { $0.kind == .switch && $0.human == nil }) {
-            calls.append(Call(kind: .switch, t: t, intended: "switch to \(target)", reason: advice.reason))
+            calls.append(Call(kind: .switch, t: t, intended: "switch to \(target)"))
+            calls[calls.count - 1].explain(by: advice, reason: advice.reason)
+            calls[calls.count - 1].net = net?.intended
+            calls[calls.count - 1].netP = net?.probability
             voluntaryCall = calls.count - 1
         } else if advice.switchTo == nil, let i = voluntaryCall {
             // It changed its mind before the human switched.
@@ -700,7 +773,8 @@ nonisolated struct ShadowBattler: Sendable {
             } else if let advice = switchAdvice, advice.advice.switchTo == nil, last - advice.t < Self.switchCallWindow,
                       // Advice within a reaction time of the switch showing came after the tap (the header lags it).
                       last - advice.t >= Self.reactionTime {
-                calls.append(Call(kind: .switch, t: advice.t, intended: "stay", reason: advice.advice.reason))
+                calls.append(Call(kind: .switch, t: advice.t, intended: "stay"))
+                calls[calls.count - 1].explain(by: advice.advice, reason: advice.advice.reason)
                 close(calls.count - 1, human: "switched to \(into)", at: last, agrees: false)
             }
             switchAdvice = nil
@@ -714,12 +788,13 @@ nonisolated struct ShadowBattler: Sendable {
               switches.myAlive != 1,
               switches.switchReadyIn(at: t) == 0, !switches.bench.isEmpty,
               switches.prompt == nil, shields.prompt == nil else { return }
-        let key = matchupKey
+        let key = switchAskKey
         if let asked = switchAskedFor, asked.key == key, t - asked.t < Self.switchAdviceInterval { return }
-        switchAskedFor = (key, t)
+        switchAskedFor = (key, matchupKey, t)
         switchInFlight = true
         switchRequestsMade += 1
         switchRequest = (switchRequestsMade, situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t))
+        switchNet = switchRequest.flatMap { request in netAdvisor?(.switch, request.situation, nil).map { (request.id, $0) } }
     }
 
     /// A win-con question for the host, if one is due.
@@ -835,7 +910,7 @@ nonisolated struct ShadowBattler: Sendable {
         rolledShield[throwIndex] = advice
         if let call = shieldCall, call.throwIndex == throwIndex, calls[call.index].human == nil {
             calls[call.index].intended = advice.shield ? "shield" : "not shield"
-            calls[call.index].reason = advice.reason
+            calls[call.index].explain(by: advice, reason: advice.reason)
         }
     }
 
@@ -895,6 +970,7 @@ nonisolated struct ShadowBattler: Sendable {
         s.opponentPrey = them.flatMap { preyHeld[$0.name] }
         s.battleElapsed = battleStartedAt.map { (t ?? lastUpdate) - $0 }
         s.shieldOpportunity = max(0, shields.throwsAtUs.count - 1)
+        s.publicEvents = publicEvents
         return s
     }
 
@@ -902,6 +978,7 @@ nonisolated struct ShadowBattler: Sendable {
     private mutating func adviseThrow(at t: TimeInterval) {
         guard let throwAdvisor, thrownSlot == nil, energy.moves.contains(where: { energy.isReady($0.slot) }) else {
             throwAdvice = nil
+            throwNet = nil
             readySince = nil
             return
         }
@@ -911,18 +988,27 @@ nonisolated struct ShadowBattler: Sendable {
         var situation = situation(opponentEnergy: opponent.estimate(at: t + Self.actionLag)?.energy, at: t)
         situation.lookAhead = Self.actionLag
         throwAdvice = throwAdvisor(situation)
+        throwNet = netAdvisor?(.throw, situation, nil)
+        // Scored on the advice as it stands when this returns (the endgame below may replace it).
+        defer {
+            if let net = throwNet, let advice = throwAdvice {
+                netTicks.append((t, .charge, advice.move.map { "throw \($0)" } ?? "hold", net.intended))
+            }
+        }
         if let directive = endgameDirective {
             let current = self.situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t)
             if let action = Self.winningAction(directive.call, position: directive.position,
                                               current: current, age: t - directive.askedAt) {
                 let move: String? = if case .throwMove(let name) = action { name } else { nil }
-                throwAdvice = .init(move: move,
-                                    reason: String(localized: "win con: follow the winning continuation",
-                                                   comment: "Battle bot follows the current known-team search result"))
+                throwAdvice = BattleThrowAdvice(move: move,
+                                                reason: String(localized: "win con: follow the winning continuation",
+                                                               comment: "Battle bot follows the current known-team search result"),
+                                                decider: "endgame-solver")
                 return
             }
             if let move = Self.endgameThrow(directive.call, position: directive.position, current: current, age: t - directive.askedAt) {
-                throwAdvice = .init(move: move, reason: "endgame: holding loses; \(move) keeps a winning line")
+                throwAdvice = BattleThrowAdvice(move: move, reason: "endgame: holding loses; \(move) keeps a winning line",
+                                                decider: "endgame-solver")
             }
         }
     }
@@ -965,6 +1051,10 @@ nonisolated struct ShadowBattler: Sendable {
 
     mutating func apply(_ s: BattleSnapshot, at t: TimeInterval) {
         noteSendIn(s, at: t)
+        if let buttons = s.chargedButtons, !buttons.isEmpty { buttonsSeenAt = t }
+        if s.screenText?.contains(where: { $0.text.range(of: "incoming", options: .caseInsensitive) != nil }) == true {
+            incomingSeenAt = t
+        }
         // A label belongs to the button it sits under (a single move's button is centred).
         if let labels = s.moveEffects {
             effects = [:]
@@ -1025,7 +1115,13 @@ nonisolated struct ShadowBattler: Sendable {
         endgameRequestsMade += 1
         opponentLastHP = [:]
         pendingHit = nil
+        botShieldAnswers = [:]
         lastHitBanner = nil
+        publicEvents = []
+        publicRunning = false
+        publicShown = (nil, nil)
+        ourChargeNotedAt = nil
+        lastPublicBanner = nil
         hpEstimates = []
         preyHeld = [:]
         ourHitOnPrey = nil
@@ -1039,9 +1135,11 @@ nonisolated struct ShadowBattler: Sendable {
     private mutating func trackOpponent(_ s: BattleSnapshot, newBattle: Bool, at t: TimeInterval) {
         if s.battleStarted == true || newBattle { resetBattle(startedAt: t, keepingLead: s.battleStarted == true) }
         opponent.setRunning(!energy.moves.isEmpty, at: t)
+        notePublicRunning(!energy.moves.isEmpty, at: t)
         if shields.throwsAtUs.count < throwsSeen { throwsSeen = 0 }
         while throwsSeen < shields.throwsAtUs.count {
             opponent.opponentThrew(at: shields.throwsAtUs[throwsSeen].start)
+            notePublic({ .chargeStarted(t: $0, ours: false) }, at: shields.throwsAtUs[throwsSeen].start)
             if wantsShieldRollouts {
                 rolloutRequest = (throwsSeen, situation(opponentEnergy: opponent.energyBeforeLastThrow(), at: t))
             }
@@ -1062,6 +1160,11 @@ nonisolated struct ShadowBattler: Sendable {
         if let level = hp.theirs.level, let a = opponent.active { opponentLastHP[opponent.pokemon[a].name] = level }
         // Under the name the bar belongs to (`hpFor`): the header may already show the next one in.
         if let level = hp.mine.level, let name = hpFor { myLastHP[name] = level }
+        // Before the banners: a fragment of the banner on the same frame mustn't resolve the hit first.
+        if s.screenText?.contains(where: { $0.text.uppercased().filter(\.isLetter).contains("BLOCKED") }) == true,
+           let hit = pendingHit, t >= hit.at {
+            pendingHit?.blocked = true
+        }
         for line in s.screenText ?? [] {
             guard let range = line.text.range(of: " used ", options: .caseInsensitive) else { continue }
             let user = String(line.text[..<range.lowerBound])
@@ -1069,11 +1172,9 @@ nonisolated struct ShadowBattler: Sendable {
             opponent.moveBanner(user: user, move: move, at: t)
             notePrey(user: user, move: move, at: t)
             noteHit(user: user, move: move, at: t)
+            notePublicBanner(user: user, move: move, at: t)
         }
-        if s.screenText?.contains(where: { $0.text.uppercased().filter(\.isLetter).contains("BLOCKED") }) == true,
-           let hit = pendingHit, t >= hit.at {
-            pendingHit?.blocked = true
-        }
+        notePublicField(at: t)
         // Our bar's drops belong to the Pokémon out; a new one starts afresh, and its damage shares with it.
         if let name = switches.activeName, name != hpFor {
             hpFor = name
@@ -1205,6 +1306,13 @@ nonisolated struct ShadowBattler: Sendable {
         }
     }
 
+    /// The driver answered the shield offer for the latest throw at us. Kept apart from `click`: the offer stays
+    /// open (and may be answered again) until the prompt goes, but the hit's damage shouldn't go in meanwhile.
+    mutating func noteBotShieldAnswer(_ shield: Bool, at t: TimeInterval) {
+        guard let index = shields.throwsAtUs.indices.last, botShieldAnswers[index] == nil || shield else { return }
+        botShieldAnswers[index] = (shield, t)
+    }
+
     /// A human tap on the phone's screen.
     mutating func click(x: Double, y: Double, at t: TimeInterval) {
         // A forced-switch pick: the option nearest the tap, in the panel at the bottom.
@@ -1256,11 +1364,13 @@ nonisolated struct ShadowBattler: Sendable {
         // Charge: a move turned ready.
         if chargeCall == nil, thrownSlot == nil, let (move, bait) = decideThrow() {
             if let advice = throwAdvice {
-                calls.append(Call(kind: .charge, t: t, intended: advice.move.map { "throw \($0)" } ?? "hold",
-                                  reason: advice.reason, move: advice.move))
+                calls.append(Call(kind: .charge, t: t, intended: advice.move.map { "throw \($0)" } ?? "hold", move: advice.move))
+                calls[calls.count - 1].explain(by: advice, reason: advice.reason)
             } else {
                 calls.append(Call(kind: .charge, t: t, intended: bait ? "bait with \(move.name)" : "throw \(move.name)", move: move.name))
             }
+            calls[calls.count - 1].net = throwNet?.intended
+            calls[calls.count - 1].netP = throwNet?.probability
             chargeCall = (calls.count - 1, move.slot)
         } else if let call = chargeCall, !energy.moves.isEmpty, calls[call.index].move == nil,
                   let advice = throwAdvice, let move = advice.move {
@@ -1283,7 +1393,11 @@ nonisolated struct ShadowBattler: Sendable {
             let offer = shields.throwsAtUs.last?.offerAt ?? t
             adviseShield()
             let advice = decideShield()
-            calls.append(Call(kind: .shield, t: offer, intended: advice.shield ? "shield" : "not shield", reason: advice.reason))
+            calls.append(Call(kind: .shield, t: offer, intended: advice.shield ? "shield" : "not shield"))
+            calls[calls.count - 1].explain(by: advice, reason: advice.reason)
+            let net = netAdvisor?(.shield, situation(opponentEnergy: opponent.energyBeforeLastThrow(), at: nil), nil)
+            calls[calls.count - 1].net = net?.intended
+            calls[calls.count - 1].netP = net?.probability
             shieldCall = (calls.count - 1, shields.throwsAtUs.count - 1)
         }
         // Forced switch: the prompt is up.
@@ -1293,6 +1407,10 @@ nonisolated struct ShadowBattler: Sendable {
             calls.append(Call(kind: .forcedSwitch, t: t, intended: "pick \(pick.name)"))
             switchCall = calls.count - 1
             fainted = switches.activeName
+            if let fainted, let net = netAdvisor?(.switch, situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t), fainted) {
+                calls[calls.count - 1].net = net.intended
+                calls[calls.count - 1].netP = net.probability
+            }
             lastPromptOptions = prompt.options.map(\.name)
             if wantsSwitchAdvice {
                 pickRequest = (calls.count - 1, situation(opponentEnergy: opponent.estimate(at: t)?.energy, at: t), fainted)
@@ -1315,12 +1433,18 @@ nonisolated struct ShadowBattler: Sendable {
             intent = "\(calls[i].intended.prefix(1).uppercased())\(calls[i].intended.dropFirst()) — \(calls[i].reason ?? "")"
         } else if let prompt = switches.prompt, let pick = decidePick(prompt) {
             intent = "Pick \(pick.name)"
-        } else if let advice = switchAdvice, advice.key == matchupKey, let target = advice.advice.switchTo,
+        } else if let advice = currentSwitchAdvice(at: t), let target = advice.switchTo,
                   liveSwitchSlot(target, at: t) != nil {
-            intent = "Switch to \(target) — \(advice.advice.reason)"
+            intent = "Switch to \(target) — \(advice.reason)"
         } else {
             intent = nil
         }
+        let net: (String, Double)? = if throwAdvice != nil, let n = throwNet { (n.intended, n.probability) }
+            else if shields.awaitingDecision, let i = shieldCall?.index, let n = calls[i].net { (n, calls[i].netP ?? 0) }
+            else if let i = switchCall, let n = calls[i].net { (n, calls[i].netP ?? 0) }
+            else if let n = switchNet?.call, n.intended != "stay" { (n.intended, n.probability) }
+            else { nil }
+        netIntent = net.map { "\($0.0.prefix(1).uppercased())\($0.0.dropFirst()) · \(Int(($0.1 * 100).rounded()))%" }
     }
 
     /// Whether a call's move is the one thrown (engine names vs button names: "Rock Wrecker" / "ROCKWRECKER").
@@ -1341,10 +1465,16 @@ nonisolated struct ShadowBattler: Sendable {
         guard let ours = switches.activeName else { return }
         if PokemonNameMatching.samePokemon(user, ours) { energy.noteThrow(named: move) }
         guard let catalog, let a = opponent.active else { return }
-        if let last = lastHitBanner, t - last.t < Self.sameBannerWindow,
-           PokemonNameMatching.samePokemon(last.user, user), EnergyTracker.sameMove(last.move, move) { return }
-        resolveHit(at: t, force: true)
+        // The banner shows again over the shield's animation, and OCR may split it ("Rayquaza used Drago" +
+        // "Ascent!"): the same user within the window is the same move, whatever the name read. A fragment taken
+        // for a new move forced the hit in before its BLOCKED! (live 2026-11-30 015911 130.4 s: shielded Ho-Oh
+        // believed at 17%, bar 70%).
+        if let last = lastHitBanner, t - last.t < Self.sameBannerWindow, PokemonNameMatching.samePokemon(last.user, user) { return }
         let them = opponent.pokemon[a], form = them.species?.name ?? them.name
+        // Only a banner from one of the two out is a new move: a fragment of the user's name ("rior used Rock…",
+        // "h used Brave Bird!") is the banner again (013837 174.5 s, 014222 135.3 s forced a shielded hit in).
+        guard PokemonNameMatching.samePokemon(user, ours) || PokemonNameMatching.samePokemon(user, them.name) else { return }
+        resolveHit(at: t, force: true)
         if PokemonNameMatching.samePokemon(user, ours), let share = catalog.chargedShare(attacker: ours, move: move, defender: form) {
             pendingHit = PendingHit(onTheirs: true, defender: them.name, move: move, share: share, at: t,
                                     levelBefore: hp.theirs.level, shieldsBefore: shields.opponentShields)
@@ -1357,6 +1487,52 @@ nonisolated struct ShadowBattler: Sendable {
         lastHitBanner = (user, move, t)
     }
 
+    // MARK: - Public events (the learned net's memory of the opponent's play)
+
+    /// An event timed since "GO"; none before the battle starts.
+    private mutating func notePublic(_ event: (TimeInterval) -> BattlePublicEvent, at t: TimeInterval? = nil) {
+        guard let start = battleStartedAt else { return }
+        publicEvents.append(event(max(0, (t ?? lastUpdate) - start)))
+    }
+
+    private mutating func notePublicRunning(_ running: Bool, at t: TimeInterval) {
+        if running, !publicRunning { notePublic({ .running(t: $0) }, at: t) }
+        publicRunning = running
+    }
+
+    /// Their Pokémon on the field or their shield count changed. A shield of theirs used before our move's
+    /// banner was read means our charged move started first.
+    private mutating func notePublicField(at t: TimeInterval) {
+        guard let a = opponent.active else { return }
+        let name = opponent.pokemon[a].name, count = shields.opponentShields, hp = theirHP(name)
+        let shieldsChanged = count != nil && count != publicShown.shields
+        guard name != publicShown.opponent || shieldsChanged else { return }
+        if name == publicShown.opponent, let count, let before = publicShown.shields, count < before,
+           ourChargeNotedAt.map({ t - $0 > Self.sameBannerWindow }) ?? true {
+            notePublic({ .visible(t: $0, opponent: name, hp: hp, shields: nil) }, at: t)
+            notePublic({ .chargeStarted(t: $0, ours: true) }, at: t)
+            ourChargeNotedAt = t
+        }
+        notePublic({ .visible(t: $0, opponent: name, hp: hp, shields: count) }, at: t)
+        publicShown = (name, count ?? publicShown.shields)
+    }
+
+    /// "X used Y!": ours starts our charged move (once, with their HP before it); theirs names their move.
+    private mutating func notePublicBanner(user: String, move: String, at t: TimeInterval) {
+        if let last = lastPublicBanner, t - last.t < Self.sameBannerWindow,
+           PokemonNameMatching.samePokemon(last.user, user), EnergyTracker.sameMove(last.move, move) { return }
+        lastPublicBanner = (user, move, t)
+        if let ours = switches.activeName, PokemonNameMatching.samePokemon(user, ours) {
+            guard ourChargeNotedAt.map({ t - $0 > Self.sameBannerWindow }) ?? true, let a = opponent.active else { return }
+            let name = opponent.pokemon[a].name, hp = theirHP(name)
+            notePublic({ .visible(t: $0, opponent: name, hp: hp, shields: nil) }, at: t)
+            notePublic({ .chargeStarted(t: $0, ours: true) }, at: t)
+            ourChargeNotedAt = t
+        } else if let a = opponent.active, PokemonNameMatching.samePokemon(user, opponent.pokemon[a].name) {
+            notePublic({ .chargeResolved(t: $0, move: move) }, at: t)
+        }
+    }
+
     /// Puts the pending hit's damage in for the defender's bar once it's settled that no shield took it — unless
     /// the bar has been read since (and shows it), or the defender has gone.
     private mutating func resolveHit(at t: TimeInterval, force: Bool = false) {
@@ -1365,6 +1541,11 @@ nonisolated struct ShadowBattler: Sendable {
         var shielded = hit.blocked || hit.shieldsBefore.flatMap { before in shieldsNow.map { $0 < before } } == true
         // Our own call on their move is known before its banner: the shield tapped, or not.
         if !hit.onTheirs, let last = shields.throwsAtUs.last, last.start <= hit.at, hit.at - last.start < 20, last.shieldTapAt != nil {
+            shielded = true
+        }
+        // Our own shield answer for this throw, given by the driver (it doesn't go through `click`).
+        if !hit.onTheirs, let index = shields.throwsAtUs.indices.last, let last = shields.throwsAtUs.last,
+           last.start <= hit.at, hit.at - last.start < 20, botShieldAnswers[index]?.shield == true {
             shielded = true
         }
         guard shielded || force || t - hit.at >= Self.hitBlockWindow else { return }
@@ -1389,6 +1570,7 @@ nonisolated struct ShadowBattler: Sendable {
             text += "\n  \(kind.rawValue): \(agree) agree, \(differ) differ, \(these.count - agree - differ) unknown; human's median delay \(median)"
         }
         text += "\n" + calls.map { "  " + $0.line }.joined(separator: "\n") + "\n"
+        text += netReport()
         if !hpEstimates.isEmpty {
             text += "\nHP from charged-move damage (\(hpEstimates.count)):\n"
                 + hpEstimates.map { String(format: "  %7.2fs ", $0.t) + $0.text }.joined(separator: "\n") + "\n"
@@ -1400,6 +1582,39 @@ nonisolated struct ShadowBattler: Sendable {
         }
         return text
     }
+
+    /// `report()` as data, saved as shadow.json beside shadow.txt so a battle can be diagnosed offline.
+    struct Trace: Codable, Sendable {
+        struct Endgame: Codable, Sendable {
+            var t: TimeInterval
+            var text: String
+            var assumes: String
+            var winnable: Bool?
+            var energyNote: String?
+        }
+        struct HPEstimate: Codable, Sendable {
+            var t: TimeInterval
+            var text: String
+        }
+        var schemaVersion = 1
+        var calls: [Call]
+        var endgame: [Endgame]
+        var hpEstimates: [HPEstimate]
+    }
+
+    func trace() -> Trace {
+        Trace(calls: calls,
+              endgame: endgameLog.map { .init(t: $0.t, text: $0.call.text, assumes: $0.call.assumes,
+                                              winnable: $0.call.winnable, energyNote: $0.call.energyNote) },
+              hpEstimates: hpEstimates.map { .init(t: $0.t, text: $0.text) })
+    }
+
+    /// `trace()` as pretty-printed JSON (nil only if encoding fails).
+    func traceJSON() -> Data? {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try? encoder.encode(trace())
+    }
 }
 
 nonisolated extension ShadowBattler {
@@ -1408,6 +1623,9 @@ nonisolated extension ShadowBattler {
     mutating func use(_ advisor: BattleAdvisor) {
         shieldAdvisor = { advisor.shield($0) }
         throwAdvisor = { advisor.charge($0) }
+        if advisor.publicNet != nil {
+            netAdvisor = { kind, situation, fainted in advisor.netCall(kind, situation, fainted: fainted) }
+        }
         // Known-team shield search takes precedence over learned advice, including nonlethal hits,
         // and needs no sampled meta pool. Unknown-team rollouts retain their existing scope.
         wantsShieldRollouts = true
@@ -1416,5 +1634,77 @@ nonisolated extension ShadowBattler {
         switches.teamNames = advisor.teamNames
         myFastMoves = advisor.teamFastMoves
         energy.fastMoves = advisor.teamFastMoveRates
+    }
+}
+
+// MARK: - Learned net vs coach
+
+nonisolated extension ShadowBattler {
+    /// Whether two calls are the same action: the same verb, and for a throw / switch / pick the same move or Pokémon.
+    /// A bait is a throw of that move.
+    static func sameCall(_ a: String, _ b: String) -> Bool {
+        func parts(_ call: String) -> (verb: String, object: String?) {
+            let call = call.hasPrefix("bait with ") ? "throw " + call.dropFirst("bait with ".count) : call
+            for verb in ["throw ", "switch to ", "pick "] where call.hasPrefix(verb) {
+                return (verb, String(call.dropFirst(verb.count)))
+            }
+            return (call, nil)
+        }
+        let x = parts(a), y = parts(b)
+        guard x.verb == y.verb else { return false }
+        guard let p = x.object, let q = y.object else { return true }
+        return x.verb == "throw " ? EnergyTracker.sameMove(p, q) : PokemonNameMatching.samePokemon(p, q)
+    }
+
+    /// The net's calls beside the coach's and the human's. One machine-readable line ("Net vs coach: …") for
+    /// summing over sessions, then the differences.
+    func netReport() -> String {
+        guard netAdvisor != nil else { return "" }
+        func tally(_ pairs: [(String, String)]) -> String { "\(pairs.filter { Self.sameCall($0.0, $0.1) }.count)/\(pairs.count)" }
+        func netCalls(_ kind: Call.Kind) -> [Call] { calls.filter { $0.kind == kind && $0.net != nil } }
+        let charge = netCalls(.charge), shield = netCalls(.shield), forced = netCalls(.forcedSwitch)
+        let throwTicks = netTicks.filter { $0.kind == .charge }, switchTicks = netTicks.filter { $0.kind == .switch }
+        // A first-ready call agrees on hold vs throw (and the move) at the moment the move turned ready.
+        let chargeFirst = charge.map { ($0.intended, $0.net ?? "") }
+        // Which move the coach ended up throwing, against the net's first throw call.
+        let moves = charge.compactMap { c -> (String, String)? in
+            guard let move = c.move, let net = c.net, net.hasPrefix("throw ") else { return nil }
+            return ("throw \(move)", net)
+        }
+        // The human: shields and picks (charge timing is the coach's own scoring above).
+        func human(_ call: Call) -> String? {
+            guard let h = call.human else { return nil }
+            if h == "shielded" { return "shield" }
+            if h == "didn't shield" { return "not shield" }
+            if h.hasPrefix("picked ") { return "pick " + h.dropFirst("picked ".count) }
+            if h.hasPrefix("threw "), !h.contains("not read") { return "throw " + h.dropFirst("threw ".count) }
+            return nil
+        }
+        let humanShield = shield.compactMap { c in human(c).map { ($0, c.net ?? "") } }
+        let coachShieldVsHuman = shield.compactMap { c in human(c).map { ($0, c.intended) } }
+        let humanForced = forced.compactMap { c in human(c).map { ($0, c.net ?? "") } }
+        let coachForcedVsHuman = forced.compactMap { c in human(c).map { ($0, c.intended) } }
+        let humanThrow = charge.compactMap { c in human(c).flatMap { h in c.net.map { (h, $0) } } }
+        let netHoldsCoachThrows = throwTicks.filter { $0.net == "hold" && $0.coach != "hold" }.count
+        let coachHoldsNetThrows = throwTicks.filter { $0.coach == "hold" && $0.net != "hold" }.count
+        var text = "\nNet vs coach: charge \(tally(chargeFirst)) · throw ticks \(tally(throwTicks.map { ($0.coach, $0.net) }))"
+            + " (net holds/coach throws \(netHoldsCoachThrows), coach holds/net throws \(coachHoldsNetThrows))"
+            + " · moves \(tally(moves)) · shield \(tally(shield.map { ($0.intended, $0.net ?? "") }))"
+            + " (net shields \(shield.filter { $0.net == "shield" }.count), coach \(shield.filter { $0.intended == "shield" }.count))"
+            + " · forced \(tally(forced.map { ($0.intended, $0.net ?? "") }))"
+            + " · switch answers \(tally(switchTicks.map { ($0.coach, $0.net) }))"
+            + " (net switches \(switchTicks.filter { $0.net != "stay" }.count), coach \(switchTicks.filter { $0.coach != "stay" }.count))"
+        text += "\nNet vs human: shield \(tally(humanShield)) (coach \(tally(coachShieldVsHuman)))"
+            + " · forced \(tally(humanForced)) (coach \(tally(coachForcedVsHuman))) · thrown move \(tally(humanThrow))\n"
+        let differ = calls.filter { c in c.net.map { !Self.sameCall(c.intended, $0) } ?? false }
+        if !differ.isEmpty {
+            text += "Net differs (\(differ.count)):\n" + differ.map { "  " + $0.line }.joined(separator: "\n") + "\n"
+        }
+        let switchDiffer = switchTicks.filter { !Self.sameCall($0.coach, $0.net) }
+        if !switchDiffer.isEmpty {
+            text += "Switch answers that differ (\(switchDiffer.count)):\n"
+                + switchDiffer.map { String(format: "  %7.2fs ", $0.t) + "coach \($0.coach) · net \($0.net)" }.joined(separator: "\n") + "\n"
+        }
+        return text
     }
 }
