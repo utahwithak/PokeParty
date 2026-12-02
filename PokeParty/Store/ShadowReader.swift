@@ -30,6 +30,7 @@ final class ShadowReader {
     private var screen: (rect: CGRect, size: CGSize)?
     private var lastFull: TimeInterval = -100
     private var bubbleSink: (@MainActor ([Bubble], TimeInterval) -> Void)?
+    private var bubbleType: String?
     private var getReadySink: (@MainActor (TimeInterval) -> Void)?
 
     private lazy var worker = ShadowFrameWorker(source: source, onScreen: { [weak self] rect, size in
@@ -69,10 +70,10 @@ final class ShadowReader {
         guard full || bubbleSink != nil || getReadySink != nil else { return }
         busy = true
         if full { lastFull = now }
-        let worker = worker, bubbles = bubbleSink, ready = getReadySink
+        let worker = worker, bubbles = bubbleSink, ready = getReadySink, moveType = bubbleType
         frameTask = Task { [weak self] in
             let result = await worker.process(image, now: now, full: full,
-                                              readsBubbles: bubbles != nil, watchesGetReady: ready != nil)
+                                              readsBubbles: bubbles != nil, watchesGetReady: ready != nil, moveType: moveType)
             guard let self, !isStopped, !Task.isCancelled else { return }
             busy = false
             if let hits = result.bubbles { bubbles?(hits, now) }
@@ -90,7 +91,10 @@ final class ShadowReader {
 
     nonisolated static let fullInterval: TimeInterval = 0.095
 
-    func readBubbles(_ sink: (@MainActor ([Bubble], TimeInterval) -> Void)?) { bubbleSink = sink }
+    func readBubbles(moveType: String? = nil, _ sink: (@MainActor ([Bubble], TimeInterval) -> Void)?) {
+        bubbleType = moveType
+        bubbleSink = sink
+    }
     func watchGetReady(_ sink: (@MainActor (TimeInterval) -> Void)?) { getReadySink = sink }
 
     func windowPoint(screenX x: Double, y: Double) -> (x: Double, y: Double)? {
@@ -132,7 +136,7 @@ private actor ShadowFrameWorker {
     }
 
     func process(_ image: CGImage, now: TimeInterval, full: Bool,
-                 readsBubbles: Bool, watchesGetReady: Bool) async -> Result {
+                 readsBubbles: Bool, watchesGetReady: Bool, moveType: String?) async -> Result {
         let rect = cropper.map { $0.screenRect(in: image) }
             ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
         let cropped = rect.flatMap { image.cropping(to: $0) } ?? image
@@ -140,7 +144,7 @@ private actor ShadowFrameWorker {
         if let rect { await onScreen(rect, CGSize(width: image.width, height: image.height)) }
         var result = Result()
         if readsBubbles || watchesGetReady, let buffer = BattleFrameReader.pixelBuffer(from: cropped) {
-            if readsBubbles { result.bubbles = BubbleReader.read(buffer) }
+            if readsBubbles { result.bubbles = BubbleReader.read(buffer, moveType: moveType) }
             if watchesGetReady { result.getReady = getReady.read(buffer) }
         }
         if full, !Task.isCancelled { _ = await reader.process(cropped, now: now) }

@@ -179,7 +179,8 @@ nonisolated extension MoveLabel {
         let upper = letters.filter(\.isUppercase).count
         let key = letters.uppercased()
         // Menu buttons in capitals share the band on the screens around a battle.
-        return Double(upper) / Double(letters.count) >= 0.7 && !key.contains("EFFECTIVE")
+        // OCR mangles the effectiveness labels under the names too ("UPEFEFFEC TIV" for SUPER EFFECTIVE).
+        return Double(upper) / Double(letters.count) >= 0.7 && !key.contains("EFFEC") && !key.contains("FFECT")
             && !["NOTNOW", "CANCEL", "DONE"].contains(key)
     }
 }
@@ -360,6 +361,8 @@ nonisolated struct BattleText: Equatable, Sendable {
     var moveEffects: [MoveEffect]
     /// The charged moves' names under the buttons, left to right.
     var moveNames: [MoveLabel]
+    /// Where each of `moveNames` was read (x, y as fractions of the screen), in the same order.
+    var moveNameSpots: [SIMD2<Double>] = []
     /// The countdown's "GO" is showing.
     var go: Bool
     /// The "Switch in a new Pokémon?" prompt, when it's up.
@@ -391,6 +394,9 @@ nonisolated final class BattleTextReader {
     /// Text this far down the screen (fraction of its height) is on a charged-move
     /// button; the move names sit at about 0.95 and their effectiveness labels at 0.97.
     static let moveButtonTop = 0.88
+    /// Where a Mega's raised third button's name sits: 0.892, and 0.905 once a move is ready (the labels move down
+    /// as the buttons swell). Its effectiveness label just under it is no name (`isMoveName`).
+    static let raisedNameBand = 0.87...0.915
 
     private let request: VNRecognizeTextRequest = {
         let request = VNRecognizeTextRequest()
@@ -424,14 +430,21 @@ nonisolated final class BattleTextReader {
         let moveEffects = lines.filter { $0.y >= Self.moveButtonTop }.compactMap { line in
             EffectivenessFlash.parse([line.text]).map { MoveEffect(effect: $0, x: line.x ?? 0.5) }
         }.sorted { $0.x < $1.x }
+        // Other text shares the band ("NOT NOW", the forced prompt's names): see `isMoveName`.
+        func isName(_ line: ScreenLine) -> Bool { EffectivenessFlash.parse([line.text]) == nil && MoveLabel.isMoveName(line.text) }
+        let rowNames = lines.filter { $0.y >= MoveLabel.raisedNameBelow && $0.y <= 0.985 && isName($0) }
+        // A Mega's raised third button has its name above the others, in the middle (`MoveLabel`). Only with a
+        // name on the row in the same pass: menu text in capitals sits there on other screens ("USE THIS PARTY").
+        let raisedNames = rowNames.isEmpty ? [] : lines.filter {
+            Self.raisedNameBand.contains($0.y) && abs(($0.x ?? 0) - 0.5) < 0.1 && isName($0)
+        }.prefix(1)
+        let nameLines = (rowNames + raisedNames).sorted { ($0.x ?? 0.5) < ($1.x ?? 0.5) }
         return BattleText(
             flash: EffectivenessFlash.parse(aboveButtons.map(\.text)),
             flashY: aboveButtons.first { EffectivenessFlash.parse([$0.text]) != nil }?.y,
             moveEffects: moveEffects,
-            moveNames: lines.filter {
-                // Other text shares the band ("NOT NOW", the forced prompt's names): see `isMoveName`.
-                $0.y >= 0.92 && $0.y <= 0.985 && EffectivenessFlash.parse([$0.text]) == nil && MoveLabel.isMoveName($0.text)
-            }.map { MoveLabel(name: $0.text, x: $0.x ?? 0.5) }.sorted { $0.x < $1.x },
+            moveNames: nameLines.map { MoveLabel(name: $0.text, x: $0.x ?? 0.5, y: $0.y) },
+            moveNameSpots: nameLines.map { SIMD2($0.x ?? 0.5, $0.y) },
             go: BattleStartText.isGo(lines),
             switchPrompt: SwitchPromptText.parse(lines),
             partyScreen: PartySelectText.parse(lines),

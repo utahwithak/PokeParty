@@ -349,6 +349,30 @@ import Testing
         #expect(ThrowRules.replacingDominatedMove(choice, me: me, them: them).move == punch.name)
     }
 
+    @Test func `Unshielded Melmetal gets the lethal Earthquake instead of resisted Rock damage`() throws {
+        func charged(_ name: String, type: String, power: Int, cost: Int) -> BattleMove {
+            BattleMove(from: Move(moveId: name, name: name, type: type, power: power, energy: cost,
+                                  energyGain: 0, cooldown: 500, turns: 1,
+                                  buffs: nil, buffTarget: nil, buffApplyChance: nil))
+        }
+        let stoneEdge = charged("Stone Edge", type: "rock", power: 100, cost: 55)
+        let earthquake = charged("Earthquake", type: "ground", power: 140, cost: 65)
+        var me = pokemon("Clodsire", type: "poison", charged: [stoneEdge, earthquake])
+        var them = pokemon("Melmetal", type: "steel", hp: 100)
+        me.startEnergy = 100
+        me.startingShields = 0
+        them.startingShields = 0
+        them.startHp = 90
+        them.startEnergy = 100
+        me.reset(opponent: them)
+        them.reset(opponent: me)
+        #expect(DamageCalculator.damage(me, them, stoneEdge) < them.hp)
+        #expect(DamageCalculator.damage(me, them, earthquake) >= them.hp)
+        let urgent = try #require(ThrowRules.urgentThrow(me, them))
+        #expect(urgent.move == earthquake.name)
+        #expect(ThrowRules.decide(Battle(me, them), me: me, them: them, opponentEnergyKnown: true).move == earthquake.name)
+    }
+
     private func readyMelmetal() -> ShadowBattler {
         var shadow = ShadowBattler(costs: ["DOUBLEIRONBASH": 35, "DYNAMICPUNCH": 50],
                                    powers: ["DOUBLEIRONBASH": 50, "DYNAMICPUNCH": 90])
@@ -382,6 +406,34 @@ import Testing
         shadow.apply(banner, at: 9)
         #expect(shadow.calls.last?.human == "threw DYNAMICPUNCH")
         #expect(shadow.calls.last?.agrees == false)
+    }
+
+    @Test func `Throw banner on the first hidden frame confirms the call`() throws {
+        var shadow = readyMelmetal()
+        var hidden = BattleSnapshot(myIcons: [])
+        hidden.chargedMoves = []
+        hidden.screenText = [
+            .init(text: "Lunala used Shadow Ball!", y: 0.2),
+            .init(text: "Melmetal used Double Iron Bash!", y: 0.3)
+        ]
+        shadow.apply(hidden, at: 1.4)
+        let call = try #require(shadow.calls.last)
+        #expect(call.human == "threw DOUBLEIRONBASH")
+        #expect(call.agrees == true)
+    }
+
+    @Test func `Unobserved tap waits through the minigame for the move banner`() throws {
+        var shadow = readyMelmetal()
+        var hidden = BattleSnapshot(myIcons: [])
+        hidden.chargedMoves = []
+        shadow.apply(hidden, at: 1.4)
+        shadow.apply(BattleSnapshot(myIcons: []), at: 5)
+        #expect(shadow.calls.last?.human == nil)
+        var banner = BattleSnapshot(myIcons: [])
+        banner.screenText = [.init(text: "Melmetal used Double Iron Bash!", y: 0.2)]
+        shadow.apply(banner, at: 9)
+        #expect(shadow.calls.last?.human == "threw DOUBLEIRONBASH")
+        #expect(shadow.calls.last?.agrees == true)
     }
 
     @Test func `Failed charge tap clears the attempt and refreshes retry advice`() throws {

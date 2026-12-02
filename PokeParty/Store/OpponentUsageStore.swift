@@ -131,6 +131,11 @@ final class OpponentUsageStore {
         return u.recentLeads.map { (speciesId: $0, count: u.leadCounts[$0] ?? 0) }
     }
 
+    /// How often each species has led in `format` (every lead, not just recent ones).
+    func leadCounts(in format: RankingFormat) -> [String: Int] {
+        usage.first { $0.formatId == format.id }?.leadCounts ?? [:]
+    }
+
     func recent(in format: RankingFormat) -> [String] {
         usage.first { $0.formatId == format.id }?.recent ?? []
     }

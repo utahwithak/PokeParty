@@ -114,7 +114,16 @@ nonisolated final class BattleFrameReader {
     private var lastBlockedSeen: TimeInterval = -100
     private var lastMoveNames: [String] = []
     private var lastMoveLabels: [MoveLabel] = []
+    /// Where OCR read `lastMoveLabels` (x, y), for the names' pixel check.
+    private var lastMoveSpots: [SIMD2<Double>] = []
     private var passesWithoutMoveNames = 0
+    /// The names' band as it looked with `lastMoveLabels` on screen (`ChargedButtonReader.nameBandMask`), and the
+    /// names it's for; taken on the first frame after new names are read, kept up as the names light up.
+    private var nameBand: (names: [String], mask: [Bool])?
+    /// Since when the band hasn't matched its template.
+    private var nameBandMissSince: TimeInterval?
+    /// The last frame's mask while no template is set: a template needs two frames alike (the buttons slide in).
+    private var nameBandCandidate: [Bool]?
     private var lastPrompt: SwitchPrompt?
     private var passesWithoutPrompt = 0
     private var lastShieldPrompt: ShieldPrompt?
@@ -122,6 +131,48 @@ nonisolated final class BattleFrameReader {
     /// A background text pass is in flight.
     private var textBusy = false
     private var textRequested = false
+    /// Whether the move names' band still matches its template (nil: no template yet that can tell).
+    private func buttonsShowing(_ pixelBuffer: CVPixelBuffer, now: TimeInterval) -> Bool? {
+        let mask = ChargedButtonReader.nameBandMask(pixelBuffer, spots: lastMoveSpots)
+        func retake() -> Bool? {
+            nameBandMissSince = nil
+            nameBand = nil
+            let settled = nameBandCandidate.map { ChargedButtonReader.sameNames(mask, $0) >= 0.9 } ?? false
+            if settled, mask.count(where: { $0 }) >= ChargedButtonReader.nameBandMinLit {
+                nameBand = (lastMoveNames, mask)
+                nameBandCandidate = nil
+            } else {
+                nameBandCandidate = mask
+            }
+            return nil
+        }
+        // No letters where the names were read: the buttons are gone (template or not).
+        if mask.count(where: { $0 }) < ChargedButtonReader.nameBandMinLit { nameBandCandidate = nil; return false }
+        // New names: this frame is the template, once it has enough of their letters.
+        guard let band = nameBand, band.names == lastMoveNames else { return retake() }
+        let same = ChargedButtonReader.sameNames(mask, band.mask)
+        guard same >= ChargedButtonReader.nameBandSame else {
+            // Hidden buttons clear the names within a few OCR passes; the same names still read this long after
+            // the band stopped matching mean the template was taken on a bad frame.
+            if let since = nameBandMissSince, now - since >= Self.nameBandRetake { return retake() }
+            if nameBandMissSince == nil { nameBandMissSince = now }
+            return false
+        }
+        nameBandMissSince = nil
+        // Follow slow changes (a name lighting up as its move gets ready); a hide or a press is a jump.
+        if same >= 0.9 { nameBand = (band.names, mask) }
+        return true
+    }
+
+    static let nameBandRetake: TimeInterval = 3
+
+    /// The same move's name on two passes, OCR slips allowed: equal letters, or one inside the other ("PLAY" in
+    /// "FOUL PLAY").
+    private static func sameName(_ a: String, _ b: String) -> Bool {
+        let x = a.uppercased().filter(\.isLetter), y = b.uppercased().filter(\.isLetter)
+        return x == y || (min(x.count, y.count) >= 4 && (x.contains(y) || y.contains(x)))
+    }
+
     /// Smoothed duration of the full-screen OCR pass, for the DEBUG log.
     private var textPassCost: TimeInterval = 0
     /// A reusable BGRA copy of the frame, when it doesn't arrive as BGRA.
@@ -309,11 +360,12 @@ nonisolated final class BattleFrameReader {
             snapshot.hpBars = timed("hpBars") { Self.readBars(pixelBuffer) }
             // The buttons only count where the text pass has seen a move name under them, and sit
             // where those names are (one charged move has a single centred button).
-            let showing = lastMoveLabels.map { (slot: $0.slot, x: $0.buttonX) }
+            let showing = lastMoveLabels.map { (slot: $0.slot, x: $0.buttonX, y: $0.buttonY) }
             snapshot.chargedButtons = showing.isEmpty ? [] : timed("buttons") {
                 ChargedButtonReader.read(pixelBuffer, centres: showing)
                     .map { ChargedButton(slot: $0.slot, fill: fiftieths($0.fill), ready: $0.ready) }
             }
+            snapshot.buttonsShowing = showing.isEmpty ? false : timed("nameBand") { buttonsShowing(pixelBuffer, now: now) }
             snapshot.switchCards = timed("cards") {
                 SwitchCardReader.read(pixelBuffer).map { SwitchCard(slot: $0.slot, hp: fiftieths($0.hp), lit: (($0.lit * 10).rounded() / 10)) }
             }
@@ -441,14 +493,41 @@ nonisolated final class BattleFrameReader {
             if passesWithoutMoveNames == Self.clearMoveEffectsAfter, !lastMoveNames.isEmpty {
                 lastMoveNames = []
                 lastMoveLabels = []
+                lastMoveSpots = []
                 chargedMoves = []
             }
         } else {
             passesWithoutMoveNames = 0
-            if names != lastMoveNames {
-                lastMoveNames = names
-                lastMoveLabels = text.moveNames
-                chargedMoves = text.moveNames
+            // A pass that misses a name (a Mega's raised third flickers in and out) is the same buttons: keep the
+            // missed one, so the buttons' centres and the names' band don't change with every pass. A different
+            // name in a slot is a different Pokémon: take the pass as it is.
+            var labels = Array(zip(text.moveNames, text.moveNameSpots))
+            let sameSlots = labels.allSatisfy { new in
+                lastMoveLabels.first { $0.slot == new.0.slot }.map { Self.sameName($0.name, new.0.name) } ?? true
+            }
+            if sameSlots, !lastMoveLabels.isEmpty {
+                for (old, spot) in zip(lastMoveLabels, lastMoveSpots) {
+                    if let i = labels.firstIndex(where: { $0.0.slot == old.slot }) {
+                        // The fuller reading of the same name ("FOUL PLAY", not a pressed button's "PLAY").
+                        if old.name.count > labels[i].0.name.count { labels[i].0 = old }
+                    } else {
+                        labels.append((old, spot))
+                    }
+                }
+                labels.sort { $0.0.x < $1.0.x }
+            }
+            let merged = labels.map(\.0)
+            let mergedNames = merged.map { "\($0.slot)\($0.name.lowercased().filter(\.isLetter))" }
+            if mergedNames != lastMoveNames {
+                lastMoveNames = mergedNames
+                lastMoveLabels = merged
+                lastMoveSpots = labels.map(\.1)
+                chargedMoves = merged
+            } else if zip(lastMoveSpots, labels.map(\.1)).contains(where: { abs($0.y - $1.y) > 0.006 }) {
+                // The same names, moved: the labels sit ~0.013 lower once the buttons swell (a move ready). The
+                // names' band is looked for where they are now.
+                lastMoveSpots = labels.map(\.1)
+                nameBand = nil
             }
         }
 

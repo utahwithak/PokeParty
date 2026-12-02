@@ -68,7 +68,8 @@ public enum PokemonNameMatching {
     }
 
     /// The party's names (left to right, as read) against our team's species (in order). A name matches a species
-    /// by `samePokemon` (a nickname that starts like it, OCR slips), else by its first four letters
+    /// by `samePokemon` (a nickname that starts like it, OCR slips) or `nicknameContains` (the species' name anywhere
+    /// in the nickname, form dropped: "M Sableye59" for Sableye (Mega)), else by its first four letters
     /// ("Lantum14" is Lanturn). One name that matches none is taken as the one species left over — never two — as
     /// long as it isn't another species: no species at all ("Lappy", "ML 2") or one of the same family ("Togetic335"
     /// for Togekiss, "Shellos41" for Gastrodon), by `family` (nil: any name goes).
@@ -76,7 +77,7 @@ public enum PokemonNameMatching {
         guard names.count == 3, team.count == 3 else { return .noMatch }
         var assigned = [Int?](repeating: nil, count: 3)
         for (i, name) in names.enumerated() {
-            var candidates = team.indices.filter { samePokemon(name, team[$0]) }
+            var candidates = team.indices.filter { samePokemon(name, team[$0]) || nicknameContains(name, species: team[$0]) }
             if candidates.isEmpty {
                 let key = normalized(name)
                 candidates = team.indices.filter { key.count >= 4 && normalized(team[$0]).hasPrefix(String(key.prefix(4))) }
@@ -88,7 +89,8 @@ public enum PokemonNameMatching {
         if unmatched.count == 1 {
             let left = Set(team.indices).subtracting(assigned.compactMap { $0 })
             guard left.count == 1, let only = left.first else { return .noMatch }
-            if let family, let theirs = family(names[unmatched[0]]), theirs != family(team[only]) { return .noMatch }
+            // The species without its form: a Mega has no family of its own ("Sableye (Mega)" is Sableye's).
+            if let family, let theirs = family(names[unmatched[0]]), theirs != family(baseName(team[only])) { return .noMatch }
             assigned[unmatched[0]] = only
         } else if !unmatched.isEmpty {
             return .noMatch
@@ -96,5 +98,26 @@ public enum PokemonNameMatching {
         let mapping = assigned.compactMap { $0 }
         guard Set(mapping).count == 3 else { return .noMatch }
         return mapping == [0, 1, 2] ? .matches : .wrongOrder
+    }
+
+    /// A species name without its form ("Sableye (Mega)" → "Sableye").
+    static func baseName(_ species: String) -> String {
+        String(species.prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// A nickname with the species' name somewhere in it, OCR slips allowed (a quarter of the letters):
+    /// "M Sableye59" is Sableye (Mega), "15 Mandibuzz21" (a CP digit run into it) is Mandibuzz. Only species
+    /// names of four letters or more, so short ones don't turn up inside unrelated nicknames.
+    public static func nicknameContains(_ name: String, species: String) -> Bool {
+        let key = Array(normalized(name)), base = Array(normalized(baseName(species)))
+        guard base.count >= 4, key.count >= base.count - 1 else { return false }
+        let allowed = base.count / 4, target = String(base)
+        for length in max(1, base.count - 1)...(base.count + 1) where length <= key.count {
+            for start in 0...(key.count - length)
+            where ObservationTextMatching.editDistance(String(key[start..<(start + length)]), target) <= allowed {
+                return true
+            }
+        }
+        return false
     }
 }

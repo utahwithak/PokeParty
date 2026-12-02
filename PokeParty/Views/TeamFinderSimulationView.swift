@@ -19,6 +19,8 @@ struct TeamFinderSimulationView: View {
     let poolSize: Int
     /// Each team's Bulk grade, shown on its row (nil hides it).
     var bulkGrade: (TeamFinder.RankedTeam) -> LetterGrade? = { _ in nil }
+    /// Safe-lead teams' matchups against the logged opponent leads, by team id.
+    var seenLeadMatchups: [String: [TeamFinderModel.SeenLeadMatchup]] = [:]
     let openInBuilder: (TeamFinder.RankedTeam) -> Void
 
     var body: some View {
@@ -31,7 +33,8 @@ struct TeamFinderSimulationView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(Array(standings.teams.enumerated()), id: \.element.id) { index, team in
                         LeaderboardRow(rank: index + 1, team: team, format: format,
-                                       bulkGrade: bulkGrade(team)) {
+                                       bulkGrade: bulkGrade(team),
+                                       seenLeadMatchups: seenLeadMatchups[team.id] ?? []) {
                             openInBuilder(team)
                         }
                         .transition(.asymmetric(
@@ -101,6 +104,7 @@ private struct LeaderboardRow: View {
     let team: TeamFinder.RankedTeam
     let format: RankingFormat?
     let bulkGrade: LetterGrade?
+    let seenLeadMatchups: [TeamFinderModel.SeenLeadMatchup]
     let openInBuilder: () -> Void
 
     var body: some View {
@@ -116,7 +120,10 @@ private struct LeaderboardRow: View {
                     teamNamed: team.members.map(\.speciesName).joined(separator: " / "),
                     members: team.members.map(\.member), cup: $0.cup, cp: $0.cp)
             },
-            record: { record }
+            record: {
+                record
+                SeenLeadMatchupsList(matchups: seenLeadMatchups)
+            }
         )
     }
 
@@ -411,6 +418,8 @@ struct GradedTeamsView: View {
     /// Safe-lead results: list every team in the order given (best structure
     /// first) instead of filtering to the AAAA teams.
     var isSafeLead = false
+    /// Safe-lead teams' matchups against the logged opponent leads, by team id.
+    var seenLeadMatchups: [String: [TeamFinderModel.SeenLeadMatchup]] = [:]
     let openInBuilder: (GradeFinder.GradedTeam) -> Void
 
     var body: some View {
@@ -429,7 +438,8 @@ struct GradedTeamsView: View {
                 ScrollView {
                     LazyVStack(spacing: 0) {
                         ForEach(Array(displayedTeams.enumerated()), id: \.element.id) { index, team in
-                            GradedTeamRow(rank: index + 1, team: team) {
+                            GradedTeamRow(rank: index + 1, team: team,
+                                          seenLeadMatchups: seenLeadMatchups[team.id] ?? []) {
                                 openInBuilder(team)
                             }
                         }
@@ -466,7 +476,8 @@ struct GradedTeamsView: View {
     private var caption: String {
         let league = format.map { "\($0.title) — " } ?? ""
         if isSafeLead {
-            return "\(league)a safe lead (fewest bad meta matchups) with two back Pokémon chosen so the team covers the meta as well as possible — every ranked Pokémon is an opponent, weighted by rank (rank 1 counts far more than rank 200). Candidates: the \(TeamFinderModel.poolDescription(min(poolSize, SafeLeadFinder.Config.default.maxCandidates))) of ranked Pokémon. Ordered by that structure, not by grade; the grades shown are the Team Builder's. The first member is the lead."
+            let seen = seenLeadMatchups.isEmpty ? "" : " Leads that handle the opponent leads you've logged are favored (more so the more battles you've logged), and each team shows whether to stay in or swap against them."
+            return "\(league)a safe lead (fewest bad meta matchups) with two back Pokémon chosen so the team covers the meta as well as possible — every ranked Pokémon is an opponent, weighted by rank (rank 1 counts far more than rank 200). Candidates: the \(TeamFinderModel.poolDescription(min(poolSize, SafeLeadFinder.Config.default.maxCandidates))) of ranked Pokémon. Ordered by that structure, not by grade; the grades shown are the Team Builder's. The first member is the lead.\(seen)"
         }
         let base = "\(league)every trio from the \(TeamFinderModel.poolDescription(poolSize)) of ranked Pokémon, graded with the Team Builder's static analysis (no battle simulations)."
         if aaaaTeams.isEmpty {
@@ -480,6 +491,7 @@ struct GradedTeamsView: View {
 private struct GradedTeamRow: View {
     let rank: Int
     let team: GradeFinder.GradedTeam
+    let seenLeadMatchups: [TeamFinderModel.SeenLeadMatchup]
     let openInBuilder: () -> Void
 
     var body: some View {
@@ -490,7 +502,10 @@ private struct GradedTeamRow: View {
                                   shadow: member.shadow, isLead: index == 0)
             },
             onOpenInBuilder: openInBuilder,
-            record: { gradeLine }
+            record: {
+                gradeLine
+                SeenLeadMatchupsList(matchups: seenLeadMatchups)
+            }
         )
     }
 
@@ -507,5 +522,43 @@ private struct GradedTeamRow: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+// MARK: - Seen-lead matchups
+
+/// A safe-lead team against the opponent leads the user has logged: one short
+/// line per lead — stay in when the lead wins, otherwise the back member to
+/// swap to. Kept to short lines so the row's wide layout still fits.
+private struct SeenLeadMatchupsList: View {
+    let matchups: [TeamFinderModel.SeenLeadMatchup]
+
+    var body: some View {
+        if !matchups.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(matchups, id: \.self) { line($0) }
+            }
+            .font(.caption.monospacedDigit())
+            .help("Against the opponent leads you've logged for this format (×N = times it led), from 1v1 sims at one shield each.")
+        }
+    }
+
+    private func line(_ m: TeamFinderModel.SeenLeadMatchup) -> some View {
+        HStack(spacing: 4) {
+            Text("vs \(m.opponentName) ×\(m.count):")
+                .foregroundStyle(.secondary)
+            if m.leadWins {
+                Text("stay in (\(m.leadRating))")
+                    .foregroundStyle(Theme.win)
+            } else if let swap = m.swapName {
+                Text("swap to \(swap) (\(m.swapRating))")
+                    .foregroundStyle(m.swapRating > 500 ? Theme.win : .orange)
+            } else {
+                Text("no answer (\(m.leadRating))")
+                    .foregroundStyle(Theme.loss)
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
     }
 }

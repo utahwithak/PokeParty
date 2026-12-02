@@ -40,4 +40,30 @@ struct SwitchTrackerTests {
         #expect(tracker.lastVoluntarySwitch == 5.1)
         #expect(tracker.bench.map(\.name) == ["Lapras", "Blastoise"])
     }
+
+    @Test func `A card tap called lost can be tapped again before the tap window runs out`() {
+        var tracker = SwitchTracker()
+        let party = PartyScreen(title: "Party", members: [
+            PartyMember(name: "Lapras", x: 0.23), PartyMember(name: "Blastoise", x: 0.5),
+            PartyMember(name: "Crustle", x: 0.76)
+        ])
+        tracker.apply(BattleSnapshot(myIcons: [], partyScreen: party), at: 0)
+        tracker.apply(BattleSnapshot(myName: "Lapras", myIcons: [], battleStarted: true), at: 1)
+        tracker.noteCardTap(0, at: 5)
+        #expect(tracker.cardTapPending(at: 6))
+        #expect(tracker.cardTapAt == 5)
+
+        tracker.cardTapLost()
+        #expect(!tracker.cardTapPending(at: 6))
+        #expect(tracker.cardTapAt == nil)
+        // No switch was counted, so the timer allows another at once.
+        #expect(tracker.lastVoluntarySwitch == nil)
+        #expect(tracker.switchReadyIn(at: 6) == 0)
+
+        // The retry goes through and is read as a tapped switch.
+        tracker.noteCardTap(0, at: 6.5)
+        tracker.apply(BattleSnapshot(myName: "Blastoise", myIcons: []), at: 7)
+        #expect(tracker.active == 1)
+        #expect(tracker.lastVoluntarySwitch == 7)
+    }
 }

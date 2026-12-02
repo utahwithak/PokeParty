@@ -52,7 +52,7 @@ public struct HPTracker: Sendable {
     public static let window = 3
     /// The smallest drop counted: about a pixel and a half of a 648-wide screen's bar.
     public static let minDrop = 0.006
-    /// A rise this big that holds is a new Pokémon (HP never goes up otherwise).
+    /// Legacy rise threshold. New Pokémon must be identified with `reset`, never inferred from HP alone.
     public static let newPokemonRise = 0.05
     /// How long after an estimate the bar may still show the HP from before the hit (the damage drains in).
     public static let estimateSettle: TimeInterval = 4
@@ -96,9 +96,14 @@ public struct HPTracker: Sendable {
     }
 
     private func update(_ bar: inout Bar, _ readings: [HPBar], at t: TimeInterval) {
-        guard !readings.isEmpty else { return }
-        // A doubled bar (outline and fill fallback both found) reads as the lower of the two.
-        let fill = readings.map(\.fill).min()!
+        // Ignore impossible measurements and apparent healing. Camera effects can look like a
+        // full bar for several frames; only the caller's observed switch may start a new bar.
+        let ceiling = bar.estimated == nil ? (bar.level ?? bar.expected) : nil
+        let valid = readings.map(\.fill).filter { fill in
+            fill.isFinite && (0...1).contains(fill)
+                && (ceiling.map { fill <= $0 + Self.minDrop * 2 } ?? true)
+        }
+        guard let fill = valid.min() else { return }
         // Until the damage shows, the bar still reads as before the hit.
         if let e = bar.estimated, t - e.at < Self.estimateSettle, fill >= e.before - Self.minDrop { return }
         // After a gap (a charged move hid the bars) the old frames don't count toward the median.
@@ -120,14 +125,12 @@ public struct HPTracker: Sendable {
         }
         guard bar.recent.count == Self.window else { return }
         let median = bar.recent.map(\.fill).sorted()[Self.window / 2]
-        guard let level = bar.level else { bar.level = median; return }
+        guard let level = bar.level else { return }
         if level - median >= Self.minDrop {
             // Timed at the first of the frames at the new level.
             let first = bar.recent.first { $0.fill <= median + Self.minDrop / 2 }?.t ?? t
             bar.drops.append(Drop(t: first, amount: level - median))
             bar.level = median
-        } else if median - level >= Self.newPokemonRise, bar.recent.allSatisfy({ $0.fill - level >= Self.newPokemonRise }) {
-            bar = Bar(level: median, lastSeen: t, recent: bar.recent)
         }
     }
 }

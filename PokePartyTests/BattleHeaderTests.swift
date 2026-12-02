@@ -52,6 +52,49 @@ private let myShields = [0.2359, 0.2826]
 private let opponentShields = [0.7174, 0.7641]
 
 @Suite struct BattleHeaderTests {
+    @Test(arguments: [false, true])
+    func `Full green rectangles require evidence of an HP frame`(framed: Bool) throws {
+        let width = 648, height = 1408
+        var buffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &buffer)
+        #expect(status == kCVReturnSuccess)
+        let pixels = try #require(buffer)
+        CVPixelBufferLockBaseAddress(pixels, [])
+        do {
+            defer { CVPixelBufferUnlockBaseAddress(pixels, []) }
+            let base = try #require(CVPixelBufferGetBaseAddress(pixels)).assumingMemoryBound(to: UInt8.self)
+            let rowBytes = CVPixelBufferGetBytesPerRow(pixels)
+            for y in 0..<height {
+                for x in 0..<width {
+                    let o = y * rowBytes + x * 4
+                    base[o] = 20; base[o + 1] = 20; base[o + 2] = 20; base[o + 3] = 255
+                }
+            }
+            // A full-width green rectangle, also the shape an attack effect can have.
+            for y in 400..<410 {
+                for x in 40..<218 {
+                    let o = y * rowBytes + x * 4
+                    base[o] = 60; base[o + 1] = 220; base[o + 2] = 60
+                }
+            }
+            if framed {
+                for y in [397, 412] {
+                    for x in 37..<221 {
+                        let o = y * rowBytes + x * 4
+                        base[o] = 240; base[o + 1] = 240; base[o + 2] = 240
+                    }
+                }
+            }
+        }
+        let bars = HPBarReader.read(pixels)
+        if framed {
+            let bar = try #require(bars.first)
+            #expect(bar.fill > 0.95)
+        } else {
+            #expect(bars.isEmpty)
+        }
+    }
+
 
     @Test func readsFullHealthFreshBattle() {
         let dots = myBalls.map { ($0, alive) } + opponentBalls.map { ($0, alive) }

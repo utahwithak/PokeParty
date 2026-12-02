@@ -58,4 +58,41 @@ import Testing
         #expect(tracker.mine.estimated == nil)
         #expect(tracker.mine.drops.isEmpty)
     }
+    @Test func `Repeated full readings cannot heal an active Pokemon`() {
+        var tracker = HPTracker()
+        for t in [0.0, 0.1] { tracker.apply(bars(mine: 0.3, theirs: 0.6), at: t) }
+        for t in [1.0, 1.1, 1.2, 5.0, 5.1, 5.2] {
+            tracker.apply(bars(mine: 1, theirs: 1), at: t)
+        }
+        #expect(tracker.mine.level == 0.3)
+        #expect(tracker.theirs.level == 0.6)
+        #expect(tracker.mine.drops.isEmpty)
+        for t in [6.0, 6.1, 6.2] { tracker.apply(bars(mine: 0.2, theirs: 0.5), at: t) }
+        #expect(tracker.mine.level == 0.2)
+        #expect(tracker.theirs.level == 0.5)
+        tracker.reset(.mine, expected: 1)
+        for t in [7.0, 7.1] { tracker.apply(bars(mine: 1, theirs: 0.5), at: t) }
+        #expect(tracker.mine.level == 1)
+    }
+
+    @Test func `Returning Pokemon rejects full readings above its saved HP`() {
+        var tracker = HPTracker()
+        tracker.reset(.mine, expected: 0.4)
+        for t in [0.0, 0.1, 0.2] { tracker.apply(bars(mine: 1, theirs: 1), at: t) }
+        #expect(tracker.mine.level == nil)
+        for t in [1.0, 1.1] { tracker.apply(bars(mine: 0.38, theirs: 1), at: t) }
+        #expect(tracker.mine.level == 0.38)
+    }
+
+    @Test func `Invalid measurements cannot poison HP or create damage`() {
+        var tracker = HPTracker()
+        for t in [0.0, 0.1] { tracker.apply(bars(mine: 0.5, theirs: 0.5), at: t) }
+        for (i, value) in [Double.nan, .infinity, -1, 2].enumerated() {
+            tracker.apply(bars(mine: value, theirs: value), at: Double(i + 1))
+        }
+        #expect(tracker.mine.level == 0.5)
+        #expect(tracker.theirs.level == 0.5)
+        #expect(tracker.mine.drops.isEmpty)
+    }
+
 }

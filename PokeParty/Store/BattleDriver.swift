@@ -34,6 +34,7 @@ import BattleTracking
 import BattleObservation
 import AppKit
 import Foundation
+import DeviceControl
 
 @MainActor
 final class BattleDriver {
@@ -47,12 +48,19 @@ final class BattleDriver {
 
     private static func guardTime(for action: ShadowBattler.Action) -> TimeInterval {
         if case .shield = action { return shieldRetry }
+        if case .switchTo = action { return fastMoveInterval }
         return repeatGuard
     }
     /// Longest charge-up stroke (a human's lasts 5–6.5 s, ending on EXCELLENT).
     static let minigameLimit: Duration = .milliseconds(8500)
     /// If the buttons still show this long after a charge tap, it didn't throw.
     static let throwCheck: TimeInterval = 1.5
+    /// Back and untouched this long after their charged move, the buttons mean ours wasn't queued behind it.
+    static let buttonsBackFor: TimeInterval = 0.4
+    /// A throw called lost, for `lostChargeWatch` after: its move and tap time, and when it was called. If its
+    /// minigame shows after all, the stroke still runs for it.
+    private var lostCharge: (move: String, tapped: TimeInterval, at: TimeInterval)?
+    static let lostChargeWatch: TimeInterval = 3
     /// Fast-move taps resume this long after a charge tap while its buttons still show (the charge tap lands first:
     /// ~0.15 s from press to the game).
     static let chargeTapGrace: TimeInterval = 0.25
@@ -77,7 +85,14 @@ final class BattleDriver {
     /// Each tap other than a fast move, described with the shadow's reason for it, for the battle log.
     var onAction: ((String) -> Void)?
 
-    private let scanner: ScreenScanner
+    private struct RecordedTouch: Sendable {
+        var t: Double
+        var x: Double
+        var y: Double
+        var down: Bool
+    }
+
+    private let device: any DeviceInput
     private var busy = false
     private var lastFastTap: TimeInterval = -100
     /// Taps on the current shield offer.
@@ -136,16 +151,16 @@ final class BattleDriver {
     /// Parties seen that hold the team in another order (named when giving up).
     private var wrongOrderParties: [String] = []
 
-    init(scanner: ScreenScanner) {
-        self.scanner = scanner
+    init(scanner: any DeviceInput) {
+        self.device = scanner
     }
 
     func start() async throws {
         guard !isDriving else { return }
-        try await scanner.beginInputSession()
+        try await device.beginSession()
         // Make the phone's own window key: a click on a window that isn't can just activate it (Device Hub
         // has several), so the first taps would go nowhere.
-        try? await scanner.focusMirroringWindow()
+        try? await device.focusInputTarget()
         isDriving = true
         stopReason = nil
         lastAction = nil
@@ -156,6 +171,7 @@ final class BattleDriver {
         lastDone = nil
         shieldTries = 0
         pendingCharge = nil
+        lostCharge = nil
         pendingActive = nil
         pendingFainted = 0
         undercharging = false
@@ -179,7 +195,7 @@ final class BattleDriver {
         minigameOver.set()
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        Task { await scanner.endInputSession() }
+        Task { await device.endSession() }
         onChange?()
     }
 
@@ -224,14 +240,18 @@ final class BattleDriver {
             minigameOver.set()
             lastAction = "Throw lost (\(pendingActive.flatMap { shadow.switches.roster[$0] } ?? "ours") went out)"
             onChange?()
-        } else if let pending = pendingCharge, !shadow.energy.moves.isEmpty, t - max(pending.t, promptSeenAt) > Self.throwCheck {
+        } else if let pending = pendingCharge, let miss = throwMiss(pending, shadow: shadow, snapshot: snapshot, at: t) {
             // The buttons never went, or came back once their move was over: the tap didn't throw (a tap as they
-            // threw is lost). Stop the stroke — a fallback one may be running — and carry on with fast moves.
+            // threw is lost). Stop the stroke — a fallback one may be running — and decide again on the next frame
+            // with fresh advice: throw now, or fast moves for the timing. Not held back by the repeat guard.
             pendingCharge = nil
             minigameOver.set()
-            shadow.throwDidNotGo()
-            lastAction = "Throw didn't go"
+            shadow.throwDidNotGo(lostToTheirs: miss == .lostToTheirs)
+            lostCharge = (pending.move, pending.t, t)
+            lastDone = nil
+            lastAction = miss == .lostToTheirs ? "Their move came first and ours didn't follow" : "Throw didn't go"
             onChange?()
+            return
         }
         if snapshot.result != nil {
             stop(reason: "the battle ended")
@@ -242,7 +262,9 @@ final class BattleDriver {
         // tap (or after their prompt went) with the buttons gone and no prompt up.
         // The frame queue's banner watch runs while a throw waits for its minigame; it sees the banner on the frame
         // it shows, where the background OCR (`screenText`) can be 2 s late.
-        let watching = pendingCharge != nil && !stroking
+        // A throw just called lost is watched for too: if its minigame comes after all, it's stroked.
+        let recentlyLost = pendingCharge == nil && (lostCharge.map { t - $0.at <= Self.lostChargeWatch } ?? false)
+        let watching = (pendingCharge != nil || recentlyLost) && !stroking
         if watching {
             let seen = getReadySeen
             reader.watchGetReady { seen.setIfEmpty($0) }
@@ -254,13 +276,21 @@ final class BattleDriver {
             let at = t - (ProcessInfo.processInfo.systemUptime - uptime)
             if getReadyAt.map({ at < $0 }) ?? true { getReadyAt = at; getReadyUptime = uptime }
         }
-        if pendingCharge != nil, getReadyAt == nil, let lines = snapshot.screenText,
+        if pendingCharge != nil || recentlyLost, getReadyAt == nil, let lines = snapshot.screenText,
            lines.contains(where: { GetReadyReader.isGetReady($0.text) }) {
             getReadyAt = t
             getReadyUptime = nil
         }
+        if recentlyLost, getReadyAt != nil, let lost = lostCharge {
+            pendingCharge = (lost.move, lost.tapped)
+            pendingActive = shadow.switches.active
+            pendingFainted = shadow.switches.fainted.count
+            lostCharge = nil
+            lastAction = "\(lost.move) went after all"
+            onChange?()
+        }
         if let pending = pendingCharge, !busy, !stroking, shadow.shields.prompt == nil, snapshot.shieldPrompt == nil,
-           shadow.energy.moves.isEmpty {
+           !shadow.buttonsUp {
             let since = max(pending.t, promptSeenAt)
             if let ready = getReadyAt, ready > since - 0.1, t - ready >= Self.getReadyLead {
                 getReadyAt = nil
@@ -279,14 +309,13 @@ final class BattleDriver {
         let tapsWhilePending = fastTapsWhileThrowPending(shadow, at: t)
         if pendingCharge != nil, !stroking, !tapsWhilePending, shadow.shields.prompt == nil, snapshot.shieldPrompt == nil,
            shadow.switches.prompt == nil { return }
-        guard !busy, var action = shadow.plannedAction(at: t) else { return }
+        guard !busy, let action = shadow.plannedAction(at: t) else { return }
         if case .switchTo = action {
             // A switch card only answers while the battle is live (the move buttons showing): not in a minigame,
             // a charged move's animation or their shield prompt, when the bot's taps were lost.
             if shadow.energy.moves.isEmpty { return }
-            // The same card again too soon (the swap isn't read yet): fast moves meanwhile, not nothing — live
-            // 2026-11-24 the repeat guard held every tap for 3 s after a swap.
-            if let done = lastDone, done.action.key == action.key, t - done.t < Self.guardTime(for: action) { action = .fastMove }
+            // Let the pending switch finish without queuing another fast move.
+            if let done = lastDone, done.action.key == action.key, t - done.t < Self.guardTime(for: action) { return }
         }
         if action == .fastMove {
             // No taps while a throw's minigame is still to come or under way: only the stroke touches the screen.
@@ -327,11 +356,11 @@ final class BattleDriver {
             if let actionNote { onAction?(actionNote) }
         }
         busy = true
-        let scanner = scanner, activeSlot = shadow.switches.active, faintedCount = shadow.switches.fainted.count
+        let device = device, activeSlot = shadow.switches.active, faintedCount = shadow.switches.fainted.count
         let onDecisionInput = onDecisionInput, submittedAt = ProcessInfo.processInfo.systemUptime
         Task { [weak self] in
             do {
-                _ = try await scanner.tapInSession(x: point.x, y: point.y)
+                try await device.tap(x: point.x, y: point.y)
                 var delivered = decision
                 delivered.source = .inputDelivered
                 delivered.inputCompletedAfter = ProcessInfo.processInfo.systemUptime - submittedAt
@@ -348,6 +377,7 @@ final class BattleDriver {
             if case .charge(_, _, let move, let under) = action, isDriving {
                 // The stroke waits for "Get Ready!" (see `step`).
                 pendingCharge = (move, t)
+                lostCharge = nil
                 pendingActive = activeSlot
                 pendingFainted = faintedCount
                 undercharging = under
@@ -356,13 +386,29 @@ final class BattleDriver {
         }
     }
 
+    private enum ThrowMiss { case missed, lostToTheirs }
+
+    /// Whether the pending throw is known not to be coming, from the buttons (`ShadowBattler.buttonsUp`: the names'
+    /// band, every frame — a pressed button or a hidden one isn't up). Up and untouched `buttonsBackFor` since their
+    /// charged move went in after our tap: ours wasn't queued behind theirs (`lostToTheirs`). Up and untouched
+    /// `throwCheck` after the tap with nothing of theirs: the tap missed. Live 2026-12-02 114237 190 s the old check,
+    /// on the OCR'd names, called a Foul Play that had gone (pressed at 190.4 s, hidden by 191.1 s) a miss at 191.55 s
+    /// and tapped Dazzling Gleam over its minigame.
+    private func throwMiss(_ pending: (move: String, t: TimeInterval), shadow: ShadowBattler, snapshot: BattleSnapshot,
+                           at t: TimeInterval) -> ThrowMiss? {
+        guard shadow.shields.prompt == nil, snapshot.shieldPrompt == nil,
+              let since = shadow.buttonsShownSince, t - since >= Self.buttonsBackFor else { return nil }
+        if promptSeenAt > pending.t, since > pending.t { return .lostToTheirs }
+        return t - max(pending.t, promptSeenAt) > Self.throwCheck ? .missed : nil
+    }
+
     /// A throw tapped but its buttons still up: it hasn't gone yet (a tap mid-fast-move waits for that move to end;
     /// one that didn't take is only known after `throwCheck`). Fast-move taps go on meanwhile — a queued charged
     /// move still goes first — once the charge tap has had `chargeTapGrace` to reach the game, and stop when the
     /// buttons hide or "Get Ready!" is seen.
     private func fastTapsWhileThrowPending(_ shadow: ShadowBattler, at t: TimeInterval) -> Bool {
         guard let pending = pendingCharge, !stroking, getReadyAt == nil, getReadySeen.value == nil else { return false }
-        return !shadow.energy.moves.isEmpty && t - pending.t >= Self.chargeTapGrace
+        return shadow.buttonsUp && t - pending.t >= Self.chargeTapGrace
     }
 
     /// The charge-up minigame, until it ends, their prompt interrupts, or the time's up: the human's recorded
@@ -373,18 +419,21 @@ final class BattleDriver {
         busy = true
         stroking = true
         minigameOver.reset()
-        let scanner = scanner, flag = minigameOver, promptBefore = promptSeenAt
-        let gesture = moveTypes[EnergyTracker.key(move)].flatMap { MinigameGestures.shared[$0] }
-            .map { points -> [ScreenScanner.GesturePoint] in
+        let device = device, flag = minigameOver, promptBefore = promptSeenAt
+        let moveType = moveTypes[EnergyTracker.key(move)]
+        let gesture = moveType.flatMap { MinigameGestures.shared[$0] }
+            .map { points -> [RecordedTouch] in
                 // Resuming: start at its first stroke, not after the human's wait for "Get Ready!".
                 let shift = fromTap ? 0 : (points.first?.t ?? 0)
                 return points.compactMap { p in
-                    reader.windowPoint(screenX: p.x, y: p.y).map { ScreenScanner.GesturePoint(t: p.t - shift, x: $0.x, y: $0.y, down: p.down) }
+                    reader.windowPoint(screenX: p.x, y: p.y).map { RecordedTouch(t: p.t - shift, x: $0.x, y: $0.y, down: p.down) }
                 }
             }
         // Steering: chase the bubbles seen on screen; with none, follow the recorded gesture (or the circle).
-        let tracker = BubbleTracker()
-        reader.readBubbles { bubbles, t in
+        // Ground waves change direction quickly; the old 250 ms prediction
+        // repeatedly aimed beyond the discs on the Android recording.
+        let tracker = BubbleTracker(predictionLead: moveType == "ground" ? 0.08 : BubbleTracker.lead)
+        reader.readBubbles(moveType: moveType) { bubbles, t in
             tracker.update(bubbles.compactMap { b in reader.windowPoint(screenX: b.x, y: b.y).map { CGPoint(x: $0.x, y: $0.y) } }, at: t)
         }
         let ellipse = moveTypes[EnergyTracker.key(move)].flatMap { MinigameGestures.ellipses[$0] }
@@ -422,7 +471,7 @@ final class BattleDriver {
             do {
                 if !flag.isSet {
                     // The tracker sees the cursor either way (its log goes in the recording), but only steers a chase.
-                    try await scanner.steerInSession(maxDuration: Self.minigameLimit, base: base,
+                    try await device.steer(maxDuration: Self.minigameLimit, base: base,
                                                      target: { cursor in let t = tracker.target(near: cursor, cluster: cluster); return chase ? t : nil },
                                                      shouldStop: { flag.isSet })
                 }
@@ -586,10 +635,10 @@ final class BattleDriver {
 
     private func tap(_ point: (x: Double, y: Double)) {
         busy = true
-        let scanner = scanner
+        let device = device
         Task { [weak self] in
             do {
-                _ = try await scanner.tapInSession(x: point.x, y: point.y)
+                try await device.tap(x: point.x, y: point.y)
             } catch {
                 self?.stop(reason: "input failed: \(error.localizedDescription)")
             }
@@ -603,10 +652,10 @@ final class BattleDriver {
         guard let a = reader.windowPoint(screenX: forward ? 0.8 : 0.2, y: Self.swipeY),
               let b = reader.windowPoint(screenX: forward ? 0.2 : 0.8, y: Self.swipeY) else { return }
         busy = true
-        let start = CGPoint(x: a.x, y: a.y), end = CGPoint(x: b.x, y: b.y), scanner = scanner
+        let start = CGPoint(x: a.x, y: a.y), end = CGPoint(x: b.x, y: b.y), device = device
         Task { [weak self] in
             do {
-                try await scanner.steerInSession(maxDuration: .milliseconds(700), maxStep: 0.03,
+                try await device.steer(maxDuration: .milliseconds(700), maxStep: 0.03,
                                                  base: { $0 < 0.05 ? start : end }, target: { _ in nil }, shouldStop: { false })
             } catch {
                 self?.stop(reason: "input failed: \(error.localizedDescription)")
@@ -649,6 +698,12 @@ nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lo
     static let motionSpan: TimeInterval = 0.1
 
     private let lock = NSLock()
+    private let predictionLead: TimeInterval
+
+    init(predictionLead: TimeInterval = BubbleTracker.lead) {
+        self.predictionLead = max(0, predictionLead)
+    }
+
     /// Recent frames' detections (all, for the static test; moving ones, for motion), newest last.
     private var frames: [(all: [CGPoint], moving: [CGPoint], t: TimeInterval)] = []
     private var targets: [(point: CGPoint, t: TimeInterval)] = []
@@ -676,7 +731,7 @@ nonisolated final class BubbleTracker: @unchecked Sendable {   // guarded by `lo
                 guard let back, t - back.t > 0.01,
                       let q = back.moving.min(by: { hypot($0.x - p.x, $0.y - p.y) < hypot($1.x - p.x, $1.y - p.y) }),
                       hypot(q.x - p.x, q.y - p.y) < 1.5 * (t - back.t) else { return (p, t) }
-                let k = Self.lead / (t - back.t)
+                let k = predictionLead / (t - back.t)
                 return (CGPoint(x: p.x + (p.x - q.x) * k, y: p.y + (p.y - q.y) * k), t)
             }
             // New detections only: the finger's own ring sits still where it waits, so it turns static.

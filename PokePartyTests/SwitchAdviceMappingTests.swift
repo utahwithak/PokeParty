@@ -60,6 +60,35 @@ import Testing
         #expect(shadow.plannedAction(at: 31.4) == .switchTo(card: 1, name: "Metagross"))
     }
 
+    @Test func `A switch tap repeats through a four-turn fast move without queuing attacks`() throws {
+        var shadow = shadow(lead: "Palkia (Origin)")
+        var start = frame("Palkia")
+        start.battleStarted = true
+        shadow.apply(start, at: 30)
+        let pending = shadow.takeSwitchRequest()
+        let request = try #require(pending)
+        shadow.refineSwitch(.init(switchTo: "Metagross", reason: "Better matchup"), id: request.id, at: 30.1)
+        #expect(shadow.plannedAction(at: 30.2) == .switchTo(card: 1, name: "Metagross"))
+        shadow.click(x: ShadowBattler.cardX, y: ShadowBattler.cardY.lower, at: 30.2)
+        #expect(shadow.switches.cardTapPending(at: 30.3))
+        for t in [30.3, 30.8, 31.8, 32.3] {
+            shadow.apply(frame("Palkia"), at: t)
+            #expect(shadow.plannedAction(at: t) == .switchTo(card: 1, name: "Metagross"))
+            shadow.click(x: ShadowBattler.cardX, y: ShadowBattler.cardY.lower, at: t)
+            #expect(shadow.switches.cardTapAt == 30.2)
+        }
+        var interrupted = shadow
+        interrupted.apply(frame("Palkia", text: ["Attack incoming!"]), at: 32.4)
+        #expect(interrupted.plannedAction(at: 32.4) == nil)
+        var confirmed = shadow
+        confirmed.apply(frame("Metagross"), at: 32.4)
+        #expect(!confirmed.switches.cardTapPending(at: 32.4))
+        #expect(confirmed.plannedAction(at: 32.4) != .switchTo(card: 1, name: "Metagross"))
+        // An actually missed switch can be retried; it does not leave the driver stuck.
+        shadow.apply(frame("Palkia"), at: 33.3)
+        #expect(shadow.plannedAction(at: 33.3) == .switchTo(card: 1, name: "Metagross"))
+    }
+
     @Test func `Switch advice expires`() throws {
         var shadow = shadow(lead: "Palkia (Origin)")
         var start = frame("Palkia")

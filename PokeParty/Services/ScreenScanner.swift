@@ -18,6 +18,7 @@ import os
 @preconcurrency import Vision
 #if os(macOS)
 import AppKit
+import DeviceControl
 import CoreMedia
 @preconcurrency import ScreenCaptureKit
 #endif
@@ -132,20 +133,22 @@ actor ScreenScanner {
     private(set) var target = CaptureTarget.iPhoneMirroring
     var source: CaptureSource { target.source }
 
-    func use(_ source: CaptureSource) {
-        use(CaptureTarget(source))
+    func use(_ source: CaptureSource) async {
+        await use(CaptureTarget(source))
     }
 
-    func use(_ target: CaptureTarget) {
+    func use(_ target: CaptureTarget) async {
         #if BETA_SCAN
         backgroundTarget = nil
         #endif
         // The screen's measurement carries over while the window stays the same.
         guard target != self.target else { return }
+        await androidCapture?.endSession()
+        await stopFrameStream()
         self.target = target
         screenCropper = nil
         screenRectInWindow = nil
-        androidScreenSize = nil
+        androidCapture = nil
     }
 
     #if BETA_SCAN
@@ -205,55 +208,25 @@ actor ScreenScanner {
 
     // MARK: - Android
 
-    /// The Android phone's size in pixels, from its last screenshot — what taps
-    /// given as fractions of its screen are scaled by.
-    private var androidScreenSize: CGSize?
+    // Retains one serial for the lifetime of the selected target. In particular,
+    // losing one of two phones must not redirect its reads or taps to the other.
+    private var androidCapture: ScrcpyDevice?
 
-    /// The chosen Android phone's serial, or with none chosen the first one ready.
-    func androidSerial() async throws -> String {
-        if let serial = target.serial { return serial }
-        guard let device = try await ADB.devices().first(where: \.isReady) else { throw ADBError.noDevice }
-        return device.serial
-    }
-
-    private func androidScreenshot() async throws -> CGImage {
-        let image = try await ADB.screenshot(of: try await androidSerial())
-        androidScreenSize = CGSize(width: image.width, height: image.height)
-        return image
-    }
-
-    /// A point given as fractions of the Android phone's screen, in its pixels.
-    func androidPixel(fromScreen point: CGPoint) async throws -> (x: Int, y: Int) {
-        if androidScreenSize == nil { _ = try await androidScreenshot() }
-        let size = androidScreenSize ?? .zero
-        func place(_ f: Double, _ length: CGFloat) -> Int { Int((min(max(f, 0), 1) * (length - 1)).rounded()) }
-        return (place(point.x, size.width), place(point.y, size.height))
-    }
-
-    /// Screenshots of the Android phone back to back, at most `framesPerSecond`
-    /// — the stand-in for `SCStream`, which only sends a frame when the screen
-    /// changed; these come whether it did or not (a screenshot takes about 0.5 s).
-    private func androidFrameStream(framesPerSecond: Int32) -> AsyncThrowingStream<CGImage, Error> {
-        let (stream, continuation) = AsyncThrowingStream.makeStream(
-            of: CGImage.self, throwing: Error.self, bufferingPolicy: .bufferingNewest(1))
-        let interval = Duration.seconds(1) / Int(max(framesPerSecond, 1))
-        let poll = Task {
-            do {
-                while !Task.isCancelled {
-                    let start = ContinuousClock.now
-                    continuation.yield(try await androidScreenshot())
-                    try await Task.sleep(until: start + interval)
-                }
-                continuation.finish()
-            } catch is CancellationError {
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
+    func androidDevice() async throws -> ScrcpyDevice {
+        if let androidCapture { return androidCapture }
+        let selectedTarget = target
+        let serial: String
+        if let selected = target.serial {
+            serial = selected
+        } else {
+            guard let device = try await ADB.devices().first(where: \.isReady) else { throw ADBError.noDevice }
+            serial = device.serial
         }
-        continuation.onTermination = { _ in poll.cancel() }
-        activePoll = poll
-        return stream
+        guard target == selectedTarget else { throw CancellationError() }
+        if let androidCapture { return androidCapture }
+        let device = ScrcpyDevice(serial: serial)
+        androidCapture = device
+        return device
     }
 
     /// Finds the iPhone Mirroring window among `content`'s windows.
@@ -282,8 +255,6 @@ actor ScreenScanner {
     /// returns, since nothing else holds a strong reference to them.
     private var activeStream: SCStream?
     private var activeRelay: FrameStreamRelay?
-    /// The Android stand-in's screenshot loop.
-    private var activePoll: Task<Void, Never>?
 
     /// Starts (or restarts) a continuous, throttled stream of frames from
     /// the iPhone Mirroring window — replacing the single-shot screenshot
@@ -297,7 +268,7 @@ actor ScreenScanner {
     /// Recorder asks for more so turn-level events land in the recording.
     func startFrameStream(framesPerSecond: Int32 = 3) async throws -> AsyncThrowingStream<CGImage, Error> {
         await stopFrameStream()
-        if source == .android { return androidFrameStream(framesPerSecond: framesPerSecond) }
+        if source == .android { return try await androidDevice().frames(framesPerSecond: framesPerSecond) }
 
         let content = try await SCShareableContent.current
         guard let window = findMirroringWindow(in: content) else {
@@ -362,7 +333,7 @@ actor ScreenScanner {
     /// density. Independent of the frame stream, so step-driven automation
     /// (tap, wait, look) can grab a frame on demand without owning a stream.
     func captureMirroringImage() async throws -> CGImage {
-        if source == .android { return try await androidScreenshot() }
+        if source == .android { return try await androidDevice().captureImage() }
         let content = try await SCShareableContent.current
         guard let window = findMirroringWindow(in: content) else {
             throw ScanError.windowNotFound
@@ -422,9 +393,8 @@ actor ScreenScanner {
     /// Stops the running frame stream, if any. Safe to call when nothing's
     /// running — used both to tear down a previous stream before starting a
     /// new one, and (via `onTermination` above) when the consumer stops.
-    private func stopFrameStream() async {
-        activePoll?.cancel()
-        activePoll = nil
+    func stopFrameStream() async {
+        await androidCapture?.stopFrames()
         guard let stream = activeStream else { return }
         activeStream = nil
         activeRelay = nil

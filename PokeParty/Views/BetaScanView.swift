@@ -12,6 +12,7 @@
 #if os(macOS) && BETA_SCAN
 
 import AppKit
+import DeviceControl
 import ApplicationServices
 import ScreenCaptureKit
 import BattleCore
@@ -128,8 +129,7 @@ extension ScreenScanner {
     /// `phoneScreen(in:)`), whichever window shows it.
     func tapPhoneScreen(x: Double, y: Double) async throws {
         if source == .android {
-            let pixel = try await androidPixel(fromScreen: CGPoint(x: x, y: y))
-            try await ADB.tap(x: pixel.x, y: pixel.y, on: try await androidSerial())
+            try await androidDevice().tap(at: CGPoint(x: x, y: y))
             return
         }
         let point = try await windowPoint(fromScreen: CGPoint(x: x, y: y))
@@ -299,10 +299,7 @@ extension ScreenScanner {
     /// `swipeMirroring` between points given as fractions of the phone's screen.
     func swipePhoneScreen(from start: CGPoint, to end: CGPoint, duration: Duration = .milliseconds(150)) async throws {
         if source == .android {
-            let parts = duration.components
-            let milliseconds = Int(parts.seconds) * 1000 + Int(parts.attoseconds / 1_000_000_000_000_000)
-            try await ADB.swipe(from: try await androidPixel(fromScreen: start), to: try await androidPixel(fromScreen: end),
-                                milliseconds: milliseconds, on: try await androidSerial())
+            try await androidDevice().swipe(from: start, to: end, duration: duration)
             return
         }
         let from = try await windowPoint(fromScreen: start)

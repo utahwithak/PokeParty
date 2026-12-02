@@ -38,6 +38,23 @@ nonisolated struct BattleCaptureRegressionTests {
         #expect(abs(rect.height - 1024) <= 12)
     }
 
+    @Test func `Melmetal transition does not turn a nearly full bar into a lethal chip`() async throws {
+        let folder = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "recordings/2026-12-02T153308-HUD/frames")
+        guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        let cropper = ScreenCropper(style: .deviceFrame)
+        var tracker = HPTracker()
+        for index in 830...945 {
+            let url = folder.appending(path: String(format: "%06d.jpg", index))
+            let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let pixels = try #require(BattleFrameReader.pixelBuffer(from: cropper.crop(image)))
+            tracker.apply(HPBarReader.read(pixels), at: Double(index) * 0.12)
+        }
+        #expect(try #require(tracker.theirs.level) > 0.8)
+        #expect(try #require(tracker.mine.level) > 0.6)
+    }
+
     @Test func concurrentLiveFramesPreserveConfirmedReadings() async throws {
         let image = ScreenCropper(style: .deviceFrame).crop(try await capture("sidebar-battle"))
         let (snapshots, snapshotSink) = AsyncStream<BattleSnapshot>.makeStream()

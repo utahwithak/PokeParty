@@ -113,6 +113,20 @@ public struct SwitchTracker: Sendable {
         pendingTap.map { t - $0.t <= Self.tapWindow } ?? false
     }
 
+    /// When the card tap still waiting to be read was made (nil: none).
+    public var cardTapAt: TimeInterval? { pendingTap?.t }
+
+    /// The card being tapped, until the active Pokémon changes or the attempt is cleared.
+    public var pendingCard: Int? { pendingTap?.card }
+
+    /// The host saw the card tap go nowhere (the battle view went on, or came back after their charged move, with
+    /// the same Pokémon out): forget it, so a switch can be tapped again before `tapWindow` runs out.
+    public mutating func cardTapLost() {
+        guard pendingTap != nil else { return }
+        pendingTap = nil
+        note("card tap didn't take")
+    }
+
     public func switchReadyIn(at t: TimeInterval) -> TimeInterval {
         guard let last = lastVoluntarySwitch else { return 0 }
         return max(0, last + Self.cooldown - t)

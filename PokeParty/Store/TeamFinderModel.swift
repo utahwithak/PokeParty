@@ -64,7 +64,7 @@ final class TeamFinderModel {
             case .myMeta:
                 return "Hill-climbs against the opponents you've logged, leads weighted most."
             case .safeLeadCover:
-                return "A safe lead with two backs that cover the whole meta, rank 1 counting most. Uses the top 150 candidates."
+                return "A safe lead with two backs that cover the whole meta, rank 1 counting most. Uses the top 150 candidates; opponent leads you've logged steer the lead and get stay-or-swap suggestions."
             }
         }
     }
@@ -438,6 +438,23 @@ final class TeamFinderModel {
     private(set) var results: [TeamFinder.RankedTeam] = []
     /// AAAA teams from a grade-check run (nil unless that method last ran).
     private(set) var gradedTeams: [GradeFinder.GradedTeam]?
+
+    /// How a safe-lead team fares against one opponent lead logged for the format.
+    struct SeenLeadMatchup: Hashable, Sendable {
+        let opponentName: String
+        /// Times this opponent has led.
+        let count: Int
+        let leadRating: Int
+        /// The back member to swap to when the lead loses (nil: stay in, or no
+        /// back member does better).
+        let swapName: String?
+        let swapRating: Int
+
+        var leadWins: Bool { leadRating > 500 }
+    }
+    /// Safe-lead + cover runs: each team's matchups against the most frequent
+    /// logged opponent leads, keyed by team id (`RankedTeam.id`/`GradedTeam.id`).
+    private(set) var seenLeadMatchups: [String: [SeenLeadMatchup]] = [:]
     /// Live optimizer results (nil until first climber converges). Populated
     /// progressively and stays set after the run completes or is cancelled.
     private(set) var optimizerResults: TeamOptimizer.Results?
@@ -553,6 +570,7 @@ final class TeamFinderModel {
         guard !isRunning else { return }
         method = .tournament
         gradedTeams = nil
+        seenLeadMatchups = [:]
         optimizerResults = nil
         broadFieldResults = nil
         broadFieldMessage = nil
@@ -578,6 +596,7 @@ final class TeamFinderModel {
         guard !isRunning else { return }
         method = .aiOptimizer
         gradedTeams = nil
+        seenLeadMatchups = [:]
         standings = nil
         broadFieldResults = nil
         broadFieldMessage = nil
@@ -623,6 +642,7 @@ final class TeamFinderModel {
             ? observedThreats(using: store, focus: isMyMeta) : []
         let broadFieldSize = broadFieldSize
         let observedConfidence = OpponentUsageStore().sample(in: format).confidence
+        let seenLeadCounts = method == .safeLeadCover ? OpponentUsageStore().leadCounts(in: format) : [:]
 
         phase = .loadingRankings
         runStart = .now
@@ -632,6 +652,7 @@ final class TeamFinderModel {
         results = []
         standings = nil
         gradedTeams = nil
+        seenLeadMatchups = [:]
         optimizerResults = nil
         broadFieldResults = nil
         isValidatingBroadField = false
@@ -767,9 +788,15 @@ final class TeamFinderModel {
                     let ranked = Self.buildPool(
                         entries: entries, poolSize: Self.fullListPoolSize,
                         cpCap: format.cp, pokemonById: pokemonById)
+                    // Logged opponent leads steer the lead choice, more so the more
+                    // battles back them (the My Meta confidence).
+                    let seenLeadIndices = Self.seenLeadIndices(seenLeadCounts, in: ranked)
+                    let seenLeads = SafeLeadFinder.SeenLeads(
+                        counts: seenLeadIndices,
+                        share: observedConfidence * SafeLeadFinder.maxSeenLeadShare)
                     let found = await SafeLeadFinder.findTrios(
                         all: ranked, candidateCount: pool.count, opponentCount: ranked.count,
-                        movesById: movesById,
+                        movesById: movesById, seenLeads: seenLeads,
                         onProgress: { fraction in
                             Task { @MainActor in self.noteProgress(fraction) }
                         })
@@ -779,6 +806,8 @@ final class TeamFinderModel {
                         return
                     }
                     let trios = found.trios.map(\.indices)
+                    seenLeadMatchups = Self.seenLeadMatchups(
+                        trios: trios, seenLeads: seenLeadIndices, ranked: ranked, field: found.field)
                     if verifyWithTournament, trios.count >= 2 {
                         seededField = trios
                         eta.reset()
@@ -977,6 +1006,50 @@ final class TeamFinderModel {
     /// The top `poolSize` ranked Pokémon as battle-ready candidates, using the
     /// recommended moveset and IV-optimal stats already in the ranking data
     /// (the IV optimizer only runs for the rare unranked-stats entry).
+    /// Logged lead counts (by species id, shadows as `<id>_shadow`) mapped to
+    /// indices in the ranked list; species that aren't ranked are dropped.
+    nonisolated static func seenLeadIndices(
+        _ counts: [String: Int], in ranked: [TeamFinder.Candidate]
+    ) -> [Int: Int] {
+        guard !counts.isEmpty else { return [:] }
+        var out: [Int: Int] = [:]
+        for (index, candidate) in ranked.enumerated() {
+            if let count = counts[teamKey(candidate)], count > 0 {
+                out[index] = count
+            }
+        }
+        return out
+    }
+
+    /// The id `RankedTeam`/`GradedTeam` give a member (shadows suffixed).
+    nonisolated private static func teamKey(_ c: TeamFinder.Candidate) -> String {
+        c.shadow && !c.member.speciesId.hasSuffix("_shadow") ? c.member.speciesId + "_shadow" : c.member.speciesId
+    }
+
+    nonisolated private static func matchupName(_ c: TeamFinder.Candidate) -> String {
+        c.shadow && !c.speciesName.localizedCaseInsensitiveContains("shadow") ? "Shadow \(c.speciesName)" : c.speciesName
+    }
+
+    /// Each trio's matchups against the most frequent seen leads, keyed by team id.
+    nonisolated private static func seenLeadMatchups(
+        trios: [[Int]], seenLeads: [Int: Int], ranked: [TeamFinder.Candidate],
+        field: SafeLeadFinder.RatingField
+    ) -> [String: [SeenLeadMatchup]] {
+        guard !seenLeads.isEmpty else { return [:] }
+        var out: [String: [SeenLeadMatchup]] = [:]
+        for trio in trios {
+            let lines = SafeLeadFinder.leadMatchups(trio: trio, seenLeads: seenLeads, field: field).map {
+                SeenLeadMatchup(
+                    opponentName: matchupName(ranked[$0.opponent]),
+                    count: $0.count, leadRating: $0.leadRating,
+                    swapName: $0.swap.map { matchupName(ranked[trio[$0]]) },
+                    swapRating: $0.swapRating)
+            }
+            out[trio.map { teamKey(ranked[$0]) }.joined(separator: "+")] = lines
+        }
+        return out
+    }
+
     static func buildPool(
         entries: [RankingEntry], poolSize: Int, cpCap: Int,
         pokemonById: [String: Pokemon]

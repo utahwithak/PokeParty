@@ -54,6 +54,10 @@ public nonisolated struct BattleSnapshot: Codable, Equatable, Sendable {
     /// `BattleFrameReader.readsHUD` is on (the Mac bot). An empty list means none showing.
     public var hpBars: [HPBar]? = nil
     public var chargedButtons: [ChargedButton]? = nil
+    /// The move names' band still looks as it did while the names were read — a pixel check on every frame, where
+    /// the names themselves (`chargedMoves`) come from OCR and clear only after a few passes without them. False as
+    /// soon as the buttons hide or one is pressed (a throw's tap took); nil when it can't tell (no names read).
+    public var buttonsShowing: Bool? = nil
     /// The charged moves' names under the buttons, sent when they change (empty: the buttons went away).
     public var chargedMoves: [MoveLabel]? = nil
     public var switchCards: [SwitchCard]? = nil
@@ -148,25 +152,51 @@ public nonisolated struct MoveEffect: Codable, Equatable, Sendable {
 
 /// A charged move's name under its button ("ROCK SLIDE"). Seen whenever the buttons are showing,
 /// ready or not, so it says which move is on which button.
+///
+/// Two layouts: one or two buttons on a row (x 0.31 / 0.69, or 0.5 alone), and a Mega's three — the left and right
+/// further out (0.214 / 0.786) on the same row, the third raised between them (0.5, y 0.840) with its name above the
+/// others' (y ~0.89 against ~0.95). Measured 2026-12-02 on a Device Hub recording (Mega Sableye).
 public nonisolated struct MoveLabel: Codable, Equatable, Sendable {
     public var name: String
     /// How far across the screen the label was (0 left … 1 right).
     public var x: Double
+    /// How far down the screen the label was (0 top … 1 bottom); nil from older recordings (read as on the row).
+    public var y: Double? = nil
+
+    /// The buttons' row, and the raised middle button of three.
+    public static let rowY = 0.897
+    public static let raisedY = 0.840
+    /// A name above this belongs to the raised button.
+    public static let raisedNameBelow = 0.92
+
+    /// The raised middle button of a Mega's three.
+    public var isRaised: Bool { (y ?? 1) < Self.raisedNameBelow }
 
     /// Which button: 0 for the left one (or the only one, centred, for a Pokémon with one
-    /// charged move), 1 for the right.
-    public var slot: Int { x > 0.6 ? 1 : 0 }
+    /// charged move), 1 for the right, 2 for the raised middle one of three.
+    public var slot: Int { isRaised ? 2 : (x > 0.6 ? 1 : 0) }
 
-    /// Where its button's centre is across the screen: buttons sit at fixed spots
-    /// (0.31 / 0.69, or 0.5 alone), so the label's OCR jitter is snapped away.
-    public var buttonX: Double { x < 0.4 ? 0.31 : (x > 0.6 ? 0.69 : 0.5) }
+    /// Where its button's centre is across the screen: buttons sit at fixed spots, so the label's OCR jitter is
+    /// snapped away. The names sit under their buttons, so one far out is the three-button layout's.
+    public var buttonX: Double {
+        if isRaised { return 0.5 }
+        if x < 0.26 { return 0.214 }
+        if x < 0.4 { return 0.31 }
+        if x > 0.74 { return 0.786 }
+        return x > 0.6 ? 0.69 : 0.5
+    }
+
+    /// Where its button's centre is down the screen.
+    public var buttonY: Double { isRaised ? Self.raisedY : Self.rowY }
 
     public init(
         name: String,
-        x: Double
+        x: Double,
+        y: Double? = nil
     ) {
         self.name = name
         self.x = x
+        self.y = y
     }
 }
 

@@ -192,7 +192,7 @@ nonisolated struct ShadowBattler: Sendable {
         var target: (x: Double, y: Double) {
             switch self {
             case .fastMove: ShadowBattler.fieldTap
-            case .charge(_, let x, _, _): (x, ChargedButtonReader.centreY)
+            case .charge(let slot, let x, _, _): (x, ChargedButtonReader.centreY(slot: slot))
             case .shield(let shield): ShieldTracker.tapTarget(shield: shield)
             case .pick(let x, _): (x, ShadowBattler.pickY)
             case .switchTo(let card, _): (ShadowBattler.cardX, card == 0 ? ShadowBattler.cardY.upper : ShadowBattler.cardY.lower)
@@ -273,6 +273,15 @@ nonisolated struct ShadowBattler: Sendable {
             else { return nil }
             return .pick(x: option.x, name: option.name)
         }
+        // Keep tapping the same switch card through the current fast move. Never
+        // queue a field tap or change targets before this switch is confirmed.
+        if switches.cardTapPending(at: t) {
+            guard switchTapWouldTake(at: t), let card = switches.pendingCard,
+                  let slot = switches.bench.first(where: { $0.card == card }) else { return nil }
+            let name = slot.name ?? (switches.teamNames.indices.contains(slot.partyIndex)
+                ? switches.teamNames[slot.partyIndex] : currentSwitchAdvice(at: t)?.switchTo)
+            return name.map { .switchTo(card: card, name: $0) }
+        }
         // A charged button tapped: while the buttons still show, the throw hasn't gone (it waits out a fast move
         // under way, or the tap didn't take) — fast moves meanwhile; once they hide, the minigame is coming.
         guard thrownSlot == nil else { return energy.moves.isEmpty ? nil : .fastMove }
@@ -312,6 +321,11 @@ nonisolated struct ShadowBattler: Sendable {
                 }
             }
         }
+        // Carry out an actionable switch before starting another charge or fast move.
+        if let target = currentSwitchAdvice(at: t)?.switchTo, let slot = liveSwitchSlot(target, at: t),
+           switchTapWouldTake(at: t) {
+            return .switchTo(card: slot.card, name: slot.name ?? target)
+        }
         if energy.shownFor(at: t) >= settle {
             if let advice = throwAdvice {
                 if let name = advice.move,
@@ -319,15 +333,16 @@ nonisolated struct ShadowBattler: Sendable {
                        && energy.energyAllows($0.slot) }) {
                     return .charge(slot: move.slot, x: move.x, move: move.name, undercharge: advice.undercharge)
                 }
+                // A move with no button the reader knows (a Mega's third charged move sits raised between the
+                // other two): the plain choice among the buttons instead of fast moves with a throw advised —
+                // live 2026-12-02 114237 174.5 s, "throw Night Shade+" left Mega Sableye fast-moving for 3.4 s.
+                if let name = advice.move, !energy.moves.contains(where: { EnergyTracker.sameMove($0.name, name) }),
+                   let (move, _) = decideThrow(), energy.energyAllows(move.slot) {
+                    return .charge(slot: move.slot, x: move.x, move: move.name)
+                }
             } else if let (move, _) = decideThrow(), energy.energyAllows(move.slot) {
                 return .charge(slot: move.slot, x: move.x, move: move.name)
             }
-        }
-        // A switch the advice wants, when the timer allows.
-        // Not again while a card tap waits to be read (it'd only be guarded, and taps stop meanwhile).
-        if let target = currentSwitchAdvice(at: t)?.switchTo, switchTapWouldTake(at: t),
-           !switches.cardTapPending(at: t), let slot = liveSwitchSlot(target, at: t) {
-            return .switchTo(card: slot.card, name: slot.name ?? target)
         }
         return .fastMove
     }
@@ -358,9 +373,11 @@ nonisolated struct ShadowBattler: Sendable {
 
     /// The driver tapped a charged button but the buttons stayed up: the throw didn't go (not ready after all,
     /// a missed tap). Forget it, so fast moves and the next decision carry on.
-    mutating func throwDidNotGo() {
+    /// `lostToTheirs`: their charged move came first and ours wasn't queued behind it — the ready read was right,
+    /// so the move can go again straight away.
+    mutating func throwDidNotGo(lostToTheirs: Bool = false) {
         // Its "ready" was wrong (a misread ring latches for the whole showing): it must be seen ready again.
-        if let slot = thrownSlot { energy.forgetReady(slot) }
+        if let slot = thrownSlot, !lostToTheirs { energy.forgetReady(slot) }
         if let call = chargeCall {
             close(call.index, human: String(localized: "tap didn't throw", comment: "Battle log: an attempted charged move did not activate"),
                   at: nil, agrees: nil)
@@ -569,6 +586,53 @@ nonisolated struct ShadowBattler: Sendable {
     /// from slower OCR and stand for a while after the buttons go), and when "Attack incoming" last showed.
     private var buttonsSeenAt: TimeInterval?
     private var incomingSeenAt: TimeInterval?
+    /// The charged buttons are up and untouched, by the names' band on the latest frame
+    /// (`BattleSnapshot.buttonsShowing`). Unlike the move names (`energy.moves`, from OCR that clears a few passes
+    /// late) this goes false as soon as a charged move, a switch or the minigame takes the battle view away, or a
+    /// button is pressed.
+    private(set) var buttonsUp = false
+    /// Since when `buttonsUp` has held (nil while it doesn't).
+    private(set) var buttonsShownSince: TimeInterval?
+    private var buttonsHiddenAt: TimeInterval?
+    /// Since when the band check has failed (nil: it passes).
+    private var buttonsMissedSince: TimeInterval?
+    /// The band check failing this long is a hide. Live 2026-12-02 113852 it dipped for 0.1–0.24 s with the buttons
+    /// up; the real hides held (and were seen 0.2–0.5 s before OCR cleared the names).
+    static let buttonsDownAfter: TimeInterval = 0.3
+
+    /// The switch advice's age doesn't run while the battle view is away: nothing can be tapped then, and
+    /// their charged move can take 10 s (live 2026-12-02 113852: "switch to Mimikyu, 89 vs stay 12" at 93.9 s
+    /// expired at 101.9 s inside Skeledirge's Torch Song, before the buttons were back at 104.3 s). Our HP
+    /// changing meanwhile asks again (`switchAskKey`); the newer advice replaces this.
+    private mutating func pauseSwitchAdvice(hiddenFrom hidden: TimeInterval, at t: TimeInterval) {
+        guard let advice = switchAdvice, advice.t <= hidden, advice.advice.switchTo != nil else { return }
+        switchAdvice = (advice.key, advice.t + (t - hidden), advice.advice)
+    }
+
+    /// A card tap went nowhere when the battle view comes back after it (their charged move ate it) and stays
+    /// `cardTapBackFor` with the same Pokémon out, or never left in `cardTapNoSwap` (a missed tap: a swap hides the
+    /// buttons at once). Live 2026-12-02 113852 94.1 s: the Mimikyu tap went into Skeledirge's Torch Song and,
+    /// held as pending, was never tried again — Mandibuzz sat in a 12-vs-89 matchup for 45 s.
+    static let cardTapBackFor: TimeInterval = 0.8
+    static let cardTapNoSwap: TimeInterval = 3
+    private var cardTapBy: String?
+
+    private mutating func checkCardTap(_ s: BattleSnapshot, at t: TimeInterval) {
+        guard let tapAt = switches.cardTapAt, switches.cardTapPending(at: t) else { cardTapBy = nil; return }
+        if cardTapBy == nil { cardTapBy = switches.activeName }
+        // A new name on the header is the swap going through (the tracker resolves the tap itself).
+        if let name = s.myName, let by = cardTapBy, !PokemonNameMatching.samePokemon(name, by) { return }
+        guard shields.prompt == nil, switches.prompt == nil, let since = buttonsShownSince else { return }
+        if since > tapAt ? t - since >= Self.cardTapBackFor : t - tapAt >= Self.cardTapNoSwap {
+            switches.cardTapLost()
+            cardTapBy = nil
+            // The advice that tap carried out stands for another go: the interruption can outlast its
+            // `switchAdviceMaxAge`. Our HP changing still asks again (`switchAskKey`), and newer advice replaces it.
+            if let advice = switchAdvice, advice.key == matchupKey, advice.advice.switchTo != nil {
+                switchAdvice = (advice.key, t, advice.advice)
+            }
+        }
+    }
     /// A switch card tap only takes in the battle view itself. Taps go nowhere once a charged move starts (their
     /// "Attack incoming!" can show while the buttons still do), and a lost one holds the next for
     /// `SwitchTracker.tapWindow`: live 2026-11-30 015911 7.4 s and 012516 143.4 s tapped into the incoming banner.
@@ -1051,7 +1115,24 @@ nonisolated struct ShadowBattler: Sendable {
 
     mutating func apply(_ s: BattleSnapshot, at t: TimeInterval) {
         noteSendIn(s, at: t)
-        if let buttons = s.chargedButtons, !buttons.isEmpty { buttonsSeenAt = t }
+        if let buttons = s.chargedButtons {
+            // No band check (an older recording, or no template yet): the names stand for the buttons, as before.
+            let wasUp = buttonsUp
+            let seen = !buttons.isEmpty && s.buttonsShowing != false
+            if seen { buttonsMissedSince = nil } else if buttonsMissedSince == nil { buttonsMissedSince = t }
+            // A band check that fails for a moment (a fast move's effect over the names) isn't a hide; the names
+            // gone from OCR are.
+            buttonsUp = seen || (!buttons.isEmpty && buttonsMissedSince.map { t - $0 < Self.buttonsDownAfter } ?? false)
+            if buttonsUp {
+                if !wasUp, let hidden = buttonsHiddenAt { pauseSwitchAdvice(hiddenFrom: hidden, at: t) }
+                if seen { buttonsSeenAt = t }
+                if buttonsShownSince == nil { buttonsShownSince = t }
+                buttonsHiddenAt = nil
+            } else {
+                if wasUp { buttonsHiddenAt = buttonsMissedSince ?? t }
+                buttonsShownSince = nil
+            }
+        }
         if s.screenText?.contains(where: { $0.text.range(of: "incoming", options: .caseInsensitive) != nil }) == true {
             incomingSeenAt = t
         }
@@ -1066,6 +1147,7 @@ nonisolated struct ShadowBattler: Sendable {
         }
         let previousBattle = switches.battleNumber
         switches.apply(s, at: t)
+        checkCardTap(s, at: t)
         let newBattle = switches.battleNumber != previousBattle
         if newBattle { invalidatePendingAdvice() }
         shields.apply(s, at: t)
@@ -1075,8 +1157,10 @@ nonisolated struct ShadowBattler: Sendable {
         _ = energy.takeNotes()
         trackOpponent(s, newBattle: newBattle, at: t)
         if let alive = s.myAlive { myAlive = alive }
-        resolveOutcomes(s, at: t)
+        // Register a newly hidden charge before looking for its outcome: OCR can deliver
+        // the move banner in the very same snapshot that hides the buttons.
         update(at: t)
+        resolveOutcomes(s, at: t)
     }
 
     /// Before the battle: an opponent's "Go, X!" (not one of ours) starts the pre-start taps; a party screen, a
@@ -1178,7 +1262,8 @@ nonisolated struct ShadowBattler: Sendable {
         // Our bar's drops belong to the Pokémon out; a new one starts afresh, and its damage shares with it.
         if let name = switches.activeName, name != hpFor {
             hpFor = name
-            hp.reset(.mine)
+            let expected = myLastHP.first { PokemonNameMatching.samePokemon($0.key, name) }?.value
+            hp.reset(.mine, expected: expected ?? 1)
             dropsSeen = 0
             let catalog = catalog
             opponent.mine = name
@@ -1219,14 +1304,14 @@ nonisolated struct ShadowBattler: Sendable {
     /// missed click), from what the game shows next.
     private mutating func resolveOutcomes(_ s: BattleSnapshot, at t: TimeInterval) {
         if let hidden = hiddenCharge {
-            let banner = (s.screenText ?? []).map(\.text).first { $0.lowercased().contains(" used ") }
-            let thrown = banner.flatMap { line -> EnergyTracker.Move? in
+            let thrown = (s.screenText ?? []).compactMap { item -> EnergyTracker.Move? in
+                let line = item.text
                 guard let range = line.range(of: " used ", options: .caseInsensitive) else { return nil }
                 let mine = hidden.active.flatMap { switches.roster[$0] } ?? switches.activeName
                 guard let mine, PokemonNameMatching.samePokemon(String(line[..<range.lowerBound]), mine) else { return nil }
                 let move = EnergyTracker.key(String(line[range.upperBound...]))
                 return hidden.ready.first { EnergyTracker.sameMove($0.name, move) }
-            }
+            }.first
             let index = hidden.index
             // Their throw hides the buttons and brings the prompt within about a second; after ours the
             // minigame and animation run for seconds first, so a prompt later than that is their next move.
@@ -1258,7 +1343,7 @@ nonisolated struct ShadowBattler: Sendable {
             } else if t - hidden.t > Self.outcomeWindow {
                 // An attempted tap isn't proof. Give its minigame and banner time to
                 // finish before falling back to energy evidence or an unknown result.
-                if calls[index].humanAt != nil, energy.moves.isEmpty, t - hidden.t < Self.energyWindow {
+                if energy.moves.isEmpty, t - hidden.t < Self.energyWindow {
                     return
                 }
                 if switches.active != hidden.active {
@@ -1315,6 +1400,16 @@ nonisolated struct ShadowBattler: Sendable {
 
     /// A human tap on the phone's screen.
     mutating func click(x: Double, y: Double, at t: TimeInterval) {
+        // Record voluntary switches as attempts too. Without this the driver kept
+        // fast-tapping between repeated card taps through a four-turn Volt Switch.
+        if x > 0.84, abs(y - Self.cardY.upper) < 0.04 || abs(y - Self.cardY.lower) < 0.04,
+           switches.inBattle, shields.prompt == nil, switches.prompt == nil {
+            // Retries share the first attempt's clock so a missed switch can still expire.
+            if !switches.cardTapPending(at: t) {
+                switches.noteCardTap(abs(y - Self.cardY.upper) < abs(y - Self.cardY.lower) ? 0 : 1, at: t)
+            }
+            return
+        }
         // A forced-switch pick: the option nearest the tap, in the panel at the bottom.
         if let i = switchCall, let prompt = switches.prompt, y > 0.76, y < 0.96,
            let option = prompt.options.min(by: { abs($0.x - x) < abs($1.x - x) }) {
@@ -1336,9 +1431,11 @@ nonisolated struct ShadowBattler: Sendable {
             return
         }
         // A tap on a ready charged button throws it.
-        guard energy.showing(at: t), abs(y - ChargedButtonReader.centreY) < 0.045,
+        // Within a ready (swollen) button's radius of its centre: 0.0975 of the width, ~0.045 of the height (a
+        // Mega's third button is raised).
+        guard energy.showing(at: t),
               let move = energy.moves.min(by: { abs($0.x - x) < abs($1.x - x) }),
-              abs(move.x - x) < 0.0975, energy.isReady(move.slot) else { return }
+              abs(move.x - x) < 0.0975, abs(y - move.y) < 0.045, energy.isReady(move.slot) else { return }
         guard thrownSlot == nil else { return }
         if let call = chargeCall {
             // A tap can be ignored during a switch or launch a different move. Keep the call
@@ -1362,7 +1459,7 @@ nonisolated struct ShadowBattler: Sendable {
         }
         adviseThrow(at: t)
         // Charge: a move turned ready.
-        if chargeCall == nil, thrownSlot == nil, let (move, bait) = decideThrow() {
+        if chargeCall == nil, hiddenCharge == nil, thrownSlot == nil, let (move, bait) = decideThrow() {
             if let advice = throwAdvice {
                 calls.append(Call(kind: .charge, t: t, intended: advice.move.map { "throw \($0)" } ?? "hold", move: advice.move))
                 calls[calls.count - 1].explain(by: advice, reason: advice.reason)

@@ -29,6 +29,11 @@
 //  grades for display and, optionally, the tournament verifies. Ties break on
 //  indices, so a run is reproducible however the parallel work interleaves.
 //
+//  Opponent leads the player has logged (`SeenLeads`) can steer step 1 — a
+//  lead faces the opponent's lead every game — and `leadMatchups` reports, for
+//  a finished trio, whether to stay in or which back member to swap to
+//  against each of them.
+//
 
 import BattleCore
 import Foundation
@@ -133,6 +138,38 @@ nonisolated enum SafeLeadFinder {
         static let `default` = Config()
     }
 
+    /// Opponent leads the player has logged for the format. `counts` maps an
+    /// opponent index (into `all`) to how often it led; `share` (0…1) is how
+    /// much of a candidate's lead threat comes from these leads rather than the
+    /// rank-weighted meta — the caller scales it by how much data backs them.
+    struct SeenLeads: Sendable {
+        var counts: [Int: Int]
+        var share: Double
+
+        static let none = SeenLeads(counts: [:], share: 0)
+        var isActive: Bool { share > 0 && !counts.isEmpty }
+    }
+
+    /// The share of lead threat taken from seen leads at full confidence. A
+    /// judgment call (not tuned): the lead meets the opponent's lead every
+    /// game, but it also has to hold up against their switches and backs.
+    static let maxSeenLeadShare = 0.5
+
+    /// One seen lead against a trio: the lead's 1v1 rating against it and,
+    /// when the lead loses, the back member that does best against it.
+    struct LeadMatchup: Sendable, Hashable {
+        /// Opponent index into `all`.
+        let opponent: Int
+        let count: Int
+        let leadRating: Int
+        /// Position in the trio (1 or 2) of the best swap; nil when the lead
+        /// wins or no back member does better than it.
+        let swap: Int?
+        let swapRating: Int
+
+        var leadWins: Bool { leadRating > 500 }
+    }
+
     /// A back teammate may appear in at most this many of one lead's teams.
     private static let maxUsesPerMate = 2
 
@@ -156,6 +193,7 @@ nonisolated enum SafeLeadFinder {
         opponentCount: Int,
         movesById: [String: Move],
         config: Config = .default,
+        seenLeads: SeenLeads = .none,
         onProgress: (@Sendable (Double) -> Void)? = nil
     ) async -> (trios: [SafeTrio], field: RatingField) {
         let c = min(candidateCount, all.count, config.maxCandidates), o = min(opponentCount, all.count)
@@ -167,7 +205,7 @@ nonisolated enum SafeLeadFinder {
         if Task.isCancelled { return ([], field) }
 
         let weights = opponentWeights(count: o, decay: config.opponentDecay)
-        let threat = leadThreats(all: all, field: field, weights: weights)
+        let threat = leadThreats(all: all, field: field, weights: weights, seenLeads: seenLeads)
         let leads = chooseLeads(all: all, leadThreat: threat, candidateCount: c, config: config)
 
         var found: [SafeTrio] = []
@@ -191,11 +229,12 @@ nonisolated enum SafeLeadFinder {
     /// Synchronous selection from a precomputed field — the core of
     /// `findTrios`, exposed so it can be tested and tuned without simulations.
     static func select(
-        all: [TeamFinder.Candidate], field: RatingField, config: Config = .default
+        all: [TeamFinder.Candidate], field: RatingField, config: Config = .default,
+        seenLeads: SeenLeads = .none
     ) -> [SafeTrio] {
         guard field.candidateCount >= 3, field.opponentCount > 0 else { return [] }
         let weights = opponentWeights(count: field.opponentCount, decay: config.opponentDecay)
-        let threat = leadThreats(all: all, field: field, weights: weights)
+        let threat = leadThreats(all: all, field: field, weights: weights, seenLeads: seenLeads)
         let leads = chooseLeads(all: all, leadThreat: threat, candidateCount: field.candidateCount, config: config)
         return merge(leads.flatMap {
             bestCovers(lead: $0, leadThreat: threat[$0], all: all, field: field, weights: weights, config: config)
@@ -255,18 +294,33 @@ nonisolated enum SafeLeadFinder {
 
     /// Weighted mean softened rating of the opponents attacking each candidate
     /// (the Team Builder's threat transform, so a rank-weighted meta pressure).
-    /// Lower = safer.
+    /// With active `seenLeads`, `share` of it is instead the same pressure from
+    /// the logged leads, weighted by how often each led. Lower = safer.
     static func leadThreats(
-        all: [TeamFinder.Candidate], field: RatingField, weights: [Double], metaRelevantCount: Int = 40
+        all: [TeamFinder.Candidate], field: RatingField, weights: [Double],
+        seenLeads: SeenLeads = .none, metaRelevantCount: Int = 40
     ) -> [Double] {
         let o = field.opponentCount
+        let seen = seenLeads.isActive
+            ? seenLeads.counts.filter { $0.key >= 0 && $0.key < o && $0.value > 0 }.sorted { $0.key < $1.key }
+            : []
+        let share = min(max(seenLeads.share, 0), 1)
         return (0..<field.candidateCount).map { c in
             var sum = 0.0, weight = 0.0
             for j in 0..<o where j != c && all[j].member.speciesId != all[c].member.speciesId {
                 sum += weights[j] * TeamAnalyzer.softScore(Double(field.theirs[c * o + j]), metaRelevant: j < metaRelevantCount)
                 weight += weights[j]
             }
-            return weight > 0 ? sum / weight : 500
+            let meta = weight > 0 ? sum / weight : 500
+            guard !seen.isEmpty else { return meta }
+
+            var seenSum = 0.0, seenWeight = 0.0
+            for (j, count) in seen where j != c && all[j].member.speciesId != all[c].member.speciesId {
+                seenSum += Double(count) * TeamAnalyzer.softScore(Double(field.theirs[c * o + j]), metaRelevant: true)
+                seenWeight += Double(count)
+            }
+            guard seenWeight > 0 else { return meta }
+            return (1 - share) * meta + share * seenSum / seenWeight
         }
     }
 
@@ -295,6 +349,34 @@ nonisolated enum SafeLeadFinder {
             leads.append(index)
         }
         return leads
+    }
+
+    // MARK: - Seen-lead matchups
+
+    /// How `trio` (lead first) fares against each seen lead, most frequent
+    /// first: stay in when the lead wins the 1v1, otherwise swap to whichever
+    /// back member rates best against it (if it beats the lead's rating).
+    static func leadMatchups(
+        trio: [Int], seenLeads: [Int: Int], field: RatingField, limit: Int = 4
+    ) -> [LeadMatchup] {
+        let o = field.opponentCount
+        guard trio.count == 3, trio.allSatisfy({ $0 >= 0 && $0 < field.candidateCount }) else { return [] }
+        return seenLeads
+            .filter { $0.key >= 0 && $0.key < o && $0.value > 0 }
+            .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
+            .prefix(limit)
+            .map { j, count in
+                let leadRating = field.mine[trio[0] * o + j]
+                var swap: Int?, swapRating = leadRating
+                if leadRating <= 500 {
+                    for position in 1...2 where field.mine[trio[position] * o + j] > swapRating {
+                        swap = position
+                        swapRating = field.mine[trio[position] * o + j]
+                    }
+                }
+                return LeadMatchup(opponent: j, count: count, leadRating: leadRating,
+                                   swap: swap, swapRating: swapRating)
+            }
     }
 
     // MARK: - Stage 2: cover pairs

@@ -33,6 +33,16 @@ public struct EnergyTracker: Sendable {
         public var name: String
         /// Its energy cost, when the name matched one in `costs`.
         public var cost: Int?
+        /// The button's centre down the screen (`MoveLabel.buttonY`): a Mega's third is raised.
+        public var y: Double = MoveLabel.rowY
+
+        public init(slot: Int, x: Double, name: String, cost: Int?, y: Double = MoveLabel.rowY) {
+            self.slot = slot
+            self.x = x
+            self.name = name
+            self.cost = cost
+            self.y = y
+        }
     }
 
     /// A button at least this full counts as full (fills are read in fiftieths, and a ready
@@ -196,7 +206,8 @@ public struct EnergyTracker: Sendable {
             } else {
                 let incoming = labels.map { label -> Move in
                     let match = Self.match(label.name, in: costs)
-                    return Move(slot: label.slot, x: label.buttonX, name: match?.key ?? Self.key(label.name), cost: match?.cost)
+                    return Move(slot: label.slot, x: label.buttonX, name: match?.key ?? Self.key(label.name), cost: match?.cost,
+                                y: label.buttonY)
                 }
                 // Different moves are a different Pokémon (the header's name can lag a switch by seconds;
                 // the buttons change at once). Its energy is what it had when it last went out. A name in a slot

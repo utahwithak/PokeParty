@@ -38,7 +38,7 @@ nonisolated enum BubbleReader {
     /// Where bubbles fly: below the header, above the buttons' row.
     static let band = 0.25...0.9
 
-    static func read(_ pixelBuffer: CVPixelBuffer) -> [Bubble] {
+    static func read(_ pixelBuffer: CVPixelBuffer, moveType: String? = nil) -> [Bubble] {
         guard CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA else { return [] }
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
@@ -88,6 +88,27 @@ nonisolated enum BubbleReader {
             guard iconSize.contains(sizeW), iconSize.contains(sizeH),
                   max(bw, bh) / min(bw, bh) <= maxAspect,
                   Double(count) / (bw * bh) >= minFill else { continue }
+            if moveType == "ground" {
+                // The Android Mud Bomb recording (2026-12-02, 14:03 UTC) also
+                // contains icon-sized white clouds, arena lines and touch trails.
+                // A Ground glyph must sit inside an orange/brown disc in the
+                // lower half of the screen. Sample outside the white glyph,
+                // allowing for the disc's translucency over the Pokémon.
+                guard cy >= 0.5 else { continue }
+                let radius = max(sizeW, sizeH) * Double(w) * 0.9
+                var samples = 0, orange = 0
+                for index in 0..<16 {
+                    let angle = Double(index) * .pi / 8
+                    let x = Int((cx * Double(w) + cos(angle) * radius).rounded())
+                    let y = Int((cy * Double(h) + sin(angle) * radius).rounded())
+                    guard x >= 0, x < w, y >= 0, y < h else { continue }
+                    let offset = y * rowBytes + x * 4
+                    let b = Int(bytes[offset]), g = Int(bytes[offset + 1]), r = Int(bytes[offset + 2])
+                    samples += 1
+                    if r > 155, r - g >= 10, g - b >= 8, r - b >= 30 { orange += 1 }
+                }
+                guard samples >= 6, orange * 2 >= samples else { continue }
+            }
             bubbles.append(Bubble(x: (Double(minX + maxX) / 2 + 0.5) / Double(gw),
                                   y: (Double(minY + maxY) / 2 + 0.5) / Double(gh),
                                   size: max(sizeW, sizeH)))

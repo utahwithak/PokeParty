@@ -52,7 +52,7 @@ for entry in entries {
     guard !labels.isEmpty, headerAt.contains(entry.t), entry.t - shownAt >= 0.25 else { continue }
     if let range, !range.contains(entry.t) { continue }
     guard let img = load(entry.file), let pb = BattleFrameReader.pixelBuffer(from: cropper.crop(img)) else { continue }
-    let buttons = ChargedButtonReader.read(pb, centres: labels.map { ($0.slot, $0.buttonX) })
+    let buttons = ChargedButtonReader.read(pb, centres: labels.map { ($0.slot, $0.buttonX, $0.buttonY) })
     frames += 1
     for b in buttons { series[b.slot, default: []].append(b.ready ? 1 : b.fill) }
     if range != nil {

@@ -127,6 +127,35 @@ private func oneLead(_ base: SafeLeadFinder.Config = .default) -> SafeLeadFinder
         #expect(threat[0] < threat[1])
     }
 
+    @Test func seenLeadsSteerTheLeadThreat() {
+        let pool = makePool()
+        let field = makeField()
+        let weights = SafeLeadFinder.opponentWeights(count: 6, decay: 1)
+        let meta = SafeLeadFinder.leadThreats(all: pool, field: field, weights: weights)
+
+        // No share (no confidence yet) leaves the meta threat alone.
+        let inactive = SafeLeadFinder.SeenLeads(counts: [3: 10], share: 0)
+        #expect(SafeLeadFinder.leadThreats(all: pool, field: field, weights: weights, seenLeads: inactive) == meta)
+
+        // Opponents always lead mon3: mon0's one hole now dominates, and mon4
+        // (which mon3 rates 200 against) becomes the safer lead.
+        let seen = SafeLeadFinder.SeenLeads(counts: [3: 10], share: 1)
+        let threat = SafeLeadFinder.leadThreats(all: pool, field: field, weights: weights, seenLeads: seen)
+        #expect(threat[0] > meta[0])
+        #expect(threat[4] < threat[0])
+    }
+
+    @Test func leadMatchupsSayStayInOrSwap() throws {
+        // Trio mon1 (lead) + mon4 + mon2: mon1 loses to mon3 (300) and mon4
+        // answers it (800); mon1 beats mon5 (600).
+        let lines = SafeLeadFinder.leadMatchups(trio: [1, 4, 2], seenLeads: [5: 2, 3: 5], field: makeField())
+        #expect(lines.map(\.opponent) == [3, 5])          // most frequent first
+        let vsMon3 = try #require(lines.first)
+        #expect(!vsMon3.leadWins && vsMon3.swap == 1 && vsMon3.swapRating == 800)
+        let vsMon5 = try #require(lines.last)
+        #expect(vsMon5.leadWins && vsMon5.swap == nil)
+    }
+
     @Test func leadsAreKeptOnlyWhileTheyStayGood() {
         let pool = makePool()
         // Threats: mon0 best, mon1 and mon2 close behind, the rest far worse.

@@ -373,7 +373,7 @@ nonisolated enum BattleReplay {
                       let buffer = BattleFrameReader.pixelBuffer(from: frame.cropping(to: screen) ?? frame) else { continue }
                 var snapshot = BattleSnapshot(myIcons: [])
                 if rereadButtons, !labels.isEmpty {
-                    snapshot.chargedButtons = ChargedButtonReader.read(buffer, centres: labels.map { ($0.slot, $0.buttonX) })
+                    snapshot.chargedButtons = ChargedButtonReader.read(buffer, centres: labels.map { ($0.slot, $0.buttonX, $0.buttonY) })
                         .map { ChargedButton(slot: $0.slot, fill: ($0.fill * 50).rounded() / 50, ready: $0.ready) }
                     energy.apply(snapshot, at: t)
                 }
@@ -845,9 +845,8 @@ nonisolated enum BattleReplay {
         mutating func click(x: Double, y: Double, at t: Double) {
             guard tracker.showing(at: t) else { return }
             // Within a ready (swollen) button's radius of its centre: 0.0975 of the width, ~0.045 of the height.
-            guard abs(y - ChargedButtonReader.centreY) < 0.045,
-                  let move = tracker.moves.min(by: { abs($0.x - x) < abs($1.x - x) }),
-                  abs(move.x - x) < 0.0975 else { return }
+            guard let move = tracker.moves.min(by: { abs($0.x - x) < abs($1.x - x) }),
+                  abs(move.x - x) < 0.0975, abs(y - move.y) < 0.045 else { return }
             open.append(Tap(t: t, slot: move.slot, move: move.name, cost: move.cost, ready: tracker.isReady(move.slot),
                             charged: tracker.isCharged(move.slot), energy: tracker.energy, fill: tracker.fill[move.slot]))
         }

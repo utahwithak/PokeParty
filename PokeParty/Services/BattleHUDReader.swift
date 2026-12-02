@@ -110,7 +110,12 @@ nonisolated enum HPBarReader {
 
             let y = (top.bottom + bottom.top) / 2
             let left = top.x0 + 3, right = top.x1 - 3
-            guard right - left >= 30, let fill = fillFraction(y: y, left: left, right: right, rgb: rgb) else { continue }
+            guard right - left >= 30 else { continue }
+            // A bar is a rectangle. Require agreeing interior rows so a court line or
+            // an effect crossing just the centre cannot become an HP measurement.
+            let rows = [y - 1, y, y + 1].compactMap { fillFraction(y: $0, left: left, right: right, rgb: rgb) }.sorted()
+            guard rows.count == 3, let low = rows.first, let high = rows.last, high - low <= 0.025 else { continue }
+            let fill = rows[1]
             bars.append(HPBar(x: Double(top.x0) / Double(w), y: Double(y) / Double(h), fill: fill))
         }
 
@@ -157,6 +162,15 @@ nonisolated enum HPBarReader {
                     return lum(c) + 40 < fillLum && max(c.r, c.g, c.b) - min(c.r, c.g, c.b) < 60
                 }.count
                 guard Double(track) / Double(trackEnd - trackStart + 1) >= 0.7 else { continue }
+            } else {
+                // With no exposed track, colour and width alone also match leaves and
+                // attack effects. Require some of the white frame above or below the fill.
+                let columns = Array(stride(from: group.x0 + 3, through: group.x1 - 3, by: 3))
+                let framed = columns.filter { x in
+                    (-4 ... -1).contains { dy in isWhite(x, max(0, group.top + dy)) }
+                        || (1...4).contains { dy in isWhite(x, min(h - 1, group.bottom + dy)) }
+                }.count
+                guard !columns.isEmpty, Double(framed) / Double(columns.count) >= 0.5 else { continue }
             }
             bars.append(HPBar(x: x, y: y, fill: min(1, Double(fillWidth) / fullInner)))
         }
@@ -194,7 +208,14 @@ nonisolated enum HPBarReader {
             luminance(c) + 40 < luminance(start) && (saturation(c) < 60 || (luminance(c) < 110 && saturation(c) < 110))
         }
         var trackStart = end
-        while trackStart <= right, !isTrack(rgb(trackStart, y)), luminance(rgb(trackStart, y)) >= 110 { trackStart += 1 }
+        while trackStart <= right, !isTrack(rgb(trackStart, y)), luminance(rgb(trackStart, y)) >= 110 {
+            let c = rgb(trackStart, y)
+            // Damage drains as a warm yellow/orange segment. A different shade of
+            // green is still fill, or an obscured bar: never treat its remaining
+            // width as drained HP. Camera transitions exposed this as a false 9.7%.
+            guard c.r >= c.g - 15, c.r - c.b >= 30 else { return nil }
+            trackStart += 1
+        }
         // Everything after should be track: clearly darker than the fill. (A ghost reaching the bar's
         // end leaves a few dim, still-tinted pixels of its fade, too few to judge.)
         if right - trackStart >= 6 {
@@ -214,8 +235,13 @@ nonisolated enum ChargedButtonReader {
     /// swells when its move is ready (and gets the white ring), so the radii differ; a
     /// larger faint halo ring around both is not the button. A Pokémon with one charged
     /// move has a single button in the middle (x 0.5).
+    /// A Mega with three charged moves has its own layout (`MoveLabel`): left and right further out, the third
+    /// raised in the middle; the callers pass each button's centre from its name.
     static let centresX = [0.31, 0.69]
-    static let centreY = 0.897
+    static let centreY = MoveLabel.rowY
+
+    /// The centre down the screen of the button in `slot` (2: a Mega's raised third).
+    static func centreY(slot: Int) -> Double { slot == 2 ? MoveLabel.raisedY : centreY }
     private static let idleRadius = 0.0725
     private static let readyRadius = 0.0975
     /// The move's name under each button (rows, and half its width around the button's x), and how
@@ -224,12 +250,66 @@ nonisolated enum ChargedButtonReader {
     private static let labelHalfWidth = 0.13
     private static let labelLitPixels = 40.0
 
+    /// The box around each move name `nameBandMask` looks at, either side of where OCR read it (fractions of the
+    /// screen): the name's letters and little else — wider, it took in the court's white lines and the scene.
+    static let nameHalfWidth = 0.11
+    static let nameHalfHeight = 0.018
+    /// A letter's darkest channel: a dim name (move not ready) reads 120–140 on a 20–60 background, a lit one 240+.
+    static let nameLetterLow = 110
+
+    /// The move names (at `spots`, as OCR read them) as a mask of light grey pixels, every other pixel each way:
+    /// their letters, dim or lit. What's there while the buttons hide (the minigame, a charged move's animation)
+    /// or a pressed button's glow makes a different mask (`sameNames`).
+    static func nameBandMask(_ pixelBuffer: CVPixelBuffer, spots: [SIMD2<Double>]) -> [Bool] {
+        guard CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA else { return [] }
+        CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixelBuffer) else { return [] }
+        let w = CVPixelBufferGetWidth(pixelBuffer), h = CVPixelBufferGetHeight(pixelBuffer)
+        let rowBytes = CVPixelBufferGetBytesPerRow(pixelBuffer)
+        let bytes = base.assumingMemoryBound(to: UInt8.self)
+        var mask: [Bool] = []
+        for spot in spots {
+            let rows = stride(from: max(0, Int((spot.y - nameHalfHeight) * Double(h))),
+                              to: min(h, Int((spot.y + nameHalfHeight) * Double(h))), by: 2)
+            let columns = stride(from: max(0, Int((spot.x - nameHalfWidth) * Double(w))),
+                                 to: min(w, Int((spot.x + nameHalfWidth) * Double(w))), by: 2)
+            for y in rows {
+                for x in columns {
+                    let o = y * rowBytes + x * 4
+                    let b = Int(bytes[o]), g = Int(bytes[o + 1]), r = Int(bytes[o + 2])
+                    let low = min(r, g, b), high = max(r, g, b)
+                    mask.append(low >= nameLetterLow && high - low <= 40)
+                }
+            }
+        }
+        return mask
+    }
+
+    /// A template mask with fewer lit samples than this can't vouch for the names being there (live: ~285 with two
+    /// names on a 500-pixel-wide screen).
+    static let nameBandMinLit = 30
+    /// The share of lit pixels two masks have in common (Jaccard) for the same names on screen. Live 2026-12-02
+    /// 114237: 0.97–1.0 while the buttons showed, 0.3–0.6 with one pressed, 0 once they hid.
+    static let nameBandSame = 0.75
+
+    static func sameNames(_ a: [Bool], _ b: [Bool]) -> Double {
+        guard a.count == b.count else { return 0 }
+        var both = 0, either = 0
+        for (x, y) in zip(a, b) where x || y {
+            either += 1
+            if x && y { both += 1 }
+        }
+        return either == 0 ? 0 : Double(both) / Double(either)
+    }
+
     /// The buttons' fill and ready state, for each button given (slot and centre x; both
     /// standard ones by default). This can't tell whether the buttons are showing at all (they
     /// hide while a charged move animates), so the caller gates on the move names the text pass
     /// reads under them, and takes the centres from there. `yShift` moves the row, as
     /// `BattleHeaderReader` does for the header.
-    static func read(_ pixelBuffer: CVPixelBuffer, centres: [(slot: Int, x: Double)] = centresX.enumerated().map { ($0.offset, $0.element) },
+    static func read(_ pixelBuffer: CVPixelBuffer,
+                     centres: [(slot: Int, x: Double, y: Double)] = centresX.enumerated().map { ($0.offset, $0.element, centreY) },
                      yShift: Double = 0) -> [ChargedButton] {
         guard CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA else { return [] }
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
@@ -239,7 +319,6 @@ nonisolated enum ChargedButtonReader {
         let rowBytes = CVPixelBufferGetBytesPerRow(pixelBuffer)
         let bytes = base.assumingMemoryBound(to: UInt8.self)
         let idle = idleRadius * Double(w), swollen = readyRadius * Double(w)
-        let cy = (centreY + yShift) * Double(h)
 
         func pixel(_ x: Double, _ y: Double) -> (r: Int, g: Int, b: Int)? {
             let px = Int(x.rounded()), py = Int(y.rounded())
@@ -250,8 +329,10 @@ nonisolated enum ChargedButtonReader {
         func luminance(_ c: (r: Int, g: Int, b: Int)) -> Int { (c.r * 3 + c.g * 6 + c.b) / 10 }
 
         var buttons: [ChargedButton] = []
-        for (slot, fraction) in centres {
-            let cx = fraction * Double(w)
+        for (slot, fraction, centre) in centres {
+            let cx = fraction * Double(w), cy = (centre + yShift) * Double(h)
+            // The name sits the same way under every button: the band moves with a raised one.
+            let nameShift = centre - centreY + yShift
 
             /// The brightest pixel across the swollen ring's width at an angle — the white ring.
             func whiteRing(at angle: Double) -> (r: Int, g: Int, b: Int)? {
@@ -271,7 +352,7 @@ nonisolated enum ChargedButtonReader {
             // rim reaches down into its band). The ring is often broken by the throw prompt's glow and
             // swipe trails; the name rarely is.
             var lit = 0
-            for y in Int((labelBand.lowerBound + yShift) * Double(h))..<min(h, Int((labelBand.upperBound + yShift) * Double(h))) {
+            for y in Int((labelBand.lowerBound + nameShift) * Double(h))..<min(h, Int((labelBand.upperBound + nameShift) * Double(h))) {
                 for x in max(0, Int((fraction - labelHalfWidth) * Double(w)))..<min(w, Int((fraction + labelHalfWidth) * Double(w))) {
                     guard let c = pixel(Double(x), Double(y)) else { continue }
                     if min(c.r, c.g, c.b) >= 235 { lit += 1 }

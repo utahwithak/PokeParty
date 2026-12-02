@@ -30,6 +30,7 @@ struct TeamFinderResultsView: View {
                     format: model.resultsFormat,
                     poolSize: model.resultsPoolSize,
                     isSafeLead: model.method == .safeLeadCover,
+                    seenLeadMatchups: model.seenLeadMatchups,
                     openInBuilder: { openInTeamBuilder($0.members.map(\.member)) })
             } else if let results = model.optimizerResults {
                 OptimizerResultsView(
@@ -46,6 +47,7 @@ struct TeamFinderResultsView: View {
                     format: model.resultsFormat,
                     poolSize: model.resultsPoolSize,
                     bulkGrade: { model.teamBulkGrade($0.members.map(\.bulkMember), pokemonById: store.pokemonById) },
+                    seenLeadMatchups: model.seenLeadMatchups,
                     openInBuilder: { openInTeamBuilder($0.members.map(\.member)) })
             } else {
                 ContentUnavailableView(
